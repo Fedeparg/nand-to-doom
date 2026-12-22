@@ -470,7 +470,7 @@ static int all_digits(const char *s) {
 static void directive_line(TokVec *line, int lineno, int marker) {
     TokVec ex = {NULL, 0, 0};
     const char *p;
-    long n = 0;
+    uint32_t n = 0; /* clamped so that line + delta stays within an int */
     FileState *fs = top();
 
     if (!marker) {
@@ -482,14 +482,12 @@ static void directive_line(TokVec *line, int lineno, int marker) {
         goto out;
     }
     for (p = line->v[0].s->name; *p; p++) {
-        if (n > 214748364L) {
+        if (n > 210000000u) {
             error_at(lineno, "line number out of range", NULL);
             goto out;
         }
-        n = n * 10 + (*p - '0');
+        n = n * 10 + (uint32_t)(*p - '0');
     }
-    if (n > 2147483000L)
-        n = 2147483000L;
     if (line->n > 1) {
         const Sym *s = line->v[1].s;
         StrBuf b = {NULL, 0, 0};
