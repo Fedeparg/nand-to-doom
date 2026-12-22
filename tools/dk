@@ -39,6 +39,13 @@ case $gitdir/ in
     *) args+=(--volume "$gitdir:$gitdir:ro") ;;
 esac
 
+# Third-party suites are fetched once, in the main checkout, and shared read-only
+# with every worktree at that absolute path.
+main=$(dirname "$gitdir")
+if [ "$main" != "$top" ] && [ -d "$main/third_party" ]; then
+    args+=(--volume "$main/third_party:$main/third_party:ro")
+fi
+
 [ "${DK_NET:-0}" = 1 ] || args+=(--network none)
 if [ -t 0 ] && [ -t 1 ]; then args+=(-t); fi
 
