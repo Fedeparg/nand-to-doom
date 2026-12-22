@@ -13,14 +13,14 @@ _start:
     li sp, N2D_RAM_BASE
     add sp, sp, t0
     call rom_load               /* returns the address to start at */
-    csrw mtvec, zero
-    fence.i
+    fence.i                     /* mtvec stays: if there is nothing to run, fail */
     mv t0, a0
     li a0, 0
     li a1, 0
     jr t0
 
-/* Any exception while loading is fatal: finish with code 2. */
+/* Any exception while loading, or before the loaded program installs its own
+ * handler, is fatal: finish with code 2. */
     .balign 4
 rom_trap:
     li t0, N2D_TEST_BASE

@@ -60,6 +60,28 @@ static int64_t port_now(void *ctx)
     return time_unix();
 }
 
+/* ---- write-back ----
+ * Changes are committed a few seconds after the first one, besides fsync and
+ * sync. The timer runs in interrupt context, which is safe: interrupts are
+ * only taken in user mode or in the idle loop, never inside the library. */
+
+#define WRITEBACK_MS 5000u
+static struct ktimer writeback;
+
+static void writeback_run(void *arg)
+{
+    int r = n2fs_sync(arg);
+    if (r < 0) kprintf("n2fs: write-back failed: %d\n", r);
+}
+
+static void mark_dirty(struct super *sb)
+{
+    if (writeback.active) return;
+    writeback.fn = writeback_run;
+    writeback.arg = fs_of(sb);
+    timer_start(&writeback, time_now() + ms_to_ticks(WRITEBACK_MS));
+}
+
 /* ---- operations ---- */
 
 static int refresh(struct inode *ip)
@@ -86,7 +108,11 @@ static int g_load(struct inode *ip)
     return r;
 }
 
-static void g_evict(struct inode *ip) { n2fs_release(fs_of(ip->sb), ip->ino); }
+static void g_evict(struct inode *ip)
+{
+    if (ip->nlink == 0) mark_dirty(ip->sb);     /* the release frees the storage */
+    n2fs_release(fs_of(ip->sb), ip->ino);
+}
 
 static int g_lookup(struct inode *dir, const char *name, u32 len, u32 *ino)
 {
@@ -99,7 +125,9 @@ static int g_create(struct inode *dir, const char *name, u32 len, u32 mode, u32 
     int r = (mode & N2D_S_IFMT) == N2D_S_IFDIR
                 ? n2fs_mkdir(fs, dir->ino, name, len, mode & 07777, 0, 0, ino)
                 : n2fs_create(fs, dir->ino, name, len, mode, 0, 0, 0, ino);
-    return r < 0 ? r : refresh(dir);
+    if (r < 0) return r;
+    mark_dirty(dir->sb);
+    return refresh(dir);
 }
 
 static int g_unlink(struct inode *dir, const char *name, u32 len, struct inode *victim)
@@ -108,6 +136,7 @@ static int g_unlink(struct inode *dir, const char *name, u32 len, struct inode *
     int r = (victim->mode & N2D_S_IFMT) == N2D_S_IFDIR ? n2fs_rmdir(fs, dir->ino, name, len)
                                                        : n2fs_unlink(fs, dir->ino, name, len);
     if (r < 0) return r;
+    mark_dirty(dir->sb);
     refresh(victim);
     return refresh(dir);
 }
@@ -117,6 +146,7 @@ static int g_rename(struct inode *od, const char *on, u32 ol, struct inode *nd, 
 {
     int r = n2fs_rename(fs_of(od->sb), od->ino, on, ol, nd->ino, nn, nl);
     if (r < 0) return r;
+    mark_dirty(od->sb);
     refresh(moved);
     if (victim) refresh(victim);
     refresh(od);
@@ -145,14 +175,19 @@ static int g_read(struct inode *ip, u32 off, void *buf, u32 n)
 static int g_write(struct inode *ip, u32 off, const void *buf, u32 n)
 {
     int r = n2fs_write(fs_of(ip->sb), ip->ino, off, buf, n);
-    if (r > 0) refresh(ip);
+    if (r > 0) {
+        mark_dirty(ip->sb);
+        refresh(ip);
+    }
     return r;
 }
 
 static int g_truncate(struct inode *ip, u32 size)
 {
     int r = n2fs_truncate(fs_of(ip->sb), ip->ino, size);
-    return r < 0 ? r : refresh(ip);
+    if (r < 0) return r;
+    mark_dirty(ip->sb);
+    return refresh(ip);
 }
 
 static int g_sync(struct super *sb, struct inode *ip)
