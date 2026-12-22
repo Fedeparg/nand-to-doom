@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Toolchain smoke test. Usage (from the repo): tools/dk tools/docker/smoke/run
+set -euo pipefail
+src=$(cd "$(dirname "$0")" && pwd -P)
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+cc=riscv64-unknown-elf-gcc
+arch=(-march=rv32ima_zicsr_zifencei -mabi=ilp32)
+flags=("${arch[@]}" -O2 -ffreestanding -nostdlib -static)
+
+"$cc" "${flags[@]}" -o "$out/free.elf" "$src/free.c"
+"$cc" "${flags[@]}" -o "$out/user.elf" "$src/user.S"
+"$cc" "${flags[@]}" -T "$src/virt.ld" -Wl,--no-warn-rwx-segments -o "$out/virt.elf" "$src/virt.S"
+echo "ok compile+link ${arch[*]}"
+
+timeout 10 qemu-riscv32 "$out/free.elf"
+[ "$(timeout 10 qemu-riscv32 "$out/user.elf")" = "hello rv32-user" ]
+echo "ok qemu-riscv32 user mode"
+
+virt() { timeout 10 qemu-system-riscv32 -M virt -cpu "$1" -bios none -nographic -kernel "$out/virt.elf" </dev/null; }
+[ "$(virt rv32,sstc=on | tr -d '\r')" = "hello rv32-virt" ]
+echo "ok qemu-system-riscv32 virt, -cpu rv32,sstc=on, UART + sifive_test"
+if virt rv32,sstc=off >/dev/null 2>&1; then echo "FAIL: stimecmp works with sstc=off"; exit 1; fi
+if virt rv32,nosuchprop=on >/dev/null 2>&1; then echo "FAIL: bogus CPU property accepted"; exit 1; fi
+echo "ok sstc=off traps on stimecmp; bogus CPU property rejected"
+
+echo "libgcc multilib: $("$cc" "${arch[@]}" -print-multi-directory)"
+"$cc" "${flags[@]}" -o "$out/div64.elf" "$src/div64.c" -lgcc -Wl,-Map,"$out/div64.map"
+grep -m1 -o '/usr/lib/gcc/[^ ]*libgcc.a(_udivdi3.o)' "$out/div64.map"
+riscv64-unknown-elf-readelf -A "$(riscv64-unknown-elf-gcc "${arch[@]}" -print-libgcc-file-name)" | grep Tag_RISCV_arch | sort -u
+
+# Csmith program: rv32 (GCC + picolibc, semihosting output) against the host GCC.
+# csmith reads (or creates) platform.info in the current directory: describe the
+# rv32 target there, not the build host.
+(cd "$out" && printf 'integer size = 4\npointer size = 4\n' > platform.info && csmith --seed 1 > r.c)
+"$cc" "${arch[@]}" -O1 -w --specs=picolibc.specs --oslib=semihost -nostartfiles \
+    -I/usr/include/csmith -Wl,--defsym=__flash=0x10000000,--defsym=__flash_size=4M \
+    -Wl,--defsym=__ram=0x20000000,--defsym=__ram_size=8M -o "$out/r.elf" "$src/start-user.S" "$out/r.c"
+# Semihosting console output arrives on stderr.
+timeout 30 qemu-riscv32 "$out/r.elf" > "$out/r.out" 2>&1
+grep -q '^checksum' "$out/r.out"
+gcc -O1 -w -I/usr/include/csmith -o "$out/r.host" "$out/r.c"
+[ "$(timeout 30 "$out/r.host")" = "$(cat "$out/r.out")" ]
+echo "ok $(cd "$out" && csmith --version | head -1): $(cat "$out/r.out")"

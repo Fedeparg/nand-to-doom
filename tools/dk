@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Run a command inside the pinned toolchain image (n2d-toolchain:1).
+#
+#   tools/dk <cmd> [args...]
+#
+# The git toplevel of the current directory is mounted at the same absolute path,
+# the working directory is preserved and the command runs as the host uid:gid.
+# DK_MEM (2g), DK_CPUS (3) set the limits; DK_NET=1 enables the network;
+# DK_TIMEOUT=<secs> stops the command after that long.
+# Never calls tools/heavy: long runs are wrapped by the caller.
+set -euo pipefail
+
+image=n2d-toolchain:1
+
+if [ $# -eq 0 ]; then
+    echo "usage: tools/dk <cmd> [args...]" >&2
+    exit 2
+fi
+
+if ! info=$(git rev-parse --path-format=absolute --show-toplevel --git-common-dir); then
+    echo "dk: the current directory is not inside a git work tree" >&2
+    exit 2
+fi
+top=${info%%$'\n'*}
+gitdir=${info##*$'\n'}
+cwd=$(pwd -P)
+
+args=(run --rm --init --pull=never --log-driver=none --label n2d=dk
+      --user "$(id -u):$(id -g)"
+      --memory "${DK_MEM:-2g}" --memory-swap "${DK_MEM:-2g}" --cpus "${DK_CPUS:-3}"
+      --ulimit core=0
+      --env HOME=/tmp
+      --volume "$top:$top" --workdir "$cwd" -i)
+
+# In a linked worktree the repository lives outside the toplevel; git inside the
+# container needs it. Read-only: commits are made on the host.
+case $gitdir/ in
+    "$top"/*) ;;
+    *) args+=(--volume "$gitdir:$gitdir:ro") ;;
+esac
+
+# Third-party suites are fetched once, in the main checkout, and shared read-only
+# with every worktree at that absolute path.
+main=$(dirname "$gitdir")
+if [ "$main" != "$top" ] && [ -d "$main/third_party" ]; then
+    args+=(--volume "$main/third_party:$main/third_party:ro")
+fi
+
+[ "${DK_NET:-0}" = 1 ] || args+=(--network none)
+if [ -t 0 ] && [ -t 1 ]; then args+=(-t); fi
+
+# Checked up front (about 25 ms) so that docker can replace this shell and
+# receive the caller's signals directly.
+if ! docker image inspect --format . "$image" >/dev/null 2>&1; then
+    echo "dk: image $image is missing (or docker is not reachable). Build it with:" >&2
+    echo "  tools/heavy timeout 1800 tools/setup" >&2
+    exit 125
+fi
+
+# DK_TIMEOUT=<secs> enforces a limit inside the container, which holds even if
+# the docker client is killed with SIGKILL.
+if [ -n "${DK_TIMEOUT:-}" ]; then
+    set -- timeout -k 5 "$DK_TIMEOUT" "$@"
+fi
+
+exec docker "${args[@]}" "$image" "$@"
