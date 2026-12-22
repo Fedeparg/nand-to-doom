@@ -433,6 +433,7 @@ static void char_constant(struct token *t, int wide)
     if (n > 1)
         warn_at(t->loc, "multi-character constant");
     t->kind = T_INTCON;
+    t->imag = 0;
     t->type = ty_int;
     t->val = v & 0x80000000u ? v | 0xffffffff00000000u : v;
 }

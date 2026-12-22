@@ -28,3 +28,8 @@ int f16(void) { int a; char a; return 0; }      /* error: redefinition */
 int f17(void) { return &1 != 0; }               /* error: address */
 int f18(double d) { return d % 2; }             /* error: invalid operands */
 _Static_assert(1 == 2, "maths");                /* error: maths */
+_Complex double cx1;
+_Complex double cx2 = cx1 * cx1;                /* error: not constant */
+_Complex double cx3 = cx1 / 2.0i;               /* error: not constant */
+_Complex double f19(void) { return cx1 % 2; }   /* error: invalid operands */
+int f20(void) { return cx1 < cx1; }             /* error: invalid operands */

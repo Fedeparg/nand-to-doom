@@ -69,11 +69,14 @@ static struct node *then(struct node *a, struct node *b, loc_t loc)
     return a ? mk_comma(a, b, loc) : b;
 }
 
-/* A hidden variable holding the value of n; *pre gets the assignment. */
+/* A hidden variable holding the value of n (constants stay); *pre gets the assignment. */
 static struct node *hold(struct node *n, struct node **pre, loc_t loc)
 {
-    struct node *v = mk_var(new_local(NULL, unqual(n->type), loc), loc);
+    struct node *v;
 
+    if (n->op == N_NUM)
+        return n;
+    v = mk_var(new_local(NULL, unqual(n->type), loc), loc);
     *pre = then(*pre, mk_assign(v, n, loc), loc);
     return v;
 }
@@ -152,7 +155,8 @@ struct node *cx_unary(int op, struct node *a, loc_t loc)        /* + - and ~ (co
     return then(pre, cx_make(mk_cast(re, a->type->base), mk_cast(neg(im), a->type->base), loc), loc);
 }
 
-/* (a + bi) / (c + di) for floating types, scaled so that c*c + d*d cannot overflow. */
+/* (a + bi) / (c + di), scaled so that c*c + d*d cannot overflow. Integer parts use the
+ * same steps with truncating divisions, as GCC does. */
 static struct node *divide(struct node *a, struct node *b, struct node *c, struct node *d,
                            struct node **pre, loc_t loc)
 {
@@ -225,15 +229,9 @@ struct node *cx_binary(int op, struct node *x, struct node *y, loc_t loc)
         if (!d) {
             re = mk_binary(N_DIV, a, c, loc);
             im = mk_binary(N_DIV, b, c, loc);
-        } else if (is_float(t)) {
+        } else {
             r = divide(a, b, c, d, &pre, loc);
             return then(pre, r, loc);
-        } else {
-            struct node *den = hold(ADD(MUL(c, c), MUL(d, d)), &pre, loc);
-            re = b ? ADD(MUL(a, c), MUL(b, d)) : MUL(a, c);
-            im = b ? SUB(MUL(b, c), MUL(a, d)) : neg(MUL(a, d));
-            re = mk_binary(N_DIV, re, den, loc);
-            im = mk_binary(N_DIV, im, den, loc);
         }
         break;
     }
