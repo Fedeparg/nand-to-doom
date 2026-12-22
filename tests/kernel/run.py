@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 """Run the kernel tests on a machine and judge the output.
 
-  run.py [--boot] [--quick] [--tty] [--shell] [--full] [--panic] OUTDIR
+  run.py [--boot] [--quick] [--tty] [--shell] [--full] [--panic] [--n2d] OUTDIR
 
 OUTDIR holds kernel.elf, kernel-quick.elf and kernel-full.elf. The machine is
 QEMU unless N2D_MACHINE gives another command; '{kernel}' in it is replaced by
 the kernel path. It must connect the UART to stdin/stdout and exit with the
-finisher's code. TEST_LOG=dir keeps the UART logs. Exit status 0 = all passed."""
-import os, re, selectors, shlex, subprocess, sys, time
+finisher's code. TEST_LOG=dir keeps the UART logs. Exit status 0 = all passed.
+
+--n2d needs our emulator (N2D_EMU=path) and tests what QEMU lacks: the devices,
+the boot ROM (OUTDIR/rom.bin) and the disk (HOSTBIN=dir with mkdisk, and
+mkfs.n2fs/fsck.n2fs for the file system cases)."""
+import os, re, selectors, shlex, shutil, subprocess, sys, tempfile, time
 
 QEMU = ("qemu-system-riscv32 -M virt -cpu rv32,pmp=off,sstc=on -m 128M -bios none -display none "
         "-monitor none -chardev stdio,id=c,signal=off -serial chardev:c -kernel {kernel}")
@@ -15,8 +19,8 @@ MACHINE = os.environ.get("N2D_MACHINE", QEMU)
 
 
 class Machine:
-    def __init__(self, kernel, limit):
-        cmd = [a.replace("{kernel}", kernel) for a in shlex.split(MACHINE)]
+    def __init__(self, kernel, limit, cmd=None):
+        cmd = cmd or [a.replace("{kernel}", kernel) for a in shlex.split(MACHINE)]
         self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         self.deadline = time.time() + limit
         self.log = b""
@@ -174,6 +178,86 @@ def panics(out_dir):
         check(f"panic-{word}", want in m.text() and code == codes, m, f"(exit {code})")
 
 
+def judge_suite(name, m, extra=True):
+    code = m.finish()
+    ok, bad, plan = tap(m.text())
+    check(name, extra and code == 0 and not bad and plan == len(ok), m,
+          f"({len(ok)} ok, {len(bad)} not ok, plan {plan}, exit {code})")
+
+
+def n2d(out_dir):
+    emu, host = os.environ["N2D_EMU"], os.environ.get("HOSTBIN", "build/host/bin")
+    base = [emu, "--fast"]
+    kernel, rom = f"{out_dir}/kernel.elf", f"{out_dir}/rom.bin"
+    tmp = tempfile.mkdtemp(prefix="n2dtest")
+
+    def image(name, *args):
+        path = os.path.join(tmp, name)
+        subprocess.run([f"{host}/mkdisk", *args, "-s", "16", "-o", path], check=True)
+        return path
+
+    try:
+        # Kernel preloaded, no disk, no ROM
+        judge_suite("n2d-suite-quick", Machine("", 200, base + ["--kernel", f"{out_dir}/kernel-quick.elf"]))
+        # ROM and disk; the file system region is not formatted
+        disk = image("plain.img", "-k", f"{out_dir}/kernel-quick.elf")
+        judge_suite("n2d-rom-boot", Machine("", 200, base + ["--rom", rom, "--disk", disk]))
+        # ROM without a usable disk: falls back to RAM
+        m = Machine("", 60, base + ["--rom", rom, "--kernel", kernel])
+        up = m.expect("$ ")
+        m.send("poweroff\n")
+        code = m.finish()
+        check("n2d-rom-fallback", up and code == 0, m, f"(exit {code})")
+        # Input events at fixed times
+        script = os.path.join(tmp, "events")
+        with open(script, "w") as f:
+            f.write("60000000 text intest\\n\n+30000000 down 4\n+1000 up 4\n+1000 move 5 -3\n+0 button 1 1\n"
+                    "+0 wheel -1\n+5000000 down 41\n+1000 up 41\n+20000000 text poweroff\\n\n")
+        m = Machine("", 60, base + ["--deterministic", "--events", script, "--kernel", kernel])
+        code = m.finish()
+        got = re.findall(r"^event ([0-9a-f]{8})$", m.text(), re.M)
+        want = ["01000004", "02000004", "03005ffd", "04000101", "050000ff", "01000029", "02000029"]
+        check("n2d-input", got == want and "read again: -11" in m.text() and code == 0, m, f"({got}, exit {code})")
+        if not os.path.exists(f"{host}/mkfs.n2fs"):
+            print("SKIP n2d-fs-*: no mkfs.n2fs in", host)
+            return
+        # initrd root, disk on /mnt: files survive a power cycle
+        disk = image("mnt.img", "-k", kernel)
+        subprocess.run([f"{host}/mkfs.n2fs", disk], check=True, stdout=subprocess.DEVNULL)
+        cmd = base + ["--rom", rom, "--disk", disk]
+        m = Machine("", 60, cmd)
+        ok = m.expect("disk on /mnt") and m.expect("$ ")
+        m.send("ktest mnt; echo kept > /mnt/file; cat /etc/motd >> /mnt/file; poweroff\n")
+        ok = m.finish() == 0 and ok and "ok 1 - mnt" in m.text()
+        m = Machine("", 60, cmd)
+        ok = m.expect("$ ") and ok
+        m.send("cat /mnt/file; poweroff\n")
+        ok = m.finish() == 0 and ok and "kept\nWelcome to N2D.\n" in m.text()
+        ok = subprocess.run([f"{host}/fsck.n2fs", disk], stdout=subprocess.DEVNULL).returncode == 0 and ok
+        check("n2d-fs-persistence", ok, m)
+        # Everything on disk: root = n2fs, the whole suite on it
+        tree = os.path.join(tmp, "tree")
+        for d in ("bin", "etc", "home", "tmp"):
+            os.makedirs(os.path.join(tree, d))
+        here = os.path.dirname(os.path.abspath(__file__))
+        for p in "init sh echo cat ls hello ktest ttytest intest".split():
+            shutil.copy(f"{out_dir}/mini/{p}", f"{tree}/bin/{p}")
+        shutil.copy(f"{here}/../../kernel/initrd/script.sh", f"{tree}/bin/script")
+        shutil.copy(f"{here}/../../kernel/initrd/motd", f"{tree}/etc/motd")
+        os.chmod(f"{tree}/bin/script", 0o755)
+        os.chmod(f"{tree}/etc/motd", 0o644)
+        with open(f"{tree}/etc/autorun", "w") as f:
+            f.write("/bin/ktest quick\n")
+        disk = image("root.img", "-k", kernel)
+        subprocess.run([f"{host}/mkfs.n2fs", "-d", tree, disk], check=True, stdout=subprocess.DEVNULL)
+        m = Machine("", 300, base + ["--rom", rom, "--disk", disk])
+        judge_suite("n2d-fs-root-suite", m, m.expect("root: disk"))
+        r = subprocess.run([f"{host}/fsck.n2fs", disk], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        check("n2d-fs-fsck-after", r.returncode == 0, None, r.stdout.decode()[-300:] if r.returncode else "")
+    finally:
+        shutil.rmtree(tmp)
+
+
 def main():
     flags = [a for a in sys.argv[1:] if a.startswith("--")]
     dirs = [a for a in sys.argv[1:] if not a.startswith("--")]
@@ -182,7 +266,8 @@ def main():
     out = dirs[0]
     for f in flags:
         {"--boot": lambda: boot(out), "--quick": lambda: suite(out, "quick", 90), "--tty": lambda: tty(out),
-         "--shell": lambda: shell(out), "--full": lambda: suite(out, "full", 400), "--panic": lambda: panics(out)}[f]()
+         "--shell": lambda: shell(out), "--full": lambda: suite(out, "full", 400), "--panic": lambda: panics(out),
+         "--n2d": lambda: n2d(out)}[f]()
     bad = [n for n, ok in results if not ok]
     print(f"kernel tests: {len(results) - len(bad)} passed, {len(bad)} failed {bad if bad else ''}")
     sys.exit(1 if bad else 0)

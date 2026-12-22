@@ -42,7 +42,7 @@ OBJS += $(KOUT)/n2fs_none.o
 endif
 
 MINI := $(OUT)/mini
-PROGS := init sh echo cat ls hello ktest ttytest
+PROGS := init sh echo cat ls hello ktest ttytest intest
 TREE := bin/ dev/ etc/ home/ tmp/ $(foreach p,$(PROGS),bin/$(p)=$(MINI)/$(p)) \
 	etc/motd=initrd/motd etc/hello.sh=initrd/hello.sh bin/script=initrd/script.sh
 

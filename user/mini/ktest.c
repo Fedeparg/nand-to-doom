@@ -940,6 +940,135 @@ static void t_dev(void)
         }
 }
 
+/* ---- N2D devices: nothing to test on other machines ---- */
+
+static void t_disk(void)
+{
+    static u32 a[512], b[512];
+    int fd = sys_open("/dev/disk0", N2D_O_RDWR), end;
+    struct n2d_stat st;
+    if (fd == -N2D_ENODEV) return;
+    CHECK(fd >= 0);
+    end = sys_lseek(fd, 0, N2D_SEEK_END);
+    CHECK(end > 4096 && end % 512 == 0);
+    EQ(sys_fstat(fd, &st), 0);
+    EQ(st.st_mode & N2D_S_IFMT, N2D_S_IFBLK);
+    EQ(st.st_size, end);
+    EQ(sys_read(fd, b, 512), 0);                    /* end of the device */
+    EQ(sys_write(fd, b, 512), -N2D_ENOSPC);
+    /* sectors 1-7 are unused by the image format */
+    fill((u8 *)a, 2048, 11);
+    EQ(sys_lseek(fd, 1024, 0), 1024);
+    EQ(sys_write(fd, a, 2048), 2048);
+    EQ(sys_lseek(fd, 1024, 0), 1024);
+    EQ(sys_read(fd, b, 2048), 2048);
+    CHECK(same((u8 *)b, 2048, 11));
+    EQ(sys_lseek(fd, 1500, 0), 1500);               /* any offset, any length */
+    EQ(sys_write(fd, "unaligned", 9), 9);
+    EQ(sys_lseek(fd, 1024, 0), 1024);
+    EQ(sys_read(fd, (u8 *)b + 1, 2000), 2000);
+    CHECK(!memcmp((u8 *)b + 1 + 476, "unaligned", 9));
+    CHECK(((u8 *)b)[1 + 475] == pattern(475, 11) && ((u8 *)b)[1 + 485] == pattern(485, 11));
+    EQ(SC3(SYS_read, fd, 0x80000000, 512), -N2D_EFAULT);
+}
+
+static void t_fb(void)
+{
+    u32 m[2], w, i, p[16];
+    volatile u32 *px;
+    int fd = sys_open("/dev/fb0", N2D_O_RDWR), pid;
+    if (fd == -N2D_ENODEV) return;
+    CHECK(fd >= 0);
+    EQ(sys_ioctl(fd, N2D_IOC_FB_GETMODE, (u32)m), 0);
+    CHECK(m[0] >= 8 && m[1] >= 2);
+    m[0] = 320; m[1] = 200;
+    EQ(sys_ioctl(fd, N2D_IOC_FB_SETMODE, (u32)m), 0);
+    EQ(sys_lseek(fd, 0, N2D_SEEK_END), 320 * 200 * 4);
+    m[0] = 321;
+    EQ(sys_ioctl(fd, N2D_IOC_FB_SETMODE, (u32)m), -N2D_EINVAL);
+    EQ(sys_ioctl(fd, N2D_IOC_FB_SETMODE, 0x80000000), -N2D_EFAULT);
+    m[0] = N2D_FB_DEFAULT_WIDTH; m[1] = N2D_FB_DEFAULT_HEIGHT;
+    EQ(sys_ioctl(fd, N2D_IOC_FB_SETMODE, (u32)m), 0);
+    w = sys_mmap(0, m[0] * m[1] * 4, RW, N2D_MAP_SHARED, fd, 0);
+    CHECK(!IS_ERR(w));
+    px = (volatile u32 *)w;
+    for (i = 0; i < m[0] * m[1]; i++) px[i] = i * 0x010305 & 0xffffff;
+    EQ(sys_ioctl(fd, N2D_IOC_FB_PRESENT, 0), 0);
+    EQ(sys_lseek(fd, 4000, 0), 4000);
+    EQ(sys_read(fd, p, 64), 64);
+    for (i = 0; i < 16; i++) EQ(p[i], (1000 + i) * 0x010305 & 0xffffff);
+    pid = sys_fork();                               /* the mapping is shared */
+    if (pid == 0) {
+        px[5] = 0xabcdef;
+        sys_exit(0);
+    }
+    sys_wait4(pid, NULL, 0);
+    EQ(px[5], 0xabcdef);
+    /* a pixel buffer is also a valid system call buffer */
+    EQ(sys_lseek(fd, 0, 0), 0);
+    EQ(sys_read(fd, (void *)(w + 4096), 32), 32);
+    EQ(px[1024 + 5], 0xabcdef);
+    EQ(sys_mmap(0, N2D_FBMEM_SIZE + 4096, RW, N2D_MAP_SHARED, fd, 0), -N2D_EINVAL);
+    EQ(sys_mmap(0, 4096, RW, N2D_MAP_PRIVATE, fd, 0), -N2D_ENODEV);
+    EQ(sys_munmap(w, m[0] * m[1] * 4), 0);
+}
+
+static void t_audio(void)
+{
+    static u32 frames[4096];
+    struct n2d_pollfd p;
+    int fd = sys_open("/dev/audio", N2D_O_WRONLY), i, level;
+    u32 t;
+    if (fd == -N2D_ENODEV) return;
+    CHECK(fd >= 0);
+    EQ(sys_ioctl(fd, N2D_IOC_AUDIO_SETRATE, 12345), -N2D_EINVAL);
+    EQ(sys_ioctl(fd, N2D_IOC_AUDIO_SETRATE, 22050), 0);
+    EQ(sys_write(fd, frames, 6), -N2D_EINVAL);
+    t = now_ms();
+    for (i = 0; i < 6; i++) EQ(sys_write(fd, frames, sizeof frames), sizeof frames);
+    t = now_ms() - t;
+    /* 24576 frames, at most 8192 queued: the rest took their playing time */
+    CHECK(t >= 730 && t < 1200);
+    level = sys_ioctl(fd, N2D_IOC_AUDIO_LEVEL, 0);
+    CHECK(level > 4000 && level <= N2D_AUDIO_FIFO_FRAMES);
+    EQ(sys_fcntl(fd, N2D_F_SETFL, N2D_O_NONBLOCK), 0);
+    while ((i = sys_write(fd, frames, sizeof frames)) > 0) {}
+    EQ(i, -N2D_EAGAIN);
+    p.fd = fd;
+    p.events = N2D_POLLOUT;
+    EQ(sys_poll(&p, 1, 0), 0);
+    EQ(sys_poll(&p, 1, 1000), 1);
+    CHECK(sys_ioctl(fd, N2D_IOC_AUDIO_LEVEL, 0) <= N2D_AUDIO_FIFO_FRAMES / 2);
+}
+
+/* A second file system: what differs from the root is covered here. */
+static void t_mnt(void)
+{
+    struct n2d_stat a, b;
+    char w[64];
+    int fd;
+    if (sys_stat("/mnt", &a) < 0) return;
+    EQ(sys_stat("/", &b), 0);
+    CHECK(a.st_dev != b.st_dev);
+    EQ(sys_mkdir("/mnt/dir"), 0);
+    EQ(sys_chdir("/mnt/dir"), 0);
+    EQ(sys_getcwd(w, sizeof w), 9);
+    CHECK(str_eq(w, "/mnt/dir"));
+    fd = sys_open("f", N2D_O_CREAT | N2D_O_RDWR);
+    CHECK(fd >= 0);
+    EQ(sys_write(fd, "persistent", 10), 10);
+    EQ(SC1(SYS_fsync, fd), 0);
+    EQ(sys_rename("/mnt/dir/f", "/tmp/f"), -N2D_EXDEV);
+    EQ(sys_unlink("f"), 0);
+    EQ(sys_lseek(fd, 0, 0), 0);
+    EQ(sys_read(fd, w, 64), 10);                    /* still there while open */
+    sys_close(fd);
+    EQ(sys_chdir("../.."), 0);
+    EQ(sys_getcwd(w, sizeof w), 2);
+    EQ(sys_rmdir("/mnt/dir"), 0);
+    EQ(sys_rmdir("/mnt"), -N2D_EBUSY);
+}
+
 /* ---- pipes and poll ---- */
 
 static void t_pipe(void)
@@ -1662,6 +1791,7 @@ static const struct test tests[] = {
     T(exit_status), T(wait), T(orphan), T(fork_storm), T(fork_exit_loop),
     T(exec_args), T(exec_errors), T(exec_mutated), T(shebang), T(exec_fds), T(exec_storm),
     T(file_io), T(big_file), T(open_errors), T(dirs), T(getdents), T(unlink_open), T(rename), T(fds), T(dev),
+    T(disk), T(fb), T(audio), T(mnt),
     T(pipe), T(pipe_big), T(pipe_atomic), T(nonblock), T(poll),
     T(signal), T(signal_mask), T(signal_stack), T(kill_child), T(eintr), T(signal_regs), T(signal_fault), T(stop_cont), T(sigchld),
     T(time), T(sleep_order), T(preempt),
