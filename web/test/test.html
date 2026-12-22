@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>page test</title>
+<pre id="result">RUNNING</pre>
+<iframe id="page" src="index.html?kernel=pattern.elf&amp;deterministic=1" width="1200" height="640"></iframe>
+<script type="module">
+// Drives the real page in an iframe: what the guest prints, what it draws, keyboard, mouse words, typing.
+const log = (line) => { document.getElementById("result").textContent += `\n${line}`; };
+const frame = document.getElementById("page");
+const doc = () => frame.contentDocument;
+const text = () => doc().getElementById("console").textContent;
+const until = async (what, condition) => {
+  for (let i = 0; i < 400; i++) {
+    if (condition()) return log(`ok ${what}`);
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  throw new Error(`timed out: ${what}; console: ${JSON.stringify(text())}; status: ${doc().getElementById("status").textContent}`);
+};
+try {
+  await until("uart text", () => doc()?.getElementById("console") && text().includes("hello from the guest\npattern drawn\n"));
+  const canvas = doc().getElementById("screen");
+  await until("resolution", () => canvas.width === 320 && canvas.height === 200);
+  const { data } = canvas.getContext("2d").getImageData(0, 0, 320, 200);
+  for (let y = 0; y < 200; y++) {
+    for (let x = 0; x < 320; x++) {
+      const at = 4 * (y * 320 + x);
+      const want = [x & 255, y, (x ^ y) & 255, 255];
+      if (want.some((v, i) => data[at + i] !== v)) throw new Error(`pixel ${x},${y}: ${data.slice(at, at + 4)}, want ${want}`);
+    }
+  }
+  log("ok 64000 pixels");
+  if (doc().activeElement !== canvas) throw new Error("the screen did not take the focus");
+  const { KeyboardEvent } = frame.contentWindow;
+  const key = (target, type, init) => target.dispatchEvent(new KeyboardEvent(type, { bubbles: true, cancelable: true, ...init }));
+  key(canvas, "keydown", { code: "ArrowUp", key: "ArrowUp" });
+  key(canvas, "keydown", { code: "ArrowUp", key: "ArrowUp", repeat: true });
+  key(canvas, "keyup", { code: "ArrowUp", key: "ArrowUp" });
+  key(canvas, "keydown", { code: "ControlLeft", key: "Control" });
+  doc().getElementById("console").focus(); // leaving the screen releases held keys
+  await until("key events, no repeats, release on blur", () =>
+    text().includes("ev 01000052\nev 02000052\nev 010000e0\nev 020000e0\n"));
+  // The key press above started the audio; a constant signal must come out as that constant.
+  const { audio } = frame.contentWindow.n2d;
+  await until("audio worklet", () => audio.node);
+  const analyser = audio.node.context.createAnalyser();
+  audio.node.connect(analyser);
+  const wave = new Float32Array(analyser.fftSize);
+  await until("resampled audio", () => {
+    audio.push(Int16Array.from({ length: 2205 }, (_, i) => (i % 2 ? 8192 : 16384)), 22050);
+    analyser.getFloatTimeDomainData(wave); // stereo mixed down: (0.5 + 0.25) / 2
+    return wave.every((v) => Math.abs(v - 0.375) < 1e-3);
+  });
+  const { moveEvents } = await import("./js/keys.js");
+  moveEvents(-3, 5000).forEach((e) => frame.contentWindow.n2d.machine.input(e));
+  await until("mouse words", () => text().includes("ev 03ffd7ff\nev 030007ff\nev 0300038a\n"));
+  const pane = doc().getElementById("console");
+  key(pane, "keydown", { key: "a" });
+  key(pane, "keydown", { key: "Enter" });
+  key(pane, "keydown", { key: "c", ctrlKey: true });
+  await until("typing", () => text().includes("ch 61\nch 0d\nch 03\n"));
+  key(pane, "keydown", { key: "q" });
+  await until("halt", () => doc().getElementById("status").dataset.state === "halted" && text().endsWith("bye\n"));
+  log("PASS");
+} catch (error) {
+  log(`FAIL ${error.message}`);
+}
+</script>

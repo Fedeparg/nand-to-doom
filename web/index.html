@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>nand-to-doom</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:,">
+</head>
+<body>
+<header>
+  <h1>nand-to-doom</h1>
+  <p id="status" role="status" data-state="loading">Loading…</p>
+  <p id="speed"></p>
+  <button id="pause" type="button" disabled>Pause</button>
+  <button id="reset" type="button" disabled>Reset</button>
+</header>
+<main>
+  <section aria-label="Screen">
+    <canvas id="screen" width="640" height="480" tabindex="0" aria-label="Machine display"></canvas>
+    <p class="hint">Click the screen to send it the keyboard and mouse. Esc releases the mouse.</p>
+  </section>
+  <section aria-label="Serial console">
+    <pre id="console" tabindex="0" aria-label="Serial console, type here"></pre>
+    <p class="hint">Click the console to type into the serial port.</p>
+  </section>
+</main>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

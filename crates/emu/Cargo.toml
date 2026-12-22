@@ -1,0 +1,16 @@
+[package]
+name = "n2d-emu"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "n2d_emu"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "n2d-emu"
+path = "src/main.rs"
+
+[dependencies]
+n2d-defs = { path = "../n2d-defs" }
+n2d-cosim = { path = "../cosim" }

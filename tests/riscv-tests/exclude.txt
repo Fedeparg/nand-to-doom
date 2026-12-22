@@ -1,0 +1,5 @@
+# <test> <reason why the machine contract (docs/contracts/MACHINE.md) makes it inapplicable>
+rv32mi-p-breakpoint needs the debug trigger CSRs (tselect, tdata*), which the machine does not have
+rv32mi-p-pmpaddr needs PMP, which the machine does not have
+rv32ui-p-ma_data needs misaligned loads and stores to work; by contract they trap
+rv32ui-v-ma_data needs misaligned loads and stores to work; by contract they trap
