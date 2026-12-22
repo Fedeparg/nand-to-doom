@@ -50,7 +50,7 @@ tools/heavy timeout 600 tools/dk make -C some/dir
   status`/`log` work inside, commits are made on the host.
 - Only the current work tree is visible. `third_party/` is per work tree (about
   100 MB; run `fetch` in each); a symlink to another tree will not resolve.
-- Start-up costs about 0.3 s. For many small jobs, call one script inside the
+- Start-up costs about 0.3-0.5 s. For many small jobs, call one script inside the
   container rather than `tools/dk` once per file.
 
 ## Toolchain facts

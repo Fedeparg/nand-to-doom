@@ -6,4 +6,4 @@ __pycache__/
 /build/
 /wt/
 .env
-third_party/
+/third_party/
