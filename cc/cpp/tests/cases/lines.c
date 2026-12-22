@@ -52,3 +52,10 @@ joined
 / done __LINE__
 # 77 "gnu.h"
 __LINE__ __FILE__
+#define alias f
+alias(__LINE__,
+__LINE__
+) __LINE__
+f(alias(__LINE__,
+__LINE__),
+__LINE__)

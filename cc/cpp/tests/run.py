@@ -88,7 +88,10 @@ class Suite:
         nc, nout, nerr = run([self.ncpp, "-nostdinc"] + flags + [path], cwd)
         if gc and nc:
             self.rejected[group] = self.rejected.get(group, 0) + 1
-        self.record(group, name or path, compare(asm, gc, gout, gerr, nc, nout, nerr))
+        # Random assembler programs ignore GCC's extra spaces at expansion
+        # boundaries where nothing could paste; written files compare strictly.
+        self.record(group, name or path, compare(asm, gc, gout, gerr, nc, nout, nerr,
+                                                 group == "random-asm"))
 
 
 def gcc_only_padding(prev, cur):
@@ -101,7 +104,12 @@ def gcc_only_padding(prev, cur):
             (prev[-1] in "\"'" and (cur[0].isalpha() or cur[0] == "_")))
 
 
-def compare(asm, gc, gout, gerr, nc, nout, nerr):
+def separable(prev, cur):
+    """Would the two spellings still be read as two tokens when adjacent?"""
+    return [t.group() for t in TOKEN.finditer(prev + cur)] == [prev, cur]
+
+
+def compare(asm, gc, gout, gerr, nc, nout, nerr, lenient=False):
     if nc not in (0, 1):
         return "ncpp crashed or hung (status %d): %s" % (nc, nerr[-300:])
     if (gc != 0) != (nc != 0):
@@ -113,7 +121,8 @@ def compare(asm, gc, gout, gerr, nc, nout, nerr):
     width = 4 if asm else 3
     for i, (x, y) in enumerate(zip(a, b)):
         if x[:width] != y[:width] and not (x[:3] == y[:3] and x[3] and i
-                                           and gcc_only_padding(a[i - 1][0], x[0])):
+                                           and (gcc_only_padding(a[i - 1][0], x[0]) or
+                                                lenient and separable(a[i - 1][0], x[0]))):
             ctx = " ".join(t[0] for t in a[max(0, i - 6):i])
             return "token %d after '%s': gcc %r, ncpp %r" % (i, ctx, x, y)
     if len(a) != len(b):
@@ -203,6 +212,7 @@ def system_headers(s):
 # Cases ncpp does not claim to handle, each with the reason.
 EXCLUDED = {
     "950919-1.c": "GNU #assert syntax (#if x#cpu(m68k)), a removed extension",
+    "pr110386-2.c": "host x86 headers: GCC's #pragma GCC target redefines __SSE__ and friends",
 }
 
 
@@ -276,6 +286,12 @@ def behaviour(s):
         check("system header marker flag", tokenize(mine) == tokenize(gout) and flags3, mine)
         rc, out, _ = ncpp(base + ["-P", "m.c"])
         check("-P", rc == 0 and out == "int b;\nint a;\nint s;\nint m;\n", repr(out))
+
+        put("first/h.h/keep", "")
+        put("second/h.h", "int found;\n")
+        put("h.c", "#include <h.h>\n")
+        rc, out, err = ncpp(["-P", "-I", "first", "-I", "second", "h.c"])
+        check("directory in the search path", rc == 0 and out == "int found;\n", err)
 
         put("d.c", "__DATE__ __TIME__\n")
         for epoch, want in (("0", '"Jan  1 1970" "00:00:00"'),

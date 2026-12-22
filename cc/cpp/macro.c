@@ -278,8 +278,10 @@ static void substitute(Macro *m, Arg *args, int va_given, const Tok *name, TokVe
         }
         t.line = name->line;
         t.flags &= (unsigned char)~(TF_FILE | TF_BOL);
+        t.flags |= TF_REPLACED;
         if (!n)
-            t.flags = (unsigned char)((t.flags & TF_NOEXPAND) | (name->flags & (TF_SPACE | TF_BOL)));
+            t.flags = (unsigned char)((t.flags & (TF_NOEXPAND | TF_REPLACED)) |
+                                      (name->flags & (TF_SPACE | TF_BOL)));
         t.flags |= (unsigned char)space;
         space = 0;
         out.v[n++] = t;
@@ -307,6 +309,11 @@ static int collect_args(Macro *m, Arg *args, int *va_given, const Tok *name) {
         }
         if (t.flags & TF_BOL)
             t.flags |= TF_SPACE;
+        /* If the macro name is itself the product of a replacement, __LINE__
+         * in the arguments means the line of the outermost invocation (as in
+         * GCC, which keeps the real lines while expanding an argument). */
+        if ((name->flags & TF_REPLACED) && !prescan_depth)
+            t.line = name->line;
         if (is_punct(&t, "(")) {
             depth++;
         } else if (is_punct(&t, ")")) {

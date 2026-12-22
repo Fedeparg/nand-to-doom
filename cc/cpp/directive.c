@@ -203,12 +203,15 @@ void pop_file(void) {
     free(fs);
 }
 
+/* A readable file; a directory of the same name does not stop the search. */
 static int file_exists(const char *path) {
     FILE *f = fopen(path, "rb");
+    int ok;
     if (!f)
         return 0;
+    ok = fgetc(f) != EOF || !ferror(f);
     fclose(f);
-    return 1;
+    return ok;
 }
 
 /* dir[0..dirlen) + name, with a single '/' between them. */

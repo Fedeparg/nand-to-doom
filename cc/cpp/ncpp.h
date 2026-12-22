@@ -38,7 +38,8 @@ enum {
     TF_BOL = 1,      /* first token of its logical line */
     TF_SPACE = 2,    /* preceded by white space */
     TF_NOEXPAND = 4, /* "painted blue": never macro expand again */
-    TF_FILE = 8      /* taken straight from a file, not from an expansion */
+    TF_FILE = 8,     /* taken straight from a file, not from an expansion */
+    TF_REPLACED = 16 /* part of a replacement list after substitution */
 };
 
 typedef struct Tok {
