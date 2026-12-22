@@ -11,9 +11,9 @@ tools:
 	@$(MAKE) --no-print-directory -C ../ncc1 all
 	@$(MAKE) --no-print-directory -C ../driver all
 
-$(FPTEST): unit/fptest.c ../ncc1/fp.c ../ncc1/util.c ../ncc1/ncc1.h
+$(FPTEST): unit/fptest.c ../ncc1/fp.c ../ncc1/ncc1.h
 	@mkdir -p $(dir $@)
-	$(CC) -std=c99 -O2 -Wall -Wextra -I ../ncc1 -o $@ unit/fptest.c ../ncc1/fp.c ../ncc1/util.c -lm
+	$(CC) -std=c99 -O2 -Wall -Wextra -I ../ncc1 -o $@ unit/fptest.c ../ncc1/fp.c -lm
 
 check: tools $(FPTEST)
 	$(FPTEST) 200000
