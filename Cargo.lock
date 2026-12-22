@@ -3,6 +3,16 @@
 version = 4
 
 [[package]]
+name = "chip-tb"
+version = "0.1.0"
+dependencies = [
+ "n2d-cosim",
+ "n2d-defs",
+ "n2d-emu",
+ "n2d-hdl",
+]
+
+[[package]]
 name = "n2d-cosim"
 version = "0.1.0"
 
@@ -17,3 +27,7 @@ dependencies = [
  "n2d-cosim",
  "n2d-defs",
 ]
+
+[[package]]
+name = "n2d-hdl"
+version = "0.1.0"

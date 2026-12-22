@@ -164,9 +164,15 @@ new_block:                      # random block, random mode, random settings, ra
     and  x6, x6, x26
     and  x5, x6, x5
     csrs mstatus, x5
-    call lfsr
+    csrr x5, medeleg            # the S handler ends in SRET: with TSR its fault must not come back to it
+    andi x5, x5, 4
+    beqz x5, 1f
+    li   x5, 0x400000
+    csrc mstatus, x5
+1:  call lfsr
     li   x5, 0xaaa
     and  x5, x26, x5
+    ori  x5, x5, 0x80           # the timer always wakes a WFI
     csrw mie, x5
     call lfsr
     li   x5, 0x222

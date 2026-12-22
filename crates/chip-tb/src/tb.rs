@@ -1,0 +1,319 @@
+//! The pins of module `Machine` and what is connected to them.
+use crate::elf::Elf;
+use crate::events::Event;
+use crate::lockstep::Golden;
+use n2d_cosim::TraceRecord;
+use n2d_hdl::{Design, Handle, Sim, Vcd};
+use std::collections::VecDeque;
+use std::sync::Arc;
+
+/// Elaborates the whole machine.
+pub fn compile_machine(ram_size: u32, timebase_hz: u32) -> Result<Arc<Design>, String> {
+    crate::compile("machine.nhdl", "Machine", &[("RAM_SIZE", ram_size as i128), ("TIMEBASE_HZ", timebase_hz as i128)])
+}
+
+const ROM_BASE: u32 = 0x1000;
+const FB_BASE: u32 = 0x5000_0000;
+const RAM_BASE: u32 = 0x8000_0000;
+const SECTOR: usize = 512;
+/// SYSINFO.RTC in deterministic mode.
+const RTC: u64 = 0x6500_0000;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Status {
+    /// The cycle budget ran out.
+    Budget,
+    HaltOk,
+    HaltFail(u16),
+    Reset,
+    /// `tohost` was written with this value (riscv-tests convention: 1 = pass).
+    ToHost(u32),
+    /// The trace departed from the golden model's; see `Tb::mismatch`.
+    Mismatch,
+}
+
+macro_rules! pins {
+    ($($field:ident = $name:literal,)*) => {
+        #[derive(Clone, Copy)]
+        struct Pins { $($field: Handle,)* }
+        impl Pins {
+            fn new(s: &dyn Sim) -> Pins { Pins { $($field: s.handle($name),)* } }
+        }
+    };
+}
+pins! {
+    attention = "attention", mtime = "mtime",
+    ev_valid = "ev_valid", ev_time = "ev_time", ev_kind = "ev_kind", ev_data = "ev_data", ev_ready = "ev_ready",
+    halted = "halted", halt_status = "halt_status", halt_code = "halt_code",
+    tx_valid = "uart_tx_valid", tx_data = "uart_tx_data",
+    disk_req = "disk.req", disk_write = "disk.write", disk_flush = "disk.flush", disk_sector = "disk.sector",
+    disk_index = "disk.index", disk_wdata = "disk.wdata", disk_ack = "disk.ack", disk_rdata = "disk.rdata",
+    disk_capacity = "disk.capacity",
+    fb_present = "fb_present", fb_width = "fb_width", fb_height = "fb_height",
+    audio_valid = "audio_valid", audio_frame = "audio_frame",
+    net_valid = "net_tx_valid", net_first = "net_tx_first", net_len = "net_tx_len", net_data = "net_tx_data",
+    rtc = "rtc",
+    t_valid = "trace.valid", t_trap = "trace.trap", t_prv = "trace.prv", t_pc = "trace.pc", t_insn = "trace.insn",
+    t_rd = "trace.rd", t_rd_val = "trace.rd_val", t_st_size = "trace.st_size", t_st_addr = "trace.st_addr",
+    t_st_val = "trace.st_val", t_cause = "trace.cause", t_tval = "trace.tval",
+}
+
+pub struct Frame {
+    pub width: u32,
+    pub height: u32,
+    /// Little-endian 0x00RRGGBB words.
+    pub pixels: Vec<u8>,
+}
+
+pub struct Tb<S: Sim> {
+    pub sim: S,
+    p: Pins,
+    events: VecDeque<Event>,
+    offered: bool,
+    acked: bool,
+    pub uart: Vec<u8>,
+    pub disk: Vec<u8>,
+    /// Completed flush commands.
+    pub flushes: u32,
+    pub frame: Option<Frame>,
+    pub frames: u32,
+    pub audio: Vec<u32>,
+    pub net_tx: Vec<Vec<u8>>,
+    net_left: usize,
+    /// Record the trace into `records`.
+    pub tracing: bool,
+    pub records: Vec<TraceRecord>,
+    /// Compare every record with this model as it is produced.
+    golden: Option<Golden>,
+    pub mismatch: String,
+    /// Word index in RAM of `tohost`.
+    tohost: Option<u64>,
+    pub vcd: Option<Vcd<Box<dyn std::io::Write>>>,
+}
+
+impl<S: Sim> Tb<S> {
+    /// Takes a fresh simulation of `Machine` and resets it.
+    pub fn new(sim: S) -> Tb<S> {
+        let p = Pins::new(&sim);
+        let mut tb = Tb {
+            sim, p, events: VecDeque::new(), offered: false, acked: false, uart: vec![], disk: vec![], flushes: 0,
+            frame: None, frames: 0, audio: vec![], net_tx: vec![], net_left: 0, tracing: false, records: vec![],
+            golden: None, mismatch: String::new(),
+            tohost: None, vcd: None,
+        };
+        tb.sim.set(p.rtc, RTC);
+        tb.sim.reset(2);
+        tb
+    }
+
+    /// Copies bytes to a physical address in RAM, ROM or the framebuffer.
+    pub fn load(&mut self, addr: u32, data: &[u8]) -> Result<(), String> {
+        let (mem, base) = match addr {
+            0x1000..=0x10fff => ("rom.words", ROM_BASE),
+            0x5000_0000..=0x503f_ffff => ("fbmem.words", FB_BASE),
+            RAM_BASE.. => ("ram.words", RAM_BASE),
+            _ => return Err(format!("{addr:#x} is not memory")),
+        };
+        if data.is_empty() {
+            return Ok(());
+        }
+        let off = (addr - base) as u64;
+        let words = self.sim.design().lookup(mem).map(|t| match t {
+            n2d_hdl::design::Target::Mem(m) => self.sim.design().mems[m as usize].depth,
+            _ => 0,
+        });
+        if off + data.len() as u64 > words.unwrap_or(0) * 4 {
+            return Err(format!("{} bytes at {addr:#x} do not fit", data.len()));
+        }
+        self.sim.mem_load(mem, off, data);
+        Ok(())
+    }
+
+    /// Loads an ELF file at its physical addresses, or anything else as a flat image at the start of RAM.
+    /// Memory starts zeroed, so .bss needs no work.
+    pub fn load_image(&mut self, image: &[u8]) -> Result<(), String> {
+        if !Elf::is_elf(image) {
+            return self.load(RAM_BASE, image);
+        }
+        let elf = Elf::parse(image).ok_or("not a valid RV32 ELF file")?;
+        for s in &elf.segments {
+            self.load(s.paddr, s.data)?;
+        }
+        Ok(())
+    }
+
+    /// Stop when the word at the ELF symbol `tohost` becomes non-zero.
+    pub fn watch_tohost(&mut self, image: &[u8]) -> bool {
+        self.tohost = Elf::parse(image).and_then(|e| e.symbol("tohost")).map(|a| (a - RAM_BASE) as u64 / 4);
+        self.tohost.is_some()
+    }
+
+    pub fn attach_disk(&mut self, image: Vec<u8>) {
+        self.sim.set(self.p.disk_capacity, (image.len() / SECTOR) as u64);
+        self.disk = image;
+    }
+
+    /// Adds events; they must not be earlier than those already queued.
+    pub fn schedule(&mut self, events: impl IntoIterator<Item = Event>) {
+        self.events.extend(events);
+        self.offer();
+    }
+
+    fn offer(&mut self) {
+        if let Some(&e) = self.events.front() {
+            self.sim.set(self.p.ev_time, e.time);
+            self.sim.set(self.p.ev_kind, e.kind as u64);
+            self.sim.set(self.p.ev_data, e.data as u64);
+        }
+        if self.offered == self.events.is_empty() {
+            self.offered = !self.offered;
+            self.sim.set(self.p.ev_valid, self.offered as u64);
+        }
+    }
+
+    pub fn mtime(&mut self) -> u64 {
+        self.sim.get(self.p.mtime)
+    }
+    pub fn uart_text(&self) -> String {
+        String::from_utf8_lossy(&self.uart).into_owned()
+    }
+
+    /// Runs until the machine halts or `cycles` clock cycles have passed.
+    pub fn run(&mut self, cycles: u64) -> Status {
+        for i in 0..cycles {
+            if (self.tracing || self.golden.is_some()) && !self.record() {
+                return Status::Mismatch;
+            }
+            let took_event = self.sim.get(self.p.attention) != 0 && {
+                if let Some(s) = self.serve() {
+                    return s;
+                }
+                self.sim.get(self.p.ev_ready) != 0
+            };
+            if let Some(mut v) = self.vcd.take() {
+                if v.sample(&mut self.sim).is_ok() {
+                    self.vcd = Some(v);
+                }
+            }
+            self.sim.step();
+            if self.acked {
+                self.acked = false;
+                self.sim.set(self.p.disk_ack, 0);
+            }
+            if took_event {
+                self.events.pop_front();
+                self.offer();
+            }
+            if i % 64 == 0 {
+                if let Some(at) = self.tohost {
+                    let v = self.sim.mem_read("ram.words", at) as u32;
+                    if v != 0 {
+                        return Status::ToHost(v);
+                    }
+                }
+            }
+        }
+        Status::Budget
+    }
+
+    /// Looks after the outputs of this cycle.
+    fn serve(&mut self) -> Option<Status> {
+        let p = self.p;
+        if self.sim.get(p.tx_valid) != 0 {
+            let b = self.sim.get(p.tx_data) as u8;
+            self.uart.push(b);
+        }
+        if self.sim.get(p.audio_valid) != 0 {
+            let f = self.sim.get(p.audio_frame) as u32;
+            self.audio.push(f);
+        }
+        if self.sim.get(p.fb_present) != 0 {
+            let (width, height) = (self.sim.get(p.fb_width) as u32, self.sim.get(p.fb_height) as u32);
+            let pixels = self.sim.mem_dump("fbmem.words", 0, (width * height * 4) as usize);
+            self.frame = Some(Frame { width, height, pixels });
+            self.frames += 1;
+        }
+        if self.sim.get(p.net_valid) != 0 {
+            if self.sim.get(p.net_first) != 0 {
+                self.net_left = self.sim.get(p.net_len) as usize;
+                self.net_tx.push(vec![]);
+            }
+            let w = (self.sim.get(p.net_data) as u32).to_le_bytes();
+            let n = self.net_left.min(4);
+            self.net_left -= n;
+            if let Some(f) = self.net_tx.last_mut() {
+                f.extend(&w[..n]);
+            }
+        }
+        if self.sim.get(p.disk_req) != 0 {
+            self.disk_word();
+        }
+        if self.sim.get(p.halted) != 0 {
+            return Some(match self.sim.get(p.halt_status) {
+                2 => Status::HaltOk,
+                3 => Status::HaltFail(self.sim.get(p.halt_code) as u16),
+                _ => Status::Reset,
+            });
+        }
+        None
+    }
+
+    /// Answers the disk request of this cycle in the same cycle.
+    fn disk_word(&mut self) {
+        let p = self.p;
+        if self.sim.get(p.disk_flush) != 0 {
+            self.flushes += 1;
+        } else {
+            let at = self.sim.get(p.disk_sector) as usize * SECTOR + self.sim.get(p.disk_index) as usize * 4;
+            if self.sim.get(p.disk_write) != 0 {
+                let w = self.sim.get(p.disk_wdata) as u32;
+                self.disk[at..at + 4].copy_from_slice(&w.to_le_bytes());
+            } else {
+                let w = u32::from_le_bytes([self.disk[at], self.disk[at + 1], self.disk[at + 2], self.disk[at + 3]]);
+                self.sim.set(p.disk_rdata, w as u64);
+            }
+        }
+        self.sim.set(p.disk_ack, 1);
+        self.acked = true;
+    }
+
+    /// Handles the trace port; false if the golden model disagrees.
+    fn record(&mut self) -> bool {
+        let p = self.p;
+        if self.sim.get(p.t_valid) == 0 {
+            return true;
+        }
+        let mut g = |h| self.sim.get(h) as u32;
+        let r = if g(p.t_trap) != 0 {
+            TraceRecord::trap(g(p.t_cause), g(p.t_pc), g(p.t_tval), g(p.t_prv) as u8)
+        } else {
+            let r = TraceRecord::retire(g(p.t_prv) as u8, g(p.t_pc), g(p.t_insn)).with_rd(g(p.t_rd) as u8, g(p.t_rd_val));
+            match g(p.t_st_size) {
+                0 => r,
+                n => r.with_store(g(p.t_st_addr), n as u8, g(p.t_st_val)),
+            }
+        };
+        if self.tracing {
+            self.records.push(r);
+        }
+        match &mut self.golden {
+            Some(m) => match m.check(r) {
+                Ok(()) => true,
+                Err(e) => {
+                    self.mismatch = e;
+                    false
+                }
+            },
+            None => true,
+        }
+    }
+
+    /// Runs in lock-step with the emulator from here on. Call it after everything is loaded and scheduled,
+    /// with the same images.
+    pub fn follow(&mut self, golden: Golden) {
+        self.golden = Some(golden);
+    }
+    pub fn golden(&self) -> Option<&Golden> {
+        self.golden.as_ref()
+    }
+}
