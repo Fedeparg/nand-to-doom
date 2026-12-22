@@ -225,10 +225,14 @@ int vfs_mount(const char *path, struct super *sb)
     return dir_attach(ip, at->parent, at->name, str_len(at->name));
 }
 
-void vfs_init(void)
+/* Boot only: take back the first mount, before anything uses it. */
+void vfs_unmount_root(void)
 {
-    int r = vfs_mount("/", ramfs_create());
-    if (r < 0) panic("cannot mount the root: %d", r);
+    KASSERT(nsupers == 1 && root->ref == 1);
+    supers[0]->root = NULL;
+    inode_put(root);
+    root = NULL;
+    nsupers = 0;
 }
 
 void vfs_sync(void)

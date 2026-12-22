@@ -29,7 +29,9 @@ int main(void)
     expect("short read", n, b, "abc");
     expect("rest of line", sys_read(0, b, sizeof b), b, "def\n");
     dprint(1, "READY eof\n");
-    expect("eof after text", sys_read(0, b, sizeof b), b, "xyz");
+    n = sys_read(0, b, sizeof b);
+    dprint(1, "\n");                        /* the echo ended without a newline */
+    expect("eof after text", n, b, "xyz");
     dprint(1, "READY eof2\n");
     expect("eof", sys_read(0, b, sizeof b), b, "");
     dprint(1, "READY intr\n");

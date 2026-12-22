@@ -97,8 +97,8 @@ int device_register(const struct device *d);        /* returns the rdev */
 const struct device *device_get(u32 rdev);
 
 /* mounts and inodes */
-void vfs_init(void);
 int vfs_mount(const char *path, struct super *sb);  /* "/" first */
+void vfs_unmount_root(void);
 struct inode *vfs_root(void);
 struct inode *inode_ref(struct inode *ip);
 void inode_put(struct inode *ip);

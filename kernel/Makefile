@@ -30,13 +30,24 @@ SRCS := entry.S trap.S switch.S csr.S uaccess.S string.S varargs.S tramp.S \
 OBJS := $(patsubst %.S,$(KOUT)/%_s.o,$(filter %.S,$(SRCS))) $(patsubst %.c,$(KOUT)/%.o,$(filter %.c,$(SRCS)))
 HDRS := $(wildcard *.h) $(TOP)/include/n2d/abi.h $(TOP)/include/n2d/defs.h
 
+# The disk file system library joins the build as soon as fs/ is in the tree.
+# It uses 64-bit arithmetic, hence the runtime library's integer helpers.
+FSDIR ?= $(TOP)/fs
+ifneq ($(wildcard $(FSDIR)/n2fs.h),)
+FSSRC := cache.c inode.c dir.c ops.c super.c check.c
+OBJS += $(KOUT)/n2fs_glue.o $(patsubst %.c,$(KOUT)/fs_%.o,$(FSSRC)) $(KOUT)/rt_int64.o $(KOUT)/rt_bits.o
+FSINC := -I$(FSDIR) -I$(if $(wildcard $(TOP)/libc/include/stdint.h),$(TOP)/libc/include,compat)
+else
+OBJS += $(KOUT)/n2fs_none.o
+endif
+
 MINI := $(OUT)/mini
 PROGS := init sh echo cat ls hello ktest ttytest
 TREE := bin/ dev/ etc/ home/ tmp/ $(foreach p,$(PROGS),bin/$(p)=$(MINI)/$(p)) \
 	etc/motd=initrd/motd etc/hello.sh=initrd/hello.sh bin/script=initrd/script.sh
 
 .PHONY: all check test clean mini
-all: $(OUT)/kernel.elf $(OUT)/kernel-quick.elf $(OUT)/kernel-full.elf
+all: $(OUT)/kernel.elf $(OUT)/kernel-quick.elf $(OUT)/kernel-full.elf $(HOUT)/mkdisk
 
 mini:
 	$(MAKE) -C $(TOP)/user/mini OUT=$(if $(filter /%,$(OUT)),$(MINI),$(TOP)/$(MINI)) OPT='$(OPT)'
@@ -47,7 +58,13 @@ $(KOUT)/%_s.o: %.S layout.h | $(KOUT)
 	$(AS) $(ARCHFLAGS) -I$(TOP)/include -c $< -o $@
 $(KOUT)/%.o: %.c $(HDRS) | $(KOUT)
 	$(CC) $(CFLAGS) -c $< -o $@
-$(HOUT)/mkinitrd: tools/mkinitrd.c | $(HOUT)
+$(KOUT)/n2fs_glue.o: n2fs_glue.c $(HDRS) $(wildcard $(FSDIR)/*.h) | $(KOUT)
+	$(CC) $(CFLAGS) $(FSINC) -c $< -o $@
+$(KOUT)/fs_%.o: $(FSDIR)/%.c $(wildcard $(FSDIR)/*.h) | $(KOUT)
+	$(CC) $(CFLAGS) $(FSINC) -c $< -o $@
+$(KOUT)/rt_%.o: $(TOP)/libc/rt/%.c | $(KOUT)
+	$(CC) $(CFLAGS) -c $< -o $@
+$(HOUT)/%: tools/%.c | $(HOUT)
 	$(HOSTCC) $(HOSTCFLAGS) $< -o $@
 
 $(KOUT)/initrd-shell.s: $(HOUT)/mkinitrd mini $(wildcard initrd/*)

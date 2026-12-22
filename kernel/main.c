@@ -12,9 +12,57 @@ void console_init(void);
 void console_register(void);
 void memdev_register(void);
 void n2ddev_register(void);
+struct super *n2fs_probe(void);         /* n2fs_glue.c, or n2fs_none.c without fs/ */
 
 #define QEMU_VIRT_HZ 10000000u
 #define DEFAULT_EPOCH 0x65000000u
+
+static void make_dir(const char *path)
+{
+    struct inode *ip;
+    int r = vfs_create_path(path, N2D_S_IFDIR | 0755, &ip);
+    if (r == 0) inode_put(ip);
+    else if (r != -N2D_EEXIST) panic("cannot create %s: %d", path, r);
+}
+
+static void root_from_initrd(void)
+{
+    int r = vfs_mount("/", ramfs_create());
+    if (r < 0) panic("cannot mount the root: %d", r);
+    initrd_unpack();
+}
+
+/* A disk file system with a /bin/init is the root. Otherwise the root is a
+ * ramfs filled from the initrd, and a disk file system, if any, goes to /mnt. */
+static void mount_root(void)
+{
+    struct super *disk = n2fs_probe();
+    struct inode *ip;
+    int r;
+
+    if (disk) {
+        r = vfs_mount("/", disk);
+        if (r < 0) panic("cannot mount the disk: %d", r);
+        r = path_lookup(NULL, "/bin/init", &ip);
+        if (r == 0) {
+            inode_put(ip);
+            kprintf("root: disk\n");
+        } else {
+            vfs_unmount_root();
+            root_from_initrd();
+            make_dir("/mnt");
+            r = vfs_mount("/mnt", disk);
+            if (r < 0) panic("cannot mount /mnt: %d", r);
+            kprintf("root: initrd, disk on /mnt\n");
+        }
+    } else {
+        root_from_initrd();
+    }
+    make_dir("/dev");
+    make_dir("/tmp");
+    r = vfs_mount("/dev", devfs_create());
+    if (r < 0) panic("cannot mount /dev: %d", r);
+}
 
 static void main_on_kstack(void)
 {
@@ -27,9 +75,7 @@ static void main_on_kstack(void)
     memdev_register();
     n2ddev_register();
     random_stir((u32)machine.rtc_boot);
-    vfs_init();
-    initrd_unpack();
-    if (vfs_mount("/dev", devfs_create()) < 0) panic("cannot mount /dev");
+    mount_root();
     proc_start_init();
 }
 
