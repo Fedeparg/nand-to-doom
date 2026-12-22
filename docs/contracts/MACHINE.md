@@ -132,3 +132,14 @@ interrupts, because of §2. Comparison against QEMU is only meaningful for progr
 
 Propose the change in your report (or a commit touching `contracts/` on your branch, clearly flagged); the
 orchestrator decides and records it in `DECISIONS.md`. Never silently diverge.
+
+## 8. Clarifications (v1.1) — normative; the emulator implements these and the chip must match
+
+- **Counters**: `mcycle` and `minstret` count retired instructions only (no idle ticks) and are independently writable; `mtime` is the retired-instruction count plus idle ticks. `mtimecmp` resets to all ones; `stimecmp` resets to 0 (so STIP is pending as soon as STCE is set).
+- **PLIC**: no latch. pending = line high and not currently being serviced (claimed but not completed). A claim after the level dropped returns 0.
+- **Periodic devices**: vblank and audio consumption happen when `mtime` is a non-zero multiple of the period (first vblank at one period, not at 0).
+- **Fault priority**: misaligned beats page/access fault. LR/SC/AMO addressed to a device is an access fault. SC translates its address (and can fault) before checking the reservation. WFI in U mode is always an illegal instruction.
+- **WARL**: writing MPP=2 keeps the old value; `mtvec`/`stvec` bit 1 reads 0; `medeleg` writable mask 0xB3FF; `mideleg` writable mask 0x222.
+- **Trace**: store addresses are virtual; store values print 8 hex digits; AMO and successful SC print the register part then the memory part. A trap consumes one unit of a host run budget but no `mtime` tick.
+- **Host interface additions** (WASM.md): `n2d_set_rtc(lo, hi)`; `n2d_run`'s budget counts `mtime` ticks including idle time; `n2d_audio_read` returns only real frames; `n2d_fb_*` return the snapshot taken at the last present.
+- **QEMU differences the kernel must tolerate**: 10 MHz timebase, misaligned accesses succeed there.

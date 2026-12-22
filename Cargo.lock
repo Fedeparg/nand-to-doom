@@ -3,9 +3,17 @@
 version = 4
 
 [[package]]
+name = "n2d-cosim"
+version = "0.1.0"
+
+[[package]]
 name = "n2d-defs"
 version = "0.1.0"
 
 [[package]]
-name = "n2d-hdl"
+name = "n2d-emu"
 version = "0.1.0"
+dependencies = [
+ "n2d-cosim",
+ "n2d-defs",
+]
