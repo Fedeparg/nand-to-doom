@@ -176,6 +176,8 @@ static int skip_space(Source *src, int in_directive) {
             src->pos++;
             src->line++;
             src->bol = 1;
+            skipped = 0; /* only indentation counts on a new line */
+            continue;
         } else if (s[0] == '/' && s[1] == '/') {
             while (src->pos < src->len && src->buf[src->pos] != '\n')
                 src->pos++;

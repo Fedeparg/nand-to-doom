@@ -1,0 +1,324 @@
+#!/usr/bin/env python3
+"""Differential tests of ncpp against gcc -E, plus behaviour tests and a fuzzer.
+
+Both outputs are tokenised here (independently of ncpp's lexer); the token
+spellings and the file:line that the line markers assign to each token must
+agree. In assembler mode the presence of white space between tokens of a line
+must agree too."""
+import argparse
+import glob
+import os
+import random
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
+TARGET_DEFINES = ["-D__riscv=1", "-D__riscv_xlen=32", "-D__ILP32__=1", "-D__n2d__=1",
+                  "-D__CHAR_UNSIGNED__=1"]
+ENV = dict(os.environ, SOURCE_DATE_EPOCH="0", LC_ALL="C")
+TIMEOUT = 30
+
+MARKER = re.compile(r'^# (\d+) "((?:\\.|[^"\\])*)"((?: \d)*)$')
+TOKEN = re.compile(r'''
+    (?P<ws>[ \t\r\f\v]+)
+  | (?P<str>L?"(?:\\.|[^"\\\n])*")
+  | (?P<chr>L?'(?:\\.|[^'\\\n])+')
+  | (?P<num>\.?[0-9](?:[eEpP][+-]|[0-9A-Za-z_.$\x80-\U0010ffff])*)
+  | (?P<id>[A-Za-z_$\x80-\U0010ffff][0-9A-Za-z_$\x80-\U0010ffff]*)
+  | (?P<bad>["'].*)
+  | (?P<punct>%:%:|\.\.\.|<<=|>>=|->|\+\+|--|<<|>>|<=|>=|==|!=|&&|\|\||\*=|/=|%=|\+=|-=|&=
+      |\^=|\|=|\#\#|<:|:>|<%|%>|%:|.)
+''', re.X)
+
+
+def tokenize(text):
+    """[(spelling, file, line, space_before)]"""
+    out = []
+    name, line = "?", 1
+    for raw in text.split("\n"):
+        m = MARKER.match(raw)
+        if m:
+            line, name = int(m.group(1)), m.group(2)
+            continue
+        space = None  # first token of a line: indentation is irrelevant
+        for t in TOKEN.finditer(raw):
+            if t.lastgroup == "ws":
+                if space is not None:
+                    space = True
+                continue
+            out.append((t.group(), name, line, bool(space)))
+            space = False
+        line += 1
+    return out
+
+
+def run(cmd, cwd):
+    try:
+        p = subprocess.run(cmd, cwd=cwd, env=ENV, capture_output=True, timeout=TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return 124, "", "timeout"
+    return (p.returncode, p.stdout.decode("utf-8", "surrogateescape"),
+            p.stderr.decode("utf-8", "replace"))
+
+
+class Suite:
+    def __init__(self, ncpp):
+        self.ncpp = ncpp
+        self.count = {}
+        self.failures = []
+
+    def record(self, group, name, problem):
+        self.count[group] = self.count.get(group, 0) + 1
+        if problem:
+            self.failures.append((group, name, problem))
+
+    def diff(self, group, path, flags, cwd, name=None):
+        """One differential test of the file `path` (relative to cwd)."""
+        asm = path.endswith(".S")
+        gcc = ["gcc", "-E", "-undef", "-nostdinc", "-funsigned-char"] + TARGET_DEFINES
+        gcc += ["-x", "assembler-with-cpp"] if asm else ["-std=c99"]
+        gc, gout, gerr = run(gcc + flags + [path], cwd)
+        nc, nout, nerr = run([self.ncpp, "-nostdinc"] + flags + [path], cwd)
+        self.record(group, name or path, compare(asm, gc, gout, gerr, nc, nout, nerr))
+
+
+def compare(asm, gc, gout, gerr, nc, nout, nerr):
+    if nc not in (0, 1):
+        return "ncpp crashed or hung (status %d): %s" % (nc, nerr[-300:])
+    if (gc != 0) != (nc != 0):
+        return "exit status gcc=%d ncpp=%d\n  gcc: %s\n  ncpp: %s" % (gc, nc, gerr[:300],
+                                                                      nerr[:300])
+    if gc:
+        return None
+    a, b = tokenize(gout), tokenize(nout)
+    width = 4 if asm else 3
+    for i, (x, y) in enumerate(zip(a, b)):
+        if x[:width] != y[:width]:
+            ctx = " ".join(t[0] for t in a[max(0, i - 6):i])
+            return "token %d after '%s': gcc %r, ncpp %r" % (i, ctx, x, y)
+    if len(a) != len(b):
+        i = min(len(a), len(b))
+        rest = a[i:i + 5] if len(a) > i else b[i:i + 5]
+        return "gcc has %d tokens, ncpp %d; first extra: %r" % (len(a), len(b), rest)
+    return None
+
+
+def flags_of(path):
+    with open(path, encoding="utf-8", errors="replace") as f:
+        first = f.readline()
+    m = re.match(r"\s*(?://|/\*)\s*flags:(.*?)(?:\*/)?\s*$", first)
+    return m.group(1).split() if m else []
+
+
+def directed(s):
+    cases = os.path.join(HERE, "cases")
+    for p in sorted(glob.glob(cases + "/*.[cS]")):
+        name = os.path.basename(p)
+        s.diff("directed", name, flags_of(p), cases, name)
+
+
+def repo_files(s):
+    r = subprocess.run(["git", "-C", ROOT, "ls-files", "*.c", "*.h", "*.S"],
+                       capture_output=True, text=True, check=True)
+    for rel in r.stdout.split():
+        if rel.startswith("cc/cpp/tests/"):
+            continue
+        d = os.path.dirname(rel)
+        flags = ["-Iinclude"] + (["-I" + d] if d else [])
+        for extra in ("libc/include", "kernel/include", "kernel", "fs", "net"):
+            if os.path.isdir(os.path.join(ROOT, extra)):
+                flags.append("-I" + extra)
+        s.diff("repo", rel, flags, ROOT)
+
+
+def third_party_dirs():
+    dirs = [os.path.join(ROOT, "third_party")]
+    r = subprocess.run(["git", "-C", ROOT, "rev-parse", "--git-common-dir"],
+                       capture_output=True, text=True)
+    if r.returncode == 0:
+        main = os.path.dirname(os.path.abspath(os.path.join(ROOT, r.stdout.strip())))
+        dirs.append(os.path.join(main, "third_party"))
+    return [d for d in dirs if os.path.isdir(d)]
+
+
+def external(s, quick):
+    """c-testsuite, gcc.c-torture and gcc's own preprocessor tests."""
+    dirs = third_party_dirs()
+    if not dirs:
+        print("note: third_party/ is absent; external corpus skipped")
+        return
+    seen = 0
+    for base in dirs[:1]:
+        for d, _, names in sorted(os.walk(base)):
+            low = d.lower()
+            if "c-testsuite" in low and low.endswith("single-exec"):
+                group = "c-testsuite"
+            elif "c-torture" in low:
+                group = "c-torture"
+            elif low.endswith("gcc.dg/cpp") or "/gcc.dg/cpp/" in low or "c-c++-common/cpp" in low:
+                group = "gcc.dg/cpp"
+            else:
+                continue
+            picked = sorted(n for n in names if n.endswith((".c", ".S")))
+            if quick:
+                picked = picked[::25]
+            for n in picked:
+                seen += 1
+                s.diff(group, n, [], d, os.path.join(d, n))
+    if not seen:
+        print("note: no external preprocessor/C corpus found under", dirs[0])
+
+
+def behaviour(s):
+    """Things gcc cannot judge: dependencies, reproducibility, diagnostics."""
+    with tempfile.TemporaryDirectory() as tmp:
+        def put(name, text):
+            path = os.path.join(tmp, name)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w") as f:
+                f.write(text)
+
+        def ncpp(args, env=None):
+            p = subprocess.run([s.ncpp] + args, cwd=tmp, env=env or ENV, capture_output=True,
+                               text=True, timeout=TIMEOUT)
+            return p.returncode, p.stdout, p.stderr
+
+        def check(name, ok, detail=""):
+            s.record("behaviour", name, None if ok else "failed " + detail)
+
+        put("inc/a.h", '#pragma once\n#include "b b.h"\nint a;\n')
+        put("inc/b b.h", "int b;\n")
+        put("sys/s.h", "int s;\n")
+        put("m.c", '#include "a.h"\n#include <s.h>\n#include "a.h"\nint m;\n')
+        base = ["-I", "inc", "-isystem", "sys"]
+        rc, out, _ = ncpp(base + ["-M", "m.c"])
+        check("-M", rc == 0 and out.replace("\\\n", "").split() ==
+              ["m.o:", "m.c", "inc/a.h", "inc/b\\", "b.h", "sys/s.h"], out)
+        rc, out, _ = ncpp(base + ["-MM", "-MT", "x", "m.c"])
+        check("-MM", rc == 0 and "sys/s.h" not in out and out.startswith("x: m.c"), out)
+        rc, out, err = ncpp(base + ["-MD", "-MF", "m.d", "-MP", "-o", "m.i", "m.c"])
+        dep = open(os.path.join(tmp, "m.d")).read()
+        check("-MD -MF -MP", rc == 0 and out == "" and dep.startswith("m.i:") and
+              "\nsys/s.h:\n" in dep, dep + err)
+        gout = subprocess.run(["gcc", "-E", "-undef", "-nostdinc"] + base + ["m.c"], cwd=tmp,
+                              capture_output=True, text=True).stdout
+        mine = open(os.path.join(tmp, "m.i")).read()
+        flags3 = [l for l in mine.split("\n") if l.endswith(" 3")]
+        check("system header marker flag", tokenize(mine) == tokenize(gout) and flags3, mine)
+        rc, out, _ = ncpp(base + ["-P", "m.c"])
+        check("-P", rc == 0 and out == "int b;\nint a;\nint s;\nint m;\n", repr(out))
+
+        put("d.c", "__DATE__ __TIME__\n")
+        for epoch, want in (("0", '"Jan  1 1970" "00:00:00"'),
+                            ("951827696", '"Feb 29 2000" "12:34:56"'),
+                            ("1798761599", '"Dec 31 2026" "23:59:59"'),
+                            (None, '"Jan  1 1970" "00:00:00"')):
+            env = dict(ENV)
+            if epoch is None:
+                del env["SOURCE_DATE_EPOCH"]
+            else:
+                env["SOURCE_DATE_EPOCH"] = epoch
+            rc, out, _ = ncpp(["-P", "d.c"], env)
+            check("date %s" % epoch, rc == 0 and out.strip() == want, out)
+        rc, out, _ = ncpp(["-P", '-D__DATE__="d"', '-D__TIME__="t"', "d.c"])
+        check("date override", rc == 0 and out.strip() == '"d" "t"', out)
+
+        put("e.c", "int x;\n#error boom  here\n")
+        rc, out, err = ncpp(["-o", "e.i", "e.c"])
+        check("#error", rc == 1 and "e.c:2: error: #error boom here" in err and
+              not os.path.exists(os.path.join(tmp, "e.i")), err)
+        put("l.c", '#line 40 "other.c"\n#define f(x) x\nf(1,2)\n')
+        rc, _, err = ncpp(["l.c"])
+        check("diagnostic location", rc == 1 and "other.c:41: error:" in err, err)
+        for name, text in (("self include", '#include "self.c"\n'), ("missing", '#include "no.h"\n'),
+                           ("directory", '#include "inc"\n')):
+            put("self.c", text)
+            rc, _, err = ncpp(["self.c"])
+            check(name, rc == 1 and "error" in err, "%d %s" % (rc, err))
+        rc, _, err = ncpp(["does-not-exist.c"])
+        check("no input", rc == 1, err)
+
+
+PIECES = ["#", "##", "define", "include", "if", "ifdef", "ifndef", "elif", "else", "endif",
+          "line", "pragma", "undef", "error", "defined", "__VA_ARGS__", "__LINE__", "__FILE__",
+          "_Pragma", "f", "g", "x", "y", "(", "(", ")", ")", ",", ",", "...", "<", ">", '"', "'",
+          "\\", "??/", "??=", "/*", "*/", "//", " ", " ", " ", "\n", "\n", "\n", "1", "0x",
+          "18446744073709551616", "L'", "+", "-", "/", "%", "?", ":", "<<", "&&", "!", "%:",
+          "\"a\"", "'b'", "\t", "\r", "\x00", "\xff", "."]
+
+SKELETONS = ["#define f(x,...) ", "#define g(a,b) a##b #a ", "#define x f(x) g ", "#if ",
+             "#include ", "#line ", "f(", "g(g(", "#define y y x "]
+
+
+def soup(rng):
+    parts = []
+    for _ in range(rng.randrange(1, 200)):
+        if rng.random() < 0.08:
+            parts.append("\n" + rng.choice(SKELETONS))
+        else:
+            parts.append(rng.choice(PIECES))
+            if rng.random() < 0.5:
+                parts.append(" ")
+    return "".join(parts)
+
+
+def fuzz(s, iterations, seconds, seed):
+    rng = random.Random(seed)
+    end = time.time() + seconds
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "f.c")
+        asm = os.path.join(tmp, "f.S")
+        for i in range(iterations):
+            if time.time() > end:
+                break
+            text = soup(rng)
+            if rng.random() < 0.03:
+                text = "".join(chr(rng.randrange(256)) for _ in range(rng.randrange(500)))
+            target = asm if i % 7 == 0 else path
+            with open(target, "wb") as f:
+                f.write(text.encode("latin-1"))
+            try:
+                p = subprocess.run([s.ncpp, "-I", tmp, "-o", os.path.join(tmp, "out"), target],
+                                   cwd=tmp, env=ENV, capture_output=True, timeout=10)
+                bad = None if p.returncode in (0, 1) else "status %d: %s" % (
+                    p.returncode, p.stderr[-800:].decode("latin-1"))
+            except subprocess.TimeoutExpired:
+                bad = "hang"
+            if bad:
+                keep = os.path.join(tempfile.gettempdir(), "ncpp-fuzz-%d-%d.c" % (seed, i))
+                with open(keep, "wb") as f:
+                    f.write(text.encode("latin-1"))
+                bad += " (input saved as %s)" % keep
+            s.record("fuzz", "case %d" % i, bad)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--ncpp", default=os.path.join(ROOT, "build/host/bin/ncpp"))
+    ap.add_argument("--quick", action="store_true")
+    ap.add_argument("--fuzz-seconds", type=int, default=None)
+    ap.add_argument("--fuzz-only", action="store_true")
+    ap.add_argument("--seed", type=int, default=1)
+    a = ap.parse_args()
+    s = Suite(os.path.abspath(a.ncpp))
+    if not a.fuzz_only:
+        directed(s)
+        behaviour(s)
+        repo_files(s)
+        external(s, a.quick)
+    seconds = a.fuzz_seconds if a.fuzz_seconds is not None else (10 if a.quick else 45)
+    fuzz(s, 10 ** 6, seconds, a.seed)
+    for group, name, problem in s.failures[:40]:
+        print("FAIL [%s] %s: %s" % (group, name, problem))
+    for group, n in s.count.items():
+        bad = sum(1 for f in s.failures if f[0] == group)
+        print("%-12s %6d tests, %d failed" % (group, n, bad))
+    sys.exit(1 if s.failures else 0)
+
+
+if __name__ == "__main__":
+    main()

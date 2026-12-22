@@ -253,10 +253,14 @@ static void preprocess(const Options *o) {
         FILE *f = fopen(name, "rb"); /* the working directory first */
         if (f) {
             fclose(f);
-            add_dependency(name, 0);
-            if (!push_file(name, 0, 0))
+            StrBuf path = {NULL, 0, 0};
+            sb_puts(&path, name[0] == '/' ? "" : "./"); /* as GCC names it */
+            sb_puts(&path, name);
+            add_dependency(path.s, 0);
+            if (!push_file(path.s, 0, 0))
                 fatal_at(0, "cannot read", name);
             out_marker(1, 1);
+            free(path.s);
         } else {
             do_include(name, 1, 0);
         }
