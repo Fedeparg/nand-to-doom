@@ -7,11 +7,23 @@ Updated by the orchestrator at every merge. A new session must be able to contin
 - Contracts v1 fixed: `docs/contracts/{MACHINE,SOFTWARE,WASM,HDL}.md`, `contracts/n2d.def`, `include/n2d/abi.h`. `tools/gendefs --check`.
 
 ## In progress
-- Infra: toolchain Docker image, `tools/dk`, third-party fetch (branch pending merge).
+Wave 1, launched 2026-12-23 ~00:30, one agent per team, each on its own worktree branch under `.claude/worktrees/` (branches `worktree-agent-*`); the orchestrator merges on completion:
+- infra (Sonnet): Docker toolchain image `n2d-toolchain:1`, `tools/dk`, third-party fetch, Chrome helpers.
+- HDL (Opus high): `crates/hdl`, `docs/hdl/LANGUAGE.md`.
+- emulator (Opus medium): `crates/emu`, `crates/cosim`, `web/`, `tests/riscv-tests`.
+- compiler core (Opus high): `cc/ncc1`, `cc/driver`, `cc/tests`.
+- binutils (Sonnet): `cc/as`, `cc/ld`, `cc/ar`.
+- preprocessor (Sonnet): `cc/cpp`.
+- libc (Sonnet): `libc/` except `libc/rt`, `libc/math`.
+- runtime (Sonnet): `libc/rt` (soft-float, 64-bit helpers).
+- kernel (Opus high): `kernel/`, `rom/`, `user/mini`, `tests/kernel`.
+- file system (Opus medium): `fs/`, `docs/contracts/FS.md`.
 
 ## Next
-- Wave 1 teams: HDL, emulator, compiler core, assembler+linker, preprocessor, libc, runtime (soft-float), kernel core, file system.
-- Walking skeleton (D0): hello.c through ncc → kernel → emulator (native + browser) and circuit.
+- Chip team (RV32 core in NHDL) as soon as `docs/hdl/LANGUAGE.md` exists.
+- D0 walking skeleton: hello.c through ncc → kernel → emulator (native + browser) and circuit.
+- D1 Doom on the emulator with the GCC-built stack (needs emulator + libc + kernel or bare-metal shim).
+- Wave 2: net stack, libm, userland (shell, coreutils), optimiser, desktop, external-suite table, cosim lock-step, CI.
 
 ## Crutches currently in use
 - (none yet)
