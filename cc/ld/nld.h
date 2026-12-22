@@ -2,8 +2,6 @@
 #ifndef N2D_NLD_H
 #define N2D_NLD_H
 
-#include <stdarg.h>
-
 #include "../as/util.h"
 
 #define PAGE 0x1000u

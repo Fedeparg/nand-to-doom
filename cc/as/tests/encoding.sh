@@ -28,14 +28,9 @@ for src in ../ld/tests/prog/*.c; do
         $cc $opt -S "$src" -o "$tmp/x.s"
         compare "$tmp/x.s" "$src $opt"
     done
-    # -g: debug sections must assemble; code must stay identical.
+    # -g: debug sections must assemble; the allocated sections stay identical.
     $cc -O2 -g -S "$src" -o "$tmp/x.s"
-    $gnuas "$tmp/x.s" -o "$tmp/gnu.o"
-    "$tmp/nas" "$tmp/x.s" -o "$tmp/n2d.o"
-    for f in gnu n2d; do
-        riscv64-unknown-elf-objcopy -O binary -j .text "$tmp/$f.o" "$tmp/$f.text"
-    done
-    [ "$(stat -c %s "$tmp/gnu.text")" = "$(stat -c %s "$tmp/n2d.text")" ] || { echo "FAIL $src -g"; exit 1; }
+    compare "$tmp/x.s" "$src -O2 -g"
 done
 for src in ../ld/tests/prog/*.S; do
     $cc -E "$src" -o "$tmp/x.s"

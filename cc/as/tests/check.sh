@@ -27,6 +27,14 @@ echo "ok ndis round trip"
 "$bin/nas" "$dir/corpus.s" -o "$tmp/again.o"
 cmp "$tmp/corpus.o" "$tmp/again.o"
 
+# "//" comments are accepted like "#" ones (GNU as for RISC-V takes only "#").
+printf 'x: addi a0, a0, 1 // one\n// two\n  nop//three\n.data\n.asciz "//kept" // four\n' > "$tmp/slash.s"
+printf 'x: addi a0, a0, 1 # one\n# two\n  nop#three\n.data\n.asciz "//kept" # four\n' > "$tmp/hash.s"
+"$bin/nas" "$tmp/slash.s" -o "$tmp/slash.o"
+"$bin/nas" "$tmp/hash.s" -o "$tmp/hash.o"
+cmp "$tmp/slash.o" "$tmp/hash.o"
+echo "ok nas // comments"
+
 # Must fail: a diagnostic, exit status 1 and no output file.
 fails() {
     printf '%b\n' "$1" > "$tmp/bad.s"

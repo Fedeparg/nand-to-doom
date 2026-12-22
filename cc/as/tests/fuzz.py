@@ -98,7 +98,9 @@ def main():
                 status, log = "timeout", b""
             if status not in (0, 1):
                 bad += 1
-                keep = os.path.join(tempfile.gettempdir(), f"fuzz-fail-{i}")
+                kept = os.path.join(os.path.dirname(cc), "build", "fuzz")
+                os.makedirs(kept, exist_ok=True)
+                keep = os.path.join(kept, f"fail-{i}")
                 with open(keep, "wb") as f:
                     f.write(data)
                 print(f"FAIL #{i} {' '.join(args)} status {status}, input saved to {keep}")

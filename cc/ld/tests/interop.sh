@@ -81,6 +81,25 @@ for opt in -O0 -O2 -Os "-O2 -g -ffunction-sections -fdata-sections" "-O2 -mcmode
     done
     [ "${VERBOSE:-0}" = 0 ] || echo "$ref" | tr ';' '\n'
 done
+# Segment layout of an nld executable, as GNU readelf sees it.
+"$tmp/bin/nas" "$tmp/s/start.s" -o "$tmp/l1.o"
+for f in rt print printk p_basic; do "$tmp/bin/nas" "$tmp/s/$f.s" -o "$tmp/$f.o"; done
+"$tmp/bin/nld" -o "$tmp/layout.elf" "$tmp/l1.o" "$tmp/p_basic.o" "$tmp/rt.o" "$tmp/print.o" "$tmp/printk.o"
+riscv64-unknown-elf-readelf -lW "$tmp/layout.elf" > "$tmp/phdr" 2> "$tmp/phdr.err"
+riscv64-unknown-elf-readelf -a "$tmp/layout.elf" > /dev/null 2>> "$tmp/phdr.err"
+[ ! -s "$tmp/phdr.err" ] || { echo "FAIL readelf warnings:"; cat "$tmp/phdr.err"; exit 1; }
+loads=0
+flags=
+while read -r type off vaddr paddr _ _ rest; do
+    [ "$type" = LOAD ] || continue
+    [ $((off % 4096)) = $((vaddr % 4096)) ] && [ $((paddr)) = $((vaddr)) ] ||
+        { echo "FAIL segment at $vaddr: offset $off paddr $paddr"; exit 1; }
+    flags+="$(echo "${rest% 0x*}" | tr -d ' ');"
+    loads=$((loads + 1))
+done < "$tmp/phdr"
+[ "$loads:$flags" = "3:RE;R;RW;" ] || { echo "FAIL segments $loads:$flags"; cat "$tmp/phdr"; exit 1; }
+echo "ok nld PT_LOAD: RX, R, RW; offset = vaddr mod page; paddr = vaddr"
+
 # Kernel-style link at the RAM base, booted by QEMU without firmware.
 "$tmp/bin/nas" $p/virt.S -o "$tmp/virt.o"
 "$tmp/bin/nld" -Ttext=0x80000000 -Map="$tmp/virt.map" -o "$tmp/virt.elf" "$tmp/virt.o"
