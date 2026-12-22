@@ -9,6 +9,7 @@ pub mod elab;
 mod elab_expr;
 mod elab_match;
 mod elab_stmt;
+pub mod gates;
 pub mod ir;
 pub mod lexer;
 pub mod parser;
