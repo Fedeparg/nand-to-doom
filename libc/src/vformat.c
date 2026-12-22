@@ -323,6 +323,8 @@ static void format_float(struct __sink *o, int flags, int width, int prec,
     }
     if (prec < 0)
         prec = 6;
+    else if (prec > INT_MAX - 1100)
+        prec = INT_MAX - 1100;      /* the field lengths below must fit */
     style = conv | 32;
     if (bexp == 0 && frac == 0) {
         dig[0] = '0';
@@ -365,8 +367,6 @@ static void format_float(struct __sink *o, int flags, int width, int prec,
     }
 
     dot = prec > 0 || (flags & F_ALT);
-    if (prec > INT_MAX - 1100)
-        prec = INT_MAX - 1100;
     if (style == 'f') {
         intlen = point > 0 ? point : 1;
         len = intlen + dot + prec;

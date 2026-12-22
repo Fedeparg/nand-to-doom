@@ -1,22 +1,27 @@
 # libc: our C library. `all` needs the target toolchain (until ours works, the
 # GNU cross tools inside the Docker image: tools/dk make -C libc). `check` and
 # `test` only need the host compiler. `qemu-test` needs toolchain + qemu.
-ROOT   := ..
+ROOT   := $(abspath ..)
 BUILD  := $(ROOT)/build
 TDIR   := $(BUILD)/target
 OBJDIR := $(TDIR)/obj/libc
 HDIR   := $(BUILD)/host/libc
 
+# Cross tools (crutch): used directly when on PATH (inside the image), else
+# through tools/dk. Batch a whole build in one container with
+#   tools/heavy timeout 600 tools/dk make -C libc qemu-test
 CROSS ?= riscv64-unknown-elf-
+DK    := $(if $(shell command -v $(CROSS)gcc 2>/dev/null),,$(ROOT)/tools/dk)
 ifeq ($(origin CC),default)
-CC := $(CROSS)gcc
+CC := $(DK) $(CROSS)gcc
 endif
 ifeq ($(origin AS),default)
-AS := $(CROSS)as
+AS := $(DK) $(CROSS)as
 endif
 ifeq ($(origin AR),default)
-AR := $(CROSS)ar
+AR := $(DK) $(CROSS)ar
 endif
+NM ?= $(DK) $(CROSS)nm
 HOSTCC ?= gcc
 
 ARCHFLAGS := -march=rv32ima_zicsr_zifencei -mabi=ilp32 -mno-relax
@@ -38,8 +43,16 @@ PRIV := $(wildcard src/*.h)
 LIB  := $(TDIR)/lib/libc.a
 CRT0 := $(TDIR)/lib/crt0.o
 
-.PHONY: all headers check test qemu-progs qemu-test clean
-all: $(LIB) $(CRT0) headers
+.PHONY: all rt headers check host-check test qemu-progs qemu-test clean
+all: $(LIB) $(CRT0) headers rt
+
+# rt/ defaults to tools/dk, which does not exist inside the container: hand it
+# the same tools as ours.
+RT_TOOLS = CC="$(CC)" AR="$(AR)" NM="$(NM)" OBJDUMP="$(DK) $(CROSS)objdump" \
+           QEMU="$(DK) qemu-riscv32"
+
+rt:
+	$(MAKE) -C rt all $(RT_TOOLS)
 
 $(OBJDIR)/%.o: src/%.c $(HDRS) $(PRIV)
 	@mkdir -p $(@D)
@@ -98,27 +111,45 @@ $(HDIR)/n2dlibc.o: $(HOSTOBJS)
 $(HDIR)/test_%: tests/host/test_%.c tests/host/shim.c tests/host/t.h $(HDIR)/n2dlibc.o
 	$(HOSTCC) $(HOSTFLAGS) $< tests/host/shim.c $(HDIR)/n2dlibc.o -o $@ -lm
 
-check: $(HOSTTESTS:%=$(HDIR)/test_%)
+host-check: $(HOSTTESTS:%=$(HDIR)/test_%)
+	sh tests/headers.sh "$(HOSTCC)" $(ROOT)/include
 	@for t in $(HOSTTESTS); do ASAN_OPTIONS=detect_leaks=0 TZ=UTC0 \
 	  $(HDIR)/test_$$t $(SCALE) $(HDIR) || exit 1; done
 
+check: host-check
+	$(MAKE) -C rt check $(RT_TOOLS)
+
 test: SCALE = 20
-test: check
+test: host-check qemu-test
+	$(MAKE) -C rt test $(RT_TOOLS)
 
 # ---- target tests (static rv32 binaries under qemu-riscv32 user mode) ----
-# rt/ is used when present; until then GCC's libgcc is a temporary crutch.
-RTLIB  ?= $(if $(wildcard $(TDIR)/lib/librt.a),$(TDIR)/lib/librt.a,-lgcc)
+# Only the system calls that are bit-compatible with Linux are exercised here:
+# read write openat close exit exit_group brk (SOFTWARE.md section 5). The rest
+# of the POSIX layer is only compiled and linked (tests/link) until it can run
+# on our kernel.
+RTLIB  := $(TDIR)/lib/librt.a
 TESTS  := $(basename $(notdir $(wildcard tests/target/*.c)))
 TBUILD := $(TDIR)/libc-tests
+TLINK  = $(CC) $(CFLAGS) -nostdlib -static -I$(TDIR)/include $(CRT0)
 
-$(TBUILD)/%: tests/target/%.c $(LIB) $(CRT0) headers
+$(RTLIB): rt ;
+
+$(TBUILD)/%: tests/target/%.c $(LIB) $(CRT0) $(RTLIB) headers
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) -nostdlib -static -I$(TDIR)/include $(CRT0) $< $(LIB) $(RTLIB) -o $@
+	$(TLINK) $< $(LIB) $(RTLIB) $(LIB) -o $@
 
-qemu-progs: $(TESTS:%=$(TBUILD)/%)
+# every object of the library must link with nothing but librt
+$(TBUILD)/link-all: tests/link/posix.c $(LIB) $(CRT0) $(RTLIB) headers
+	@mkdir -p $(@D)
+	$(TLINK) $< -Wl,--whole-archive $(LIB) -Wl,--no-whole-archive $(RTLIB) -o $@
+
+qemu-progs: $(TESTS:%=$(TBUILD)/%) $(TBUILD)/link-all
 
 qemu-test: qemu-progs
-	sh tests/run-qemu.sh $(TBUILD) $(TESTS)
+	sh tests/no-helpers.sh "$(NM)" $(OBJDIR)
+	$(DK) sh tests/run-qemu.sh $(TBUILD) $(TESTS)
 
 clean:
 	rm -rf $(OBJDIR) $(HDIR) $(TBUILD) $(LIB) $(CRT0)
+	$(MAKE) -C rt clean

@@ -356,13 +356,11 @@ int __vscan(struct __source *src, const char *fmt, va_list args)
                     *va_arg(ap, void **) = (void *)(uintptr_t)v;
             } else if (!suppress) {
                 if (len == L_L || len == L_BIGL) {
-                    union { double d; uint64_t u; } v;
-                    v.d = strtod(f.buf, NULL);
-                    *va_arg(ap, uint64_t *) = v.u;
+                    double v = strtod(f.buf, NULL);
+                    memcpy(va_arg(ap, double *), &v, sizeof v);
                 } else {
-                    union { float f; uint32_t u; } v;
-                    v.f = strtof(f.buf, NULL);
-                    *va_arg(ap, uint32_t *) = v.u;
+                    float v = strtof(f.buf, NULL);
+                    memcpy(va_arg(ap, float *), &v, sizeof v);
                 }
             }
         }

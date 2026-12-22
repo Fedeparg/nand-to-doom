@@ -14,8 +14,8 @@
 #include <poll.h>
 #include "sys.h"
 
-_Static_assert(sizeof(long) != 4 || sizeof(struct stat) == 64, "struct stat");
-_Static_assert(sizeof(long) != 4 || sizeof(struct utsname) == 160, "struct utsname");
+typedef char check_stat_size[(sizeof(long) != 4 || sizeof(struct stat) == 64) ? 1 : -1];
+typedef char check_utsname_size[(sizeof(long) != 4 || sizeof(struct utsname) == 160) ? 1 : -1];
 
 ssize_t read(int fd, void *buf, size_t n) { return __sys_read(fd, buf, n); }
 ssize_t write(int fd, const void *buf, size_t n) { return __sys_write(fd, buf, n); }

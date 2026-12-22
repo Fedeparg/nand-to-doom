@@ -92,7 +92,13 @@ static void session(void)
             continue;
         /* C99 7.19.5.3p6: position between a write and a read and back */
         if ((reading && last == 2) || (writing && last == 1)) {
-            CHECK(fseek(g, 0, SEEK_CUR) == 0 && n2d_fseek(m, 0, SEEK_CUR) == 0, "turnaround");
+            /* absolute, not SEEK_CUR: glibc can lose its place after a
+             * different character was pushed back */
+            long p = ftell(g), q = n2d_ftell(m);
+            if (known)
+                CHECK(p == q, "turnaround ftell %ld/%ld", p, q);
+            CHECK(fseek(g, p, SEEK_SET) == 0 && n2d_fseek(m, known ? q : p, SEEK_SET) == 0, "turnaround");
+            known = 1;
             last = 0;
         }
         switch (op) {
@@ -200,7 +206,8 @@ static void session(void)
             last = 1;
         if (writing) {
             last = 2;
-            known = 1;
+            if (op != 5 || len)     /* an empty write does not move to the end */
+                known = 1;
         }
         CHECK(!!feof(g) == !!n2d_feof(m), "feof after op %u mode %s", op, mode);
         CHECK(!ferror(g) && !n2d_ferror(m), "ferror after op %u", op);

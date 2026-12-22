@@ -4,7 +4,7 @@
 #include "sys.h"
 #include "libc_impl.h"
 
-_Static_assert(sizeof(long) != 4 || sizeof(struct sigaction) == 16, "struct sigaction");
+typedef char check_sigaction_size[(sizeof(long) != 4 || sizeof(struct sigaction) == 16) ? 1 : -1];
 
 int kill(pid_t pid, int sig) { return __sys_kill(pid, sig); }
 int raise(int sig) { return kill(getpid(), sig); }

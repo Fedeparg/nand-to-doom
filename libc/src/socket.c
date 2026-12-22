@@ -2,7 +2,7 @@
 #include <netinet/in.h>
 #include "sys.h"
 
-_Static_assert(sizeof(struct sockaddr_in) == 16, "struct sockaddr_in");
+typedef char check_sockaddr_size[(sizeof(struct sockaddr_in) == 16) ? 1 : -1];
 
 int socket(int domain, int type, int protocol) { return __sys_socket(domain, type, protocol); }
 int bind(int fd, const struct sockaddr *a, socklen_t len) { return __sys_bind(fd, a, len); }
