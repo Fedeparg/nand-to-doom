@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# The kernel and its test programs compiled by ncc, checked by the kernel's own QEMU
+# tests. usage: run-kernel [-O0|-O1|-O2]     (assembler and linker: GNU, a crutch)
+# Everything runs in one container; ncc is rebuilt there because of the host's libc.
+set -euo pipefail
+top=$(cd "$(dirname "$0")/../.." && pwd -P)
+opt=${1:--O0}
+if [ "${2:-}" != inside ]; then
+    cd "$top"
+    exec "${NCC_DK:-$top/tools/dk}" bash "$top/cc/tests/run-kernel" "$opt" inside
+fi
+bin=$top/build/cctest/kernel/bin
+out=$top/build/cctest/kernel/target
+mkdir -p "$bin" "$out"
+gcc -std=c99 -O2 -o "$bin/ncc1" "$top"/cc/ncc1/*.c
+gcc -std=c99 -O2 -o "$bin/ncc" "$top/cc/driver/ncc.c"
+export NCC_DK=none NCC_TOOLCHAIN=gnu NCC_CC1=$bin/ncc1
+make -s -j3 -C "$top/kernel" check CC="$bin/ncc" AS=riscv64-unknown-elf-gcc OPT="$opt" OUT="$out" \
+    HOUT="$top/build/cctest/kernel/host"
+echo "kernel: compiled by ncc $opt, QEMU tests passed"

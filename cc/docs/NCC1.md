@@ -65,6 +65,7 @@ relax. Runtime calls: the libgcc names in `libc/rt`, and `memcpy`/`memset` for l
 | `unit/fptest` | constant folding against the host FPU and strtod | `check` |
 | `run-c-testsuite` | c-testsuite | `test` |
 | `run-c-torture [--part K/N] [--ref]` | gcc.c-torture/execute | `test` |
+| `run-kernel [-O0]` | the kernel, compiled by ncc, passes its own QEMU tests | by hand |
 | `run-csmith N [SEED]` | same output as GCC on random programs | by hand |
 
     tools/heavy timeout 120 make -C cc check          # the merge gate, seconds of work
