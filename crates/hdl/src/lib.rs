@@ -9,15 +9,22 @@ pub mod elab;
 mod elab_expr;
 mod elab_match;
 mod elab_stmt;
+pub mod fast;
 pub mod gates;
+pub mod gatesim;
 pub mod ir;
 pub mod lexer;
+mod narrow;
 pub mod parser;
 pub mod resolve;
+pub mod sim;
 pub mod types;
 
 pub use bits::Bits;
 pub use design::Design;
+pub use fast::FastSim;
+pub use gatesim::GateSim;
+pub use sim::{Handle, Sim, Vcd};
 
 use parser::Program;
 use std::path::PathBuf;
