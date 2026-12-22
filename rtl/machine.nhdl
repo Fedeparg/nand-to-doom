@@ -1,0 +1,208 @@
+import "defs.nhdl";
+import "core/core.nhdl";
+import "soc/clint.nhdl";
+import "soc/plic.nhdl";
+import "soc/uart.nhdl";
+import "soc/sysregs.nhdl";
+import "soc/blk.nhdl";
+import "soc/fbctl.nhdl";
+import "soc/audio.nhdl";
+import "soc/input.nhdl";
+import "soc/net.nhdl";
+
+// Kinds of external event (`ev_kind`).
+const EV_INPUT:    bits<2> = 0;      // ev_data = event word
+const EV_UART:     bits<2> = 1;      // ev_data[7:0] = received byte
+const EV_NET_LEN:  bits<2> = 2;      // ev_data = length in bytes of the frame that follows
+const EV_NET_DATA: bits<2> = 3;      // ev_data = next four bytes
+
+enum Sel: bits<4> { Ram, Rom, Fb, Test, Clint, Plic, Uart, Sys, Blk, FbCtl, Audio, Input, Net, None }
+
+fn select(a: bits<32>) -> Sel {
+  match a {
+    0b1???_????_????_????_????_????_????_???? => Sel.Ram,
+    0b0101_????_????_????_????_????_????_???? => Sel.Fb,
+    0b0000_11??_????_????_????_????_????_???? => Sel.Plic,
+    0x0200_???? => Sel.Clint,
+    0x0010_0??? => Sel.Test,
+    0x1000_000? => Sel.Uart,
+    0x1001_0??? => Sel.Sys,
+    0x1001_1??? => Sel.Blk,
+    0x1001_2??? => Sel.FbCtl,
+    0x1001_3??? => Sel.Audio,
+    0x1001_4??? => Sel.Input,
+    0x1001_5??? | 0x1001_6??? => Sel.Net,
+    0x0000_???? | 0x0001_0??? => Sel.Rom,
+    _ => Sel.None,
+  }
+}
+
+// Word-wide synchronous memory with byte enables: the memory macro behind RAM, framebuffer pixels and ROM.
+module MemMacro<WORDS: nat = 1024>(
+  in en: bit, in write: bit, in be: bits<4>, in addr: bits<clog2(WORDS)>, in wdata: bits<32>, out reg rdata: bits<32>,
+) {
+  mem words: [bits<32>; WORDS];
+  logic {
+    if en {
+      if write {
+        for i in 0..4 { if be[i] { words[addr][8 * i +: 8] <- wdata[8 * i +: 8]; } }
+      } else {
+        rdata <- words[addr];
+      }
+    }
+  }
+}
+
+// The N2D machine (docs/contracts/MACHINE.md): one hart, RAM, ROM and all devices.
+//
+// Memories the testbench preloads or inspects: `ram.words`, `rom.words`, `fbmem.words`.
+// `attention` is 1 in every cycle in which some output other than `trace` and `mtime` wants to be looked at.
+module Machine<RAM_SIZE: nat = 0x0800_0000, TIMEBASE_HZ: nat = 50000000>(
+  port trace: TracePort,
+  out mtime: bits<64>,
+  out attention: bit,
+
+  // External events. The one offered is consumed (`ev_ready`) once mtime >= ev_time, before the next
+  // instruction starts; until then the core waits.
+  in ev_valid: bit, in ev_time: bits<64>, in ev_kind: bits<2>, in ev_data: bits<32>, out ev_ready: bit,
+
+  out halted: bit, out halt_status: bits<3>, out halt_code: bits<16>,
+  out uart_tx_valid: bit, out uart_tx_data: bits<8>,
+  port disk: DiskPort,
+  out fb_present: bit, out fb_width: bits<32>, out fb_height: bits<32>,
+  out audio_valid: bit, out audio_frame: bits<32>, out audio_rate: bits<16>,
+  out net_tx_valid: bit, out net_tx_first: bit, out net_tx_len: bits<11>, out net_tx_data: bits<32>,
+  in rtc: bits<64>,
+) {
+  static_assert(RAM_SIZE % 4096 == 0, "RAM_SIZE must be a multiple of the page size");
+
+  inst core = Core<RAM_SIZE>();
+  inst ram = MemMacro<RAM_SIZE / 4>();
+  inst rom = Rom();
+  inst fbmem = MemMacro<0x10_0000>();
+  inst test = Finisher();
+  inst clint = Clint(tick: core.tick);
+  inst plic = Plic();
+  inst uart = Uart();
+  inst sys = SysInfo<RAM_SIZE, TIMEBASE_HZ>(rtc: rtc);
+  inst blk = Blk();
+  inst fb = FbCtl<TIMEBASE_HZ>(tick: core.tick);
+  inst audio = Audio<TIMEBASE_HZ>(tick: core.tick);
+  inst input = Input();
+  inst net = Net();
+
+  // ---- bus ----
+  let a = core.bus.addr;
+  let w = core.bus.write;
+  let sel = select(a);
+  let rd = core.bus.valid && !w;
+  let wr = core.bus.valid && w;
+
+  ram.en = core.bus.valid && sel == Sel.Ram;
+  ram.write = w;
+  ram.be = core.bus.be;
+  ram.addr = trunc(a[30:2]);
+  ram.wdata = core.bus.wdata;
+  rom.en = rd && sel == Sel.Rom;
+  rom.addr = trunc(a[16:2] - 0x400);
+  fbmem.en = core.bus.valid && sel == Sel.Fb;
+  fbmem.write = w;
+  fbmem.be = core.bus.be;
+  fbmem.addr = a[21:2];
+  fbmem.wdata = core.bus.wdata;
+
+  test.regs.read = rd && sel == Sel.Test;    test.regs.write = wr && sel == Sel.Test;    test.regs.addr = a[11:0];
+  clint.regs.read = rd && sel == Sel.Clint;  clint.regs.write = wr && sel == Sel.Clint;  clint.regs.addr = a[15:0];
+  plic.regs.read = rd && sel == Sel.Plic;    plic.regs.write = wr && sel == Sel.Plic;    plic.regs.addr = a[25:0];
+  uart.regs.read = rd && sel == Sel.Uart;    uart.regs.write = wr && sel == Sel.Uart;    uart.regs.addr = a[2:0];
+  sys.regs.read = rd && sel == Sel.Sys;      sys.regs.write = wr && sel == Sel.Sys;      sys.regs.addr = a[11:0];
+  blk.regs.read = rd && sel == Sel.Blk;      blk.regs.write = wr && sel == Sel.Blk;      blk.regs.addr = a[11:0];
+  fb.regs.read = rd && sel == Sel.FbCtl;     fb.regs.write = wr && sel == Sel.FbCtl;     fb.regs.addr = a[11:0];
+  audio.regs.read = rd && sel == Sel.Audio;  audio.regs.write = wr && sel == Sel.Audio;  audio.regs.addr = a[11:0];
+  input.regs.read = rd && sel == Sel.Input;  input.regs.write = wr && sel == Sel.Input;  input.regs.addr = a[11:0];
+  net.regs.read = rd && sel == Sel.Net;      net.regs.write = wr && sel == Sel.Net;      net.regs.addr = a[13] ++ a[11:0];
+  test.regs.wdata = core.bus.wdata;
+  clint.regs.wdata = core.bus.wdata;
+  plic.regs.wdata = core.bus.wdata;
+  uart.regs.wdata = core.bus.wdata;
+  sys.regs.wdata = core.bus.wdata;
+  blk.regs.wdata = core.bus.wdata;
+  fb.regs.wdata = core.bus.wdata;
+  audio.regs.wdata = core.bus.wdata;
+  input.regs.wdata = core.bus.wdata;
+  net.regs.wdata = core.bus.wdata;
+
+  reg from: Sel = Sel.Ram;                         // who answers the last read
+  reg dev_rdata: bits<32> = 0;
+  logic {
+    if rd {
+      from <- sel;
+      dev_rdata <- match sel {
+        Sel.Test => test.regs.rdata,
+        Sel.Clint => clint.regs.rdata,
+        Sel.Plic => plic.regs.rdata,
+        Sel.Uart => uart.regs.rdata,
+        Sel.Sys => sys.regs.rdata,
+        Sel.Blk => blk.regs.rdata,
+        Sel.FbCtl => fb.regs.rdata,
+        Sel.Audio => audio.regs.rdata,
+        Sel.Input => input.regs.rdata,
+        Sel.Net => net.regs.rdata,
+        _ => 0,
+      };
+    }
+  }
+  core.bus.rdata = match from {
+    Sel.Ram => ram.rdata,
+    Sel.Rom => rom.rdata,
+    Sel.Fb => fbmem.rdata,
+    _ => dev_rdata,
+  };
+  core.bus.ready = !blk.busy && !net.busy;
+
+  // ---- time and interrupts ----
+  mtime = clint.mtime;
+  core.mtime = clint.mtime;
+  core.msip = clint.msip;
+  core.mtip = clint.mtip;
+  core.meip = plic.meip;
+  core.seip = plic.seip;
+  plic.lines = zext(uart.irq ++ 0u4 ++ fb.irq ++ audio.irq ++ input.irq ++ net.irq ++ 0b00);
+
+  // ---- external events ----
+  let due = ev_valid && ev_time <= clint.mtime;
+  ev_ready = due && !test.halted;
+  input.ev_valid = ev_ready && ev_kind == EV_INPUT;
+  input.ev_data = ev_data;
+  uart.rx_valid = ev_ready && ev_kind == EV_UART;
+  uart.rx_data = ev_data[7:0];
+  net.rx_start = ev_ready && ev_kind == EV_NET_LEN;
+  net.rx_data = ev_ready && ev_kind == EV_NET_DATA;
+  net.rx_word = ev_data;
+  core.hold = due || net.settling || test.halted;
+
+  // ---- outside world ----
+  core.trace <> trace;
+  blk.disk <> disk;
+  halted = test.halted;
+  halt_status = test.status;
+  halt_code = test.code;
+  uart_tx_valid = uart.tx_valid;
+  uart_tx_data = uart.tx_data;
+  fb_present = fb.present;
+  fb_width = fb.width;
+  fb_height = fb.height;
+  audio_valid = audio.out_valid;
+  audio_frame = audio.out_frame;
+  audio_rate = audio.rate;
+  net_tx_valid = net.tx_valid;
+  net_tx_first = net.tx_first;
+  net_tx_len = net.tx_len;
+  net_tx_data = net.tx_data;
+  attention = halted || ev_ready || uart_tx_valid || blk.busy || fb_present || audio_valid || net_tx_valid;
+}
+
+module Rom(in en: bit, in addr: bits<14>, out reg rdata: bits<32>) {
+  mem words: [bits<32>; 16384] = file("soc/default_rom.hex");
+  logic { if en { rdata <- words[addr]; } }
+}
