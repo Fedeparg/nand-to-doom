@@ -1,0 +1,30 @@
+# ncc1, the compiler proper. Host build; see cc/tests for the test runners.
+TOP := $(abspath ../..)
+BIN := $(TOP)/build/host/bin
+OBJ := $(TOP)/build/host/obj/ncc1
+CC ?= gcc
+CFLAGS ?= -O2 -g
+STRICT := -std=c99 -pedantic -Wall -Wextra -Werror
+SRCS := main.c util.c lex.c fp.c type.c expr.c builtin.c init.c decl.c stmt.c ir.c irgen.c opt.c \
+        legal.c isel.c regalloc.c emit.c
+OBJS := $(SRCS:%.c=$(OBJ)/%.o)
+
+.PHONY: all check test clean
+all: $(BIN)/ncc1
+
+$(BIN)/ncc1: $(OBJS)
+	@mkdir -p $(BIN)
+	$(CC) $(CFLAGS) -o $@ $(OBJS)
+
+$(OBJ)/%.o: %.c ncc1.h mach.h
+	@mkdir -p $(OBJ)
+	$(CC) $(STRICT) $(CFLAGS) -c -o $@ $<
+
+check: all
+	@$(MAKE) --no-print-directory -C ../tests check
+
+test: all
+	@$(MAKE) --no-print-directory -C ../tests test
+
+clean:
+	rm -rf $(OBJ) $(BIN)/ncc1

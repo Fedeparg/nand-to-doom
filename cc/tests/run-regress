@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+"""Curated regression tests: cc/tests/regress/*.c.
+Each prints a transcript compared with NAME.expect, which was produced by the
+reference GCC (run-regress --update writes the missing ones from GCC's output;
+--ref also runs GCC and compares with it now)."""
+import glob
+import os
+import sys
+
+from harness import HERE, describe, report, run_tests
+
+args = sys.argv[1:]
+update = "--update" in args
+names = [a for a in args if not a.startswith("-")]
+tests = []
+for src in sorted(glob.glob(os.path.join(HERE, "regress/*.c"))):
+    name = os.path.basename(src)[:-2]
+    if not names or name in names:
+        tests.append({"name": name, "srcs": [src]})
+res = run_tests("regress", tests, reference=update or "--ref" in args)
+
+
+def expect_path(name):
+    return os.path.join(HERE, "regress", name + ".expect")
+
+
+def judge(name, r):
+    if "ref" in r:
+        ref = r["ref"]
+        if ref["stage"] != "run" or ref["rc"]:
+            return "REFERENCE " + describe(ref)
+        if update:
+            open(expect_path(name), "w", encoding="latin-1").write(ref["out"])
+    if r["stage"] != "run" or r["rc"]:
+        return describe(r)
+    want = open(expect_path(name), encoding="latin-1").read()
+    if r["out"] != want:
+        for i, (a, b) in enumerate(zip(r["out"].split("\n"), want.split("\n"))):
+            if a != b:
+                return f"line {i + 1}: got '{a}' want '{b}'"
+        return "output length differs"
+    return None
+
+
+sys.exit(report("regress", res, judge, {}))
