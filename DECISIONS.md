@@ -15,3 +15,4 @@ Newest last. Each entry: what, why.
 11. **WASM interface is a plain C ABI** on `wasm32-unknown-unknown`: no wasm-bindgen, no node, static page.
 12. **Fixed point covers** toolchain, libc+rt, kernel, userland, image tools. Host Rust tools are out of scope.
 13. **Demo ladder** so there is always something to show: D0 hello through every layer → D1 Doom on the emulator in the browser with a GCC-built stack → D2 own kernel to a shell → D3 everything built by ncc → D4 desktop → D5 self-hosting fixed point. Circuit, TCP/IP, journal and desktop never block `make demo`.
+14. **`_Static_assert` removed from N2D-C**: GCC rejects it under `-std=c99 -pedantic -Werror`, which is our extension guard. Runtime edge-case results (canonical NaN, saturating conversions, division by zero) are fixed in SOFTWARE.md §2 so constant folding and librt agree.
