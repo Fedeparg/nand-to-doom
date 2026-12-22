@@ -9,6 +9,7 @@ pub mod elab;
 mod elab_expr;
 mod elab_match;
 mod elab_stmt;
+pub mod equiv;
 pub mod fast;
 pub mod gates;
 pub mod gatesim;
@@ -17,6 +18,8 @@ pub mod lexer;
 mod narrow;
 pub mod parser;
 pub mod resolve;
+pub mod rng;
+pub mod script;
 pub mod sim;
 pub mod types;
 
