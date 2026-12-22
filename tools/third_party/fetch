@@ -22,7 +22,7 @@ info() {
     riscv-arch-test) echo "3.10.0 (fc32e41d49480fd99ba0a192dfff9c3319b44873), rv32 I M A Zifencei privilege pmp32|BSD-3-Clause, Apache-2.0, CC-BY-4.0 (per file)|judge only|https://github.com/riscv-non-isa/riscv-arch-test" ;;
     c-testsuite) echo "5c7275656d751de0e68b2d340a95b5681858ed07|MIT (suite); individual tests keep their origin's license|judge only|https://github.com/c-testsuite/c-testsuite" ;;
     gcc-c-torture) echo "GCC 14.2.0, gcc/testsuite/gcc.c-torture only|GPL-3.0-or-later|judge only|https://ftp.gnu.org/gnu/gcc/gcc-14.2.0/gcc-14.2.0.tar.xz" ;;
-    doomgeneric) echo "e257a09527062bfb986b6e5e0780839b6cbd5b71|GPL-2.0|ported app|https://github.com/ozkl/doomgeneric" ;;
+    doomgeneric) echo "e257a09527062bfb986b6e5e0780839b6cbd5b71|GPL-2.0-or-later|ported app|https://github.com/ozkl/doomgeneric" ;;
     freedoom) echo "0.13.0|BSD-3-Clause|ported app|https://github.com/freedoom/freedoom/releases/download/v0.13.0/freedoom-0.13.0.zip" ;;
     *) return 1 ;;
     esac

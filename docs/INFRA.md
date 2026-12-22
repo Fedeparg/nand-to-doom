@@ -42,6 +42,7 @@ tools/heavy timeout 600 tools/dk make -C some/dir
 
 - Mounts the git toplevel of the current directory at the same path, keeps the
   cwd, runs as your uid:gid, `--rm`, no network (`DK_NET=1` enables it).
+- Stdin is always forwarded: inside a `while read` loop add `</dev/null`.
 - Limits: `DK_MEM` (2g, swap included), `DK_CPUS` (3).
 - `DK_TIMEOUT=<secs>` also enforces the limit inside the container. Use it when
   something may SIGKILL the client (e.g. a test harness), which would otherwise
@@ -87,13 +88,14 @@ tools/heavy timeout 600 tools/dk make -C some/dir
 
 ```sh
 tools/serve web 8000                      # 127.0.0.1; .wasm is application/wasm; port 0 = any
-tools/heavy timeout 120 tools/chrome-shot http://127.0.0.1:8000/ shot.png --wait-ms 8000
-tools/heavy timeout 120 tools/chrome-dump page.html
+tools/heavy timeout 150 tools/chrome-shot http://127.0.0.1:8000/ shot.png --wait-ms 8000
+tools/heavy timeout 150 tools/chrome-dump page.html
 ```
 
 `--wait-ms` (default 5000) is Chrome's virtual time budget. `CHROME_TIMEOUT`
 (60), `CHROME_SIZE` (`1280,800`), `CHROME_NO_SANDBOX=1` (not needed on this
-host). Each run uses a throwaway profile. Keep the server's PID and kill only it.
+host). Each run uses a throwaway profile. A timed-out run is retried once, so
+give the outer `timeout` at least twice `CHROME_TIMEOUT` plus a margin. Keep the server's PID and kill only it.
 
 ## Verification (run on 2026-12-22/23)
 
