@@ -1,0 +1,78 @@
+# Kernel build. Run inside the toolchain container: tools/dk make -C kernel ...
+#   all    kernel.elf (interactive shell) and the two test kernels
+#   check  boot + quick in-system tests + terminal tests under QEMU
+#   test   everything, plus the same suite on a kernel built with -O0
+# Toolchain: CC= AS= LD= (GNU by default: a bootstrap crutch).
+TOP := ..
+CROSS ?= riscv64-unknown-elf-
+CC := $(if $(filter default,$(origin CC)),$(CROSS)gcc,$(CC))
+AS := $(if $(filter default,$(origin AS)),$(CC),$(AS))
+LD := $(if $(filter default,$(origin LD)),$(CROSS)ld,$(LD))
+NM ?= $(CROSS)nm
+HOSTCC ?= gcc
+OPT ?= -O2
+OUT ?= $(TOP)/build/target
+KOUT := $(OUT)/kernel
+HOUT ?= $(TOP)/build/host/bin
+ARCHFLAGS ?= -march=rv32ima_zicsr_zifencei -mabi=ilp32 -mno-relax -msmall-data-limit=0 -fno-reorder-functions
+CFLAGS := $(ARCHFLAGS) -std=c99 -pedantic -Wall -Wextra -Werror -ffreestanding -nostdlib -nostdinc -fno-builtin $(OPT) -I$(TOP)/include
+# GNU ld does not define three of the boundary symbols of SOFTWARE.md section 3.
+LDFLAGS ?= -m elf32lriscv -z separate-code '--defsym=__text_start=ADDR(.text)' \
+	'--defsym=__rodata_start=ADDR(.rodata)' '--defsym=__data_start=ADDR(.data)'
+HOSTCFLAGS := -std=c99 -pedantic -Wall -Wextra -Werror -O2 -I$(TOP)/include
+
+# entry.S must stay first: execution starts at the first byte of .text.
+SRCS := entry.S trap.S switch.S csr.S uaccess.S string.S varargs.S tramp.S \
+	util.c fmt.c page.c time.c irq.c vm.c trap.c console.c random.c \
+	proc.c signal.c exec.c syscall.c file.c vfs.c ramfs.c devfs.c initrd.c \
+	memdev.c n2ddev.c netdev.c socket.c main.c
+# _s: trap.S and trap.c would collide
+OBJS := $(patsubst %.S,$(KOUT)/%_s.o,$(filter %.S,$(SRCS))) $(patsubst %.c,$(KOUT)/%.o,$(filter %.c,$(SRCS)))
+HDRS := $(wildcard *.h) $(TOP)/include/n2d/abi.h $(TOP)/include/n2d/defs.h
+
+MINI := $(OUT)/mini
+PROGS := init sh echo cat ls hello ktest ttytest
+TREE := bin/ dev/ etc/ home/ tmp/ $(foreach p,$(PROGS),bin/$(p)=$(MINI)/$(p)) \
+	etc/motd=initrd/motd etc/hello.sh=initrd/hello.sh bin/script=initrd/script.sh
+
+.PHONY: all check test clean mini
+all: $(OUT)/kernel.elf $(OUT)/kernel-quick.elf $(OUT)/kernel-full.elf
+
+mini:
+	$(MAKE) -C $(TOP)/user/mini OUT=$(if $(filter /%,$(OUT)),$(MINI),$(TOP)/$(MINI)) OPT='$(OPT)'
+
+$(KOUT) $(HOUT):
+	mkdir -p $@
+$(KOUT)/%_s.o: %.S layout.h | $(KOUT)
+	$(AS) $(ARCHFLAGS) -I$(TOP)/include -c $< -o $@
+$(KOUT)/%.o: %.c $(HDRS) | $(KOUT)
+	$(CC) $(CFLAGS) -c $< -o $@
+$(HOUT)/mkinitrd: tools/mkinitrd.c | $(HOUT)
+	$(HOSTCC) $(HOSTCFLAGS) $< -o $@
+
+$(KOUT)/initrd-shell.s: $(HOUT)/mkinitrd mini $(wildcard initrd/*)
+	$(HOUT)/mkinitrd -s -o $@ $(TREE)
+$(KOUT)/initrd-%.s: $(HOUT)/mkinitrd mini $(wildcard initrd/*)
+	$(HOUT)/mkinitrd -s -o $@ $(TREE) etc/autorun=initrd/autorun-$*
+$(KOUT)/initrd-%.o: $(KOUT)/initrd-%.s
+	$(AS) $(ARCHFLAGS) -c $< -o $@
+
+define link
+	$(LD) $(LDFLAGS) -Ttext=0x80000000 -e _start -o $@ $^
+	@$(NM) $@ | grep -q '^80000000 T _start$$' || { echo "$@: _start is not first"; rm -f $@; exit 1; }
+endef
+$(OUT)/kernel.elf: $(OBJS) $(KOUT)/initrd-shell.o
+	$(link)
+$(OUT)/kernel-%.elf: $(OBJS) $(KOUT)/initrd-%.o
+	$(link)
+.SECONDARY:
+
+RUN := python3 $(TOP)/tests/kernel/run.py
+check: all
+	$(RUN) --boot --quick --tty --shell $(OUT)
+test: check
+	$(RUN) --full --panic $(OUT)
+	$(MAKE) OPT=-O0 OUT=$(OUT)/o0 $(OUT)/o0/kernel.elf $(OUT)/o0/kernel-full.elf
+	$(RUN) --boot --full --tty --shell $(OUT)/o0
+clean:
+	rm -rf $(KOUT) $(MINI) $(OUT)/kernel*.elf $(OUT)/o0
