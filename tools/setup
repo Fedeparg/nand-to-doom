@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Idempotent host setup: toolchain image and wasm target, then print versions.
+# Building the image is heavy: run as  tools/heavy timeout 1800 tools/setup
+set -euo pipefail
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
+image=n2d-toolchain:1
+
+if docker image inspect "$image" >/dev/null 2>&1; then
+    echo "image $image: present (remove it with 'docker rmi $image' to rebuild)"
+else
+    docker build --memory 2g -t "$image" "$root/tools/docker"
+fi
+
+rustup target add wasm32-unknown-unknown
+
+echo "--- host"
+cargo --version
+rustc --version
+rustup target list --installed
+gcc --version | head -1
+make --version | head -1
+docker --version
+python3 --version
+google-chrome --version
+echo "--- $image"
+docker run --rm --network none --memory 512m --cpus 1 "$image" bash -c '
+    riscv64-unknown-elf-gcc --version | head -1
+    riscv64-unknown-elf-ld --version | head -1
+    qemu-system-riscv32 --version | head -1
+    qemu-riscv32 --version | head -1
+    gcc --version | head -1
+    make --version | head -1
+    git --version
+    python3 --version
+    gdb-multiarch --version | head -1
+    dpkg-query -W -f="\${Package} \${Version}\n" csmith picolibc-riscv64-unknown-elf'
