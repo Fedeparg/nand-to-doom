@@ -43,7 +43,7 @@ PRIV := $(wildcard src/*.h)
 LIB  := $(TDIR)/lib/libc.a
 CRT0 := $(TDIR)/lib/crt0.o
 
-.PHONY: all rt headers check host-check test qemu-progs qemu-test clean
+.PHONY: all rt headers check host-check test qemu-progs qemu-test kernel-test clean
 all: $(LIB) $(CRT0) headers rt
 
 # rt/ defaults to tools/dk, which does not exist inside the container: hand it
@@ -120,7 +120,7 @@ check: host-check
 	$(MAKE) -C rt check $(RT_TOOLS)
 
 test: SCALE = 20
-test: host-check qemu-test
+test: host-check qemu-test kernel-test
 	$(MAKE) -C rt test $(RT_TOOLS)
 
 # ---- target tests (static rv32 binaries under qemu-riscv32 user mode) ----
@@ -150,6 +150,16 @@ qemu-test: qemu-progs
 	sh tests/no-helpers.sh "$(NM)" $(OBJDIR)
 	$(DK) sh tests/run-qemu.sh $(TBUILD) $(TESTS)
 
+# ---- the POSIX layer on our kernel, under qemu-system-riscv32 ----
+# kernel/Makefile builds a private kernel whose initrd holds the test as init.
+KOUT   := $(TDIR)/libc-kernel
+KTREE   = bin/ dev/ etc/ tmp/ bin/init=$(TBUILD)/link-all
+
+kernel-test: $(TBUILD)/link-all
+	rm -f $(KOUT)/kernel/initrd-shell.s
+	$(DK) $(MAKE) -C $(ROOT)/kernel OUT=$(KOUT) TREE="$(KTREE)" $(KOUT)/kernel.elf
+	$(DK) sh tests/run-kernel.sh $(KOUT)/kernel.elf
+
 clean:
-	rm -rf $(OBJDIR) $(HDIR) $(TBUILD) $(LIB) $(CRT0)
+	rm -rf $(KOUT) $(OBJDIR) $(HDIR) $(TBUILD) $(LIB) $(CRT0)
 	$(MAKE) -C rt clean

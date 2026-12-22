@@ -66,16 +66,31 @@ int fcntl(int fd, int cmd, ...)
     return __sys_fcntl(fd, cmd, arg);
 }
 
+static int window_size(int fd, struct winsize *ws)
+{
+    unsigned int size[2];
+
+    if (__sys_ioctl(fd, N2D_IOC_TTY_GETSIZE, size) < 0)
+        return -1;
+    ws->ws_col = (unsigned short)size[0];
+    ws->ws_row = (unsigned short)size[1];
+    ws->ws_xpixel = 0;
+    ws->ws_ypixel = 0;
+    return 0;
+}
+
+/* Argument layouts are those of kernel/docs/VFS.md. */
 int ioctl(int fd, unsigned long req, ...)
 {
     va_list ap;
     void *arg = NULL;
 
     va_start(ap, req);
-    if (req != N2D_IOC_FB_PRESENT && req != N2D_IOC_AUDIO_LEVEL
-        && req != N2D_IOC_TTY_GETMODE)
+    if (req != N2D_IOC_FB_PRESENT && req != N2D_IOC_AUDIO_LEVEL)
         arg = va_arg(ap, void *);       /* an int argument travels the same way */
     va_end(ap);
+    if (req == TIOCGWINSZ)
+        return window_size(fd, arg);
     return __sys_ioctl(fd, req, arg);
 }
 
