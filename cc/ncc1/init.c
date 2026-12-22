@@ -583,7 +583,16 @@ struct data *static_data(struct inititem *items, uint32_t size)
                 add_reloc(d, i->off + r->off, r->sym, r->add);
             continue;
         }
-        if (!eval_static(i->e, &s, &v)) {
+        if (is_complex(i->type) && i->e->op == N_CPLX) {
+            uint64_t w;
+            struct symbol *s2;
+            if (eval_static(i->e->a, &s, &v) && eval_static(i->e->b, &s2, &w) && !s && !s2) {
+                put_int(d, i->off, n / 2, v);
+                put_int(d, i->off + n / 2, n / 2, w);
+                continue;
+            }
+        }
+        if (is_complex(i->type) || !eval_static(i->e, &s, &v)) {
             error_at(i->e->loc, "initialiser element is not constant");
             continue;
         }
@@ -629,6 +638,13 @@ int items_static(struct inititem *i)
             while (e->op == N_CAST)
                 e = e->a;
             if (e->op != N_COMPLIT || !items_static(e->v.init))
+                return 0;
+            continue;
+        }
+        if (is_complex(i->type)) {
+            struct symbol *s2;
+            if (i->e->op != N_CPLX || !eval_static(i->e->a, &s, &v) || s
+                || !eval_static(i->e->b, &s2, &v) || s2)
                 return 0;
             continue;
         }

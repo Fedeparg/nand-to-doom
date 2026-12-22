@@ -5,7 +5,7 @@ OBJ := $(TOP)/build/host/obj/ncc1
 CC ?= gcc
 CFLAGS ?= -O2 -g
 STRICT := -std=c99 -pedantic -Wall -Wextra -Werror
-SRCS := main.c util.c lex.c fp.c type.c expr.c builtin.c init.c decl.c stmt.c ir.c irgen.c opt.c \
+SRCS := main.c util.c lex.c fp.c type.c expr.c builtin.c complex.c init.c decl.c stmt.c ir.c irgen.c opt.c \
         legal.c isel.c regalloc.c emit.c
 OBJS := $(SRCS:%.c=$(OBJ)/%.o)
 

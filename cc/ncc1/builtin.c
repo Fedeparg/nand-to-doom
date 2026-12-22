@@ -28,6 +28,9 @@ static const struct {
     {"isnan", B_ISNAN, NULL}, {"isinf", B_ISINF, NULL}, {"isinf_sign", B_ISINF, NULL},
     {"isinff", B_ISINF, NULL}, {"isinfl", B_ISINF, NULL}, {"isnanf", B_ISNAN, NULL},
     {"isnanl", B_ISNAN, NULL},
+    {"conj", B_CONJ, NULL}, {"conjf", B_CONJ, NULL}, {"conjl", B_CONJ, NULL},
+    {"creal", B_CREAL, NULL}, {"crealf", B_CREAL, NULL}, {"creall", B_CREAL, NULL},
+    {"cimag", B_CIMAG, NULL}, {"cimagf", B_CIMAG, NULL}, {"cimagl", B_CIMAG, NULL},
     {"isfinite", B_ISFINITE, NULL}, {"finite", B_ISFINITE, NULL},
     {"signbit", B_SIGNBIT, "id"}, {"signbitf", B_SIGNBITF, "if"}, {"signbitl", B_SIGNBIT, "id"},
     {"fabs", B_FABS, "dd"}, {"fabsf", B_FABSF, "ff"}, {"fabsl", B_FABS, "dd"},
@@ -382,6 +385,11 @@ struct node *builtin_call(struct name *n, loc_t loc)
     case B_ISUNORD: case B_ISLT: case B_ISLE: case B_ISGT: case B_ISGE: case B_ISLG:
     case B_ISNAN: case B_ISINF: case B_ISFINITE:
         return float_builtin(builtins[i].id, args, loc);
+    case B_CONJ: case B_CREAL: case B_CIMAG:
+        if (!args || !is_complex(args->e->type))
+            break;
+        return builtins[i].id == B_CONJ ? cx_unary(N_BITNOT, args->e, loc)
+                                        : cx_part(args->e, builtins[i].id == B_CIMAG, loc);
     case B_ADD_OVERFLOW: case B_SUB_OVERFLOW: case B_MUL_OVERFLOW:
         return overflow_builtin(builtins[i].id, args, loc);
     case B_EXPECT:                      /* keeps the type wide enough */

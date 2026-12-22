@@ -196,6 +196,7 @@ static void skip_space(void)
 
 static void number(struct token *t)
 {
+    size_t k;
     const unsigned char *p = src;
     int is_hex = p[0] == '0' && (p[1] == 'x' || p[1] == 'X');
     int is_float = 0;
@@ -221,6 +222,14 @@ static void number(struct token *t)
     text = arena_alloc(&fnmem, len + 1);
     memcpy(text, src, len);
     src = p;
+    t->imag = 0;
+    for (k = 0; k < len; k++)           /* GNU imaginary suffix, before or after the others */
+        if (text[k] == 'i' || text[k] == 'j') {
+            t->imag = 1;
+            memmove(text + k, text + k + 1, len - k);
+            len--;
+            break;
+        }
 
     if (is_float) {
         int ok, f = FP64;

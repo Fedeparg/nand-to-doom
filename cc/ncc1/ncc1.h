@@ -99,6 +99,7 @@ struct token {
     struct type *type;          /* type of a constant; element type of T_STRING */
     unsigned char *str;         /* T_STRING: target representation, no terminator added */
     uint32_t len;               /* T_STRING: number of elements */
+    int imag;                   /* constants: with the GNU suffix i */
 };
 extern struct token tok;        /* current token */
 void lex_open(const char *path);
@@ -126,7 +127,7 @@ uint64_t fp_parse(int f, const char *s, int *ok);   /* decimal or hex literal, n
 enum tykind {
     TY_VOID, TY_BOOL, TY_CHAR, TY_SCHAR, TY_UCHAR, TY_SHORT, TY_USHORT, TY_INT, TY_UINT, TY_LONG,
     TY_ULONG, TY_LLONG, TY_ULLONG, TY_FLOAT, TY_DOUBLE, TY_LDOUBLE, TY_ENUM, TY_PTR, TY_ARRAY,
-    TY_FUNC, TY_STRUCT, TY_UNION, TY_NKINDS
+    TY_FUNC, TY_STRUCT, TY_UNION, TY_COMPLEX, TY_NKINDS
 };
 enum { Q_CONST = 1, Q_VOLATILE = 2, Q_RESTRICT = 4 };
 
@@ -289,6 +290,7 @@ enum nodeop {
     N_STMTEXPR,                 /* stmt; value of the last expression statement */
     N_ELVIS,                    /* a ?: b, a already converted */
     N_VA_START, N_VA_ARG, N_VA_COPY,
+    N_CPLX,                     /* complex value with the parts a and b */
     N_ALLOCA,                   /* a bytes */
     N_BUILTIN,                  /* val = enum builtin; args */
     N_ERROR
@@ -379,6 +381,22 @@ struct node *mk_call(struct node *f, struct arg *args, loc_t loc);
 struct arg *parse_args(void);                   /* after '(' */
 struct node *expr(void);
 struct node *assign_expr(void);
+struct node *error_node(loc_t loc);
+struct node *mk_comma(struct node *a, struct node *b, loc_t loc);
+struct node *mk_cond(struct node *a, struct node *b, struct node *c, loc_t loc);
+struct node *mk_member(struct node *a, struct member *m, uint32_t off, struct type *t, loc_t loc);
+
+/* ---- complex.c -------------------------------------------------------- */
+
+struct type *complex_of(struct type *base);
+int is_complex(struct type *t);
+struct node *cx_make(struct node *re, struct node *im, loc_t loc);
+struct node *cx_part(struct node *n, int imag, loc_t loc);      /* __real__, __imag__ */
+struct node *cx_truth(struct node *n);
+struct node *cx_convert(struct node *n, struct type *t);
+struct node *cx_unary(int op, struct node *a, loc_t loc);
+struct node *cx_binary(int op, struct node *x, struct node *y, loc_t loc);
+struct node *cx_compound(int nodeop, int op, struct node *a, struct node *b, loc_t loc);
 struct node *cond_expr(void);
 struct node *cond_value(struct node *e, const char *what);
 uint64_t const_int(const char *what, struct type **t);
@@ -438,7 +456,8 @@ enum builtin {
     B_POPCOUNT, B_POPCOUNTLL, B_PARITY, B_PARITYLL, B_FFS, B_FFSLL, B_BSWAP16, B_BSWAP32,
     B_BSWAP64, B_LIB, B_INF, B_INFF, B_NAN, B_NANF, B_ISUNORD, B_ISLT, B_ISLE, B_ISGT, B_ISGE,
     B_ISLG, B_SIGNBIT, B_SIGNBITF, B_FABS, B_FABSF, B_COPYSIGN, B_COPYSIGNF, B_CLASSIFY_TYPE,
-    B_PREFETCH, B_FRAME_ADDRESS, B_RETURN_ADDRESS, B_OBJECT_SIZE, B_ISNAN, B_ISINF, B_ISFINITE,
+    B_PREFETCH, B_FRAME_ADDRESS, B_RETURN_ADDRESS, B_OBJECT_SIZE,
+    B_CONJ, B_CREAL, B_CIMAG, B_ISNAN, B_ISINF, B_ISFINITE,
     B_ADD_OVERFLOW, B_SUB_OVERFLOW, B_MUL_OVERFLOW, B_CLRSB, B_CLRSBLL, B_ASSUME_ALIGNED
 };
 struct node *builtin_call(struct name *n, loc_t loc);   /* NULL if not a builtin */

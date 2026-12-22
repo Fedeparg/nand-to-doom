@@ -15,7 +15,7 @@ static const struct {
     {"unsigned int", 4, 1}, {"long", 4, 0}, {"unsigned long", 4, 1}, {"long long", 8, 0},
     {"unsigned long long", 8, 1}, {"float", 4, 0}, {"double", 8, 0}, {"long double", 8, 0},
     {"enum", 4, 1}, {"pointer", 4, 1}, {"array", 0, 0}, {"function", 1, 0}, {"struct", 0, 0},
-    {"union", 0, 0}
+    {"union", 0, 0}, {"_Complex", 0, 0}
 };
 
 struct type *new_type(int kind)
@@ -123,7 +123,7 @@ uint32_t type_size(struct type *t)
     switch (t->kind) {
     case TY_ARRAY:
         return t->len * type_size(t->base);
-    case TY_STRUCT: case TY_UNION:
+    case TY_STRUCT: case TY_UNION: case TY_COMPLEX:
         return t->rec->size;
     default:
         return basic[t->kind].size;
@@ -138,7 +138,7 @@ uint32_t type_align(struct type *t)
     case TY_ARRAY:
         a = type_align(t->base);
         return t->align > a ? t->align : a;
-    case TY_STRUCT: case TY_UNION:
+    case TY_STRUCT: case TY_UNION: case TY_COMPLEX:
         a = t->rec->align;
         return t->align > a ? t->align : a;
     default:
@@ -318,7 +318,7 @@ int compatible_unq(struct type *a, struct type *b)
         return a->is_vla || b->is_vla || !a->complete || !b->complete || a->len == b->len;
     case TY_FUNC:
         return compatible(a->base, b->base) && params_compatible(a, b);
-    case TY_STRUCT: case TY_UNION: case TY_ENUM:
+    case TY_STRUCT: case TY_UNION: case TY_ENUM: case TY_COMPLEX:
         return a->rec == b->rec;
     default:
         return 1;
@@ -426,6 +426,11 @@ static void name_before(struct buf *b, struct type *t)
         quals_name(b, t->quals);
         break;
     case TY_ARRAY: case TY_FUNC:
+        name_before(b, t->base);
+        break;
+    case TY_COMPLEX:
+        quals_name(b, t->quals);
+        buf_puts(b, "_Complex ");
         name_before(b, t->base);
         break;
     case TY_STRUCT: case TY_UNION: case TY_ENUM:

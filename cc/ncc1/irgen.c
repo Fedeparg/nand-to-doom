@@ -149,6 +149,11 @@ static uint32_t low_bit(uint32_t v)
 
 /* ---- types ------------------------------------------------------------ */
 
+static int is_aggr(struct type *t)              /* lives in memory */
+{
+    return is_record(t) || is_complex(t);
+}
+
 static int itype(struct type *t)
 {
     t = int_kind(t);
@@ -584,6 +589,14 @@ static struct addr gen_addr(struct node *n)
         a = slot_addr(sym_slot(n->u.sym));
         gen_init(&a, n->type, n->v.init);
         break;
+    case N_CPLX: {
+        uint32_t size = type_size(n->type) / 2;
+        int re = gen_expr(n->a), im = gen_expr(n->b);
+        a = slot_addr(temp_slot(2 * size, type_align(n->type), MT_NONE));
+        store_mem(&a, 0, mtype(n->a->type), re);
+        store_mem(&a, size, mtype(n->a->type), im);
+        break;
+    }
     default:                            /* a record value: its address */
         a = reg_addr(gen_expr(n), n->type->kind == TY_FUNC ? 4 : type_align(n->type));
         break;
@@ -676,7 +689,7 @@ static int gen_call(struct node *n)
         callee = n->a->a->u.sym;
     else
         target = gen_expr(n->a);
-    if (is_record(rt)) {
+    if (is_aggr(rt)) {
         uint32_t size = type_size(rt);
         parts = record_parts(rt, &rit);
         if (parts < 0) {
@@ -699,7 +712,7 @@ static int gen_call(struct node *n)
             nfixed = l.n;
         if (p)
             p = p->next;
-        if (is_record(a->e->type))
+        if (is_aggr(a->e->type))
             push_record(&l, a->e);
         else
             push_arg(&l, gen_expr(a->e));
@@ -742,7 +755,7 @@ static int gen_va_arg(struct node *n)
     uint32_t size = 4;
     struct addr v;
 
-    if (is_record(t)) {
+    if (is_aggr(t)) {
         parts = record_parts(t, &it);
         if (parts == 0)
             return p;
@@ -762,7 +775,7 @@ static int gen_va_arg(struct node *n)
     v = reg_addr(p, 4);
     if (parts < 0)
         return load_mem(&v, 0, MT_I32);
-    if (is_record(t))
+    if (is_aggr(t))
         return p;
     v.align = size;
     return load_mem(&v, 0, mtype(t));
@@ -899,7 +912,7 @@ static int gen_assign(struct node *n)
     struct addr a, b;
     int v;
 
-    if (is_record(n->type)) {
+    if (is_aggr(n->type)) {
         b = gen_addr(n->b);
         a = gen_addr(n->a);
         copy_mem(&a, &b, type_size(n->type));
@@ -965,9 +978,9 @@ static int gen_expr(struct node *n)
     case N_NUM:
         v = gen_const(itype(n->type), n->val);
         break;
-    case N_VAR: case N_DEREF: case N_MEMBER: case N_COMPLIT:
+    case N_VAR: case N_DEREF: case N_MEMBER: case N_COMPLIT: case N_CPLX:
         a = gen_addr(n);
-        if (is_record(n->type) || n->type->kind == TY_ARRAY || n->type->kind == TY_FUNC)
+        if (is_aggr(n->type) || n->type->kind == TY_ARRAY || n->type->kind == TY_FUNC)
             v = addr_value(&a);
         else if (n->type->kind == TY_VOID)
             v = -1;
@@ -982,7 +995,7 @@ static int gen_expr(struct node *n)
         v = gen_expr(n->a);
         if (n->type->kind == TY_VOID)
             v = -1;
-        else if (!is_record(n->type))
+        else if (!is_aggr(n->type))
             v = convert(v, n->a->type, n->type);
         break;
     case N_NEG:
@@ -1105,7 +1118,7 @@ static void gen_init(struct addr *obj, struct type *t, struct inititem *items)
             a.align = low_bit(i->off);
         a.bf = i->bf;
         cur_loc = i->e->loc;
-        if (i->type->kind == TY_ARRAY || is_record(i->type)) {
+        if (i->type->kind == TY_ARRAY || is_aggr(i->type)) {
             struct addr b = gen_addr(i->e);
             copy_mem(&a, &b, type_size(i->type));
         } else if (!(zeroed && ordered && item_is_zero(i))) {
@@ -1301,7 +1314,7 @@ static void gen_return(struct stmt *s)
     struct ins *i;
 
     if (s->e) {
-        if (is_record(ret_ctype)) {
+        if (is_aggr(ret_ctype)) {
             struct addr a = gen_addr(s->e);
             int parts = record_parts(ret_ctype, &it);
             if (parts < 0) {
@@ -1364,7 +1377,7 @@ static void gen_stmt(struct stmt *s)
             a.is_volatile = (s->sym->type->quals & Q_VOLATILE) != 0;
             gen_init(&a, s->sym->type, s->init);
             release_temps(mark);
-        } else if (s->sym->type->kind == TY_ARRAY || is_record(s->sym->type)) {
+        } else if (s->sym->type->kind == TY_ARRAY || is_aggr(s->sym->type)) {
             sym_slot(s->sym);
         }
         break;
@@ -1462,7 +1475,7 @@ static void gen_param(struct param *p, int oldstyle)
     int v, it = IT_I32, parts, k, vals[2];
 
     s->slot = -1;
-    if (is_record(t)) {
+    if (is_aggr(t)) {
         parts = record_parts(t, &it);
         if (parts < 0) {
             v = add_param(IT_I32);
@@ -1543,7 +1556,7 @@ struct ir_func *irgen(struct symbol *sym, struct stmt *body, struct param *param
     start_block(new_block(fn));
 
     fn->ret_type = itype(ret_ctype);
-    if (is_record(ret_ctype)) {
+    if (is_aggr(ret_ctype)) {
         parts = record_parts(ret_ctype, &it);
         fn->ret_type = parts <= 0 ? IT_VOID : type_size(ret_ctype) > 4 ? IT_I64 : IT_I32;
         if (parts < 0) {

@@ -842,8 +842,10 @@ static void declspecs(struct spec *sp, int storage_ok)
 bad:
     fatal_at(tok.loc, "invalid combination of type specifiers at '%s'", tok_text(&tok));
 done:
-    if (cplx)
-        fatal_at(loc, "complex types are not supported");
+    if (cplx && (t || base == K_VOID || base == K_BOOL))
+        goto bad;
+    if (cplx && !base && !sign && !longs && !shorts)
+        base = K_DOUBLE;
     if (!t) {
         int u = sign == K_UNSIGNED;
         if (!base && !sign && !longs && !shorts)
@@ -871,6 +873,8 @@ done:
                 t = u ? ty_uint : ty_int;
             break;
         }
+        if (cplx)
+            t = complex_of(t);
     }
     sp->type = qualify(t, quals);
 }

@@ -20,9 +20,12 @@ The IR and the pass interface are in [IR.md](IR.md).
 
 ## Language
 
-All of C99 except `_Complex`. This includes VLAs and variably modified types, compound literals, designated
+All of C99, except that the `_Imaginary` types do not exist (they are optional). This includes VLAs and variably modified types, compound literals, designated
 initialisers, flexible array members, wide strings, UCNs, hexadecimal floats, K&R definitions. C11 additions:
-`_Static_assert`, `_Generic`, `_Noreturn`, `_Alignof`, anonymous structs and unions.
+`_Static_assert`, `_Generic`, `_Noreturn`, `_Alignas`, `_Alignof`, anonymous structs and unions.
+
+`_Complex` multiplication uses the plain formula (as with `CX_LIMITED_RANGE`): infinities are not recovered as in
+Annex G. Division is scaled against overflow.
 
 Implementation-defined choices, equal to the RISC-V GCC with `-funsigned-char` unless noted:
 `char` is unsigned; plain bit-fields are signed unless of type `char`; bit-fields may have any integer type,
@@ -38,9 +41,10 @@ GNU extensions accepted, because external code and the test suites use them:
 - `asm("name")` on declarations; `asm("" : ... )` with an empty template (moves operands only)
 - statement expressions, `a ?: b`, case ranges, zero-length arrays, empty structs and initialisers,
   binary constants, arithmetic on `void *`, implicit function declarations (with a warning)
+- `__real__`, `__imag__`, imaginary constants (`1.0i`), `_Complex` integers
 - `__builtin_*`: see the table in `cc/ncc1/builtin.c`
 
-Refused with an error: `_Complex`, inline assembly, nested functions, labels as values, vector types, `__int128`,
+Refused with an error: inline assembly, nested functions, labels as values, vector types, `__int128`,
 decimal floats, struct members of variable size, automatic objects aligned to more than 16 bytes,
 `__builtin_setjmp`, 64-bit `__builtin_*_overflow`.
 

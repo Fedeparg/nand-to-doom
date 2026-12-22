@@ -107,30 +107,6 @@ simd-6 GNU vector types
 align-nest GNU: struct member of variable size
 pr41935 GNU: struct member of variable size
 pr82210 GNU: struct member of variable size
-20010605-2 _Complex: not implemented (C99, but outside N2D-C)
-20020227-1 _Complex: not implemented (C99, but outside N2D-C)
-20020411-1 _Complex: not implemented (C99, but outside N2D-C)
-20030910-1 _Complex: not implemented (C99, but outside N2D-C)
-20041124-1 _Complex: not implemented (C99, but outside N2D-C)
-20041201-1 _Complex: not implemented (C99, but outside N2D-C)
-20050121-1 _Complex: not implemented (C99, but outside N2D-C)
-20070614-1 _Complex: not implemented (C99, but outside N2D-C)
-960512-1 _Complex: not implemented (C99, but outside N2D-C)
-complex-1 _Complex: not implemented (C99, but outside N2D-C)
-complex-2 _Complex: not implemented (C99, but outside N2D-C)
-complex-4 _Complex: not implemented (C99, but outside N2D-C)
-complex-5 _Complex: not implemented (C99, but outside N2D-C)
-complex-6 _Complex: not implemented (C99, but outside N2D-C)
-complex-7 _Complex: not implemented (C99, but outside N2D-C)
-ieee/cdivchkd _Complex: not implemented (C99, but outside N2D-C)
-ieee/cdivchkf _Complex: not implemented (C99, but outside N2D-C)
-ieee/cdivchkld _Complex: not implemented (C99, but outside N2D-C)
-pr104604 _Complex: not implemented (C99, but outside N2D-C)
-pr38151 _Complex: not implemented (C99, but outside N2D-C)
-pr38969 _Complex: not implemented (C99, but outside N2D-C)
-pr42248 _Complex: not implemented (C99, but outside N2D-C)
-pr49644 _Complex: not implemented (C99, but outside N2D-C)
-pr56837 _Complex: not implemented (C99, but outside N2D-C)
 pr84748 __int128
 pr93213 __int128
 pr92904 automatic objects aligned to 32 bytes or more: not implemented
@@ -152,3 +128,6 @@ loop-2f needs mmap: enable when libc is merged
 loop-2g needs mmap: enable when libc is merged
 980709-1 needs pow: enable when libc is merged
 ieee/mzero4 needs tan, atan: enable when libc is merged
+ieee/cdivchkd needs fmax, ilogb, scalbn: enable when libc is merged
+ieee/cdivchkf needs fmax, ilogb, scalbn: enable when libc is merged
+ieee/cdivchkld 128-bit long double (__LDBL_MANT_DIG__ 113); needs fmaxl

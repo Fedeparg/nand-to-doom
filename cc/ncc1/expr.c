@@ -18,7 +18,7 @@ struct node *new_node(int op, struct type *t, loc_t loc)
     return n;
 }
 
-static struct node *error_node(loc_t loc)
+struct node *error_node(loc_t loc)
 {
     return new_node(N_ERROR, ty_int, loc);
 }
@@ -164,6 +164,8 @@ struct node *mk_cast(struct node *n, struct type *t)
     t = unqual(t);
     if (is_err(n))
         return n;
+    if (t->kind != TY_VOID && (is_complex(t) || is_complex(n->type)))
+        return cx_convert(n, t);
     if (n->op == N_NUM && is_scalar(t) && is_scalar(n->type)) {
         r = new_node(N_NUM, t, n->loc);
         r->val = convert_const(n->val, n->type, t);
@@ -182,8 +184,10 @@ static struct node *explicit_cast(struct node *n, struct type *t, loc_t loc)
     if (is_err(n))
         return n;
     if (t->kind != TY_VOID) {
-        if (is_record(t) && compatible_unq(t, n->type)) {
-            /* harmless extension */
+        if ((is_record(t) && compatible_unq(t, n->type))
+            || (is_complex(t) && (is_arith(n->type) || is_complex(n->type)))
+            || (is_arith(t) && is_complex(n->type))) {
+            /* the first is a harmless extension */
         } else if (!is_scalar(t) || !is_scalar(n->type)) {
             error_at(loc, "cannot cast '%s' to '%s'", type_str(n->type), type_str(t));
             return error_node(loc);
@@ -199,6 +203,8 @@ static struct node *explicit_cast(struct node *n, struct type *t, loc_t loc)
 struct node *cond_value(struct node *e, const char *what)
 {
     e = rvalue(e);
+    if (is_complex(e->type))
+        return cx_truth(e);
     if (!is_err(e) && !is_scalar(e->type)) {
         error_at(e->loc, "%s has the non-scalar type '%s'", what, type_str(e->type));
         return error_node(e->loc);
@@ -394,6 +400,8 @@ struct node *mk_binary(int op, struct node *a, struct node *b, loc_t loc)
     b = rvalue(b);
     if (is_err(a) || is_err(b))
         return error_node(loc);
+    if (is_complex(a->type) || is_complex(b->type))
+        return cx_binary(op, a, b, loc);
     switch (op) {
     case N_ADD:
         if (a->type->kind == TY_PTR && is_integer(b->type))
@@ -479,6 +487,8 @@ struct node *mk_unary(int op, struct node *a, loc_t loc)
         n->a = a;
         return n;
     }
+    if (is_complex(a->type))
+        return cx_unary(op, a, loc);
     if (!is_arith(a->type) || (op == N_BITNOT && !is_integer(a->type))) {
         error_at(loc, "invalid operand of type '%s' to a unary operator", type_str(a->type));
         return error_node(loc);
@@ -624,6 +634,8 @@ struct node *convert_assign(struct node *e, struct type *t, const char *what, lo
     s = unqual(e->type);
     if (is_arith(t) && is_arith(s))
         return mk_cast(e, t);
+    if ((is_complex(t) && (is_arith(s) || is_complex(s))) || (is_arith(t) && is_complex(s)))
+        return mk_cast(e, t);
     if (is_record(t) && compatible_unq(t, s))
         return e;
     if (t->kind == TY_BOOL && s->kind == TY_PTR)
@@ -711,6 +723,8 @@ static struct node *compound_assign(int nodeop, int op, struct node *a, struct n
     b = rvalue(b);
     if (is_err(b))
         return b;
+    if (is_complex(a->type) || is_complex(b->type))
+        return cx_compound(nodeop, op, a, b, loc);
     if (a->type->kind == TY_PTR && (op == N_ADD || op == N_SUB) && is_integer(b->type)) {
         t = unqual(a->type);
         b = scale(b, pointee_checked(t, loc), loc);
@@ -735,7 +749,7 @@ static struct node *compound_assign(int nodeop, int op, struct node *a, struct n
     return n;
 }
 
-static struct node *mk_comma(struct node *a, struct node *b, loc_t loc)
+struct node *mk_comma(struct node *a, struct node *b, loc_t loc)
 {
     struct node *n;
 
@@ -768,7 +782,7 @@ static struct type *pointer_cond_type(struct node *b, struct node *c, loc_t loc)
     return ptr_to(qualify(r, s->quals | t->quals));
 }
 
-static struct node *mk_cond(struct node *a, struct node *b, struct node *c, loc_t loc)
+struct node *mk_cond(struct node *a, struct node *b, struct node *c, loc_t loc)
 {
     struct node *n;
     struct type *t;
@@ -780,6 +794,10 @@ static struct node *mk_cond(struct node *a, struct node *b, struct node *c, loc_
         return error_node(loc);
     if (is_arith(b->type) && is_arith(c->type)) {
         t = arith_type(b, c);
+    } else if ((is_complex(b->type) && (is_complex(c->type) || is_arith(c->type)))
+               || (is_complex(c->type) && is_arith(b->type))) {
+        t = complex_of(usual_arith(is_complex(b->type) ? b->type->base : b->type,
+                                   is_complex(c->type) ? c->type->base : c->type));
     } else if (b->type->kind == TY_VOID || c->type->kind == TY_VOID) {
         t = ty_void;
     } else if (is_record(b->type) && compatible_unq(b->type, c->type)) {
@@ -859,7 +877,7 @@ int has_effects(struct node *n)
     case N_CAST: case N_NEG: case N_BITNOT: case N_LNOT:
         return has_effects(n->a);
     case N_ADD: case N_SUB: case N_MUL: case N_DIV: case N_MOD: case N_AND: case N_OR: case N_XOR:
-    case N_SHL: case N_SHR:
+    case N_SHL: case N_SHR: case N_CPLX:
         return has_effects(n->a) || has_effects(n->b);
     default:
         return 1;
@@ -1062,11 +1080,15 @@ static struct node *primary_expr(void)
         return identifier();
     case T_INTCON:
         n = mk_num(tok.type, tok.val, loc);
+        if (tok.imag)
+            n = cx_make(mk_num(tok.type, 0, loc), n, loc);
         next();
         return n;
     case T_FLTCON:
         n = new_node(N_NUM, tok.type, loc);
         n->val = tok.val;
+        if (tok.imag)
+            n = cx_make(mk_num(tok.type, 0, loc), n, loc);
         next();
         return n;
     case T_STRING:
@@ -1323,8 +1345,11 @@ static struct node *unary_expr(void)
         fatal_at(loc, "labels as values are not supported");
         return NULL;
     case K_REAL: case K_IMAG:
-        fatal_at(loc, "complex numbers are not supported");
-        return NULL;
+    {
+        int imag = tok.kind == K_IMAG;
+        next();
+        return cx_part(cast_expr(), imag, loc);
+    }
     default:
         return postfix_ops(primary_expr());
     }
