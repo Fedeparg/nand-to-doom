@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOP = os.path.dirname(os.path.dirname(HERE))
-BIN = os.path.join(TOP, "build/host/bin")
+BIN = os.environ.get("NCC_BIN", os.path.join(TOP, "build/host/bin"))  # e.g. a sanitised build
 INCLUDE = os.path.join(HERE, "support/include")
 SUPPORT = [os.path.join(HERE, "support/start.S"), os.path.join(HERE, "support/lib.c")]
 RT = sorted(glob.glob(os.path.join(TOP, "libc/rt/*.c")))   # our runtime library, compiled by ncc1

@@ -130,4 +130,4 @@ loop-2g needs mmap: enable when libc is merged
 ieee/mzero4 needs tan, atan: enable when libc is merged
 ieee/cdivchkd needs fmax, ilogb, scalbn: enable when libc is merged
 ieee/cdivchkf needs fmax, ilogb, scalbn: enable when libc is merged
-ieee/cdivchkld 128-bit long double (__LDBL_MANT_DIG__ 113); needs fmaxl
+ieee/cdivchkld needs fmaxl, ilogbl, scalbnl: enable when libc is merged
