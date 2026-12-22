@@ -18,6 +18,19 @@ static const struct vec {
 #include "vectors.h"
 };
 
+/* The compiler may call this implicitly (libc's job in the real system; the
+ * library itself must not, which test/callgraph.sh checks). */
+void *memcpy(void *dst, const void *src, unsigned n);
+void *memcpy(void *dst, const void *src, unsigned n)
+{
+    volatile unsigned char *d = dst;
+    const unsigned char *s = src;
+
+    while (n--)
+        *d++ = *s++;
+    return dst;
+}
+
 static float f_of(uint64_t v)
 {
     union { uint32_t u; float f; } x;
