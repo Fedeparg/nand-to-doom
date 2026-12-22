@@ -162,7 +162,8 @@ extern int no_line_markers;
 extern FILE *out_file; /* NULL: discard */
 void out_token(const Tok *t);
 void out_marker(int line, int flag); /* flag: 0, 1 (enter) or 2 (return) */
-void out_pragma(const Tok *t, int n, int lineno);
+/* A line passed through: "#pragma ..." or "#ident ...". */
+void out_pragma(const char *directive, const Tok *t, int n, int lineno);
 void out_finish(void);
 
 #endif

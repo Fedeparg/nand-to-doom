@@ -542,7 +542,7 @@ static void directive_pragma(int lineno) {
     if (line.n == 1 && !strcmp(line.v[0].s->name, "once"))
         pragma_once_current();
     else if (!macro_stack_pragma(line.v, line.n))
-        out_pragma(line.v, line.n, lineno);
+        out_pragma("pragma", line.v, line.n, lineno);
     tv_free(&line);
 }
 
@@ -675,8 +675,9 @@ static int directive(const Tok *hash) {
     case D_WARNING:
         message_directive("warning", 0, lineno);
         break;
-    case D_IDENT: /* GNU: an object file comment nobody needs */
-        discard_line();
+    case D_IDENT: /* GNU: passed through for the compiler to ignore */
+        read_line(&line);
+        out_pragma("ident", line.v, line.n, lineno);
         break;
     default:
         directive_pragma(lineno);

@@ -101,12 +101,13 @@ void out_token(const Tok *t) {
     write_token(t);
 }
 
-void out_pragma(const Tok *t, int n, int lineno) {
+void out_pragma(const char *directive, const Tok *t, int n, int lineno) {
     int i;
     if (!at_start)
         newline();
     sync_to(lineno + file_line_delta());
-    put("#pragma");
+    put("#");
+    put(directive);
     for (i = 0; i < n; i++) {
         if (i == 0 || (t[i].flags & TF_SPACE))
             put(" ");

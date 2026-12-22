@@ -230,7 +230,7 @@ static void handle_pragma_operator(const Tok *op) {
     if (line.n == 1 && !strcmp(line.v[0].s->name, "once"))
         pragma_once_current();
     else if (!macro_stack_pragma(line.v, line.n))
-        out_pragma(line.v, line.n, op->line);
+        out_pragma("pragma", line.v, line.n, op->line);
     tv_free(&line);
     free(b.s);
     return;
