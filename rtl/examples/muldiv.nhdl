@@ -1,0 +1,83 @@
+// RV32M unit: a combinational multiplier and a 32-step restoring divider behind valid/ready handshakes.
+
+enum MdOp: bits<3> { Mul = 0, Mulh, Mulhsu, Mulhu, Div, Divu, Rem, Remu }
+enum MdState { Idle, Divide, Done }
+
+struct MdReq { op: MdOp, a: bits<32>, b: bits<32> }
+
+fn negate_if(c: bit, x: bits<32>) -> bits<32> { if c { -x } else { x } }
+
+module MulDiv(
+  in  req_valid: bit,
+  out req_ready: bit,
+  in  req: MdReq,
+  out rsp_valid: bit,
+  in  rsp_ready: bit,
+  out rsp: bits<32>,
+) {
+  reg state: MdState = MdState.Idle;
+  reg result: bits<32>;
+  reg divisor: bits<32>;
+  reg quotient: bits<32>;                  // shifts out dividend bits at the top, quotient bits in at the bottom
+  reg remainder: bits<32>;
+  reg step: bits<5> = 0;
+  reg negate: bit;
+  reg want_rem: bit;
+
+  // One signed 33 x 33 multiplier covers all four variants.
+  let a_signed = match req.op { MdOp.Mulh | MdOp.Mulhsu => 1u1, _ => 0 };
+  let b_signed = req.op == MdOp.Mulh;
+  let product = smul((a_signed & req.a[31]) ++ req.a, (b_signed & req.b[31]) ++ req.b);
+
+  // One step of long division: bring down a bit, subtract if it fits.
+  let shifted = remainder ++ quotient[31];
+  let trial = shifted - zext(divisor);
+  let fits = !trial[32];
+
+  req_ready = state == MdState.Idle;
+  rsp_valid = state == MdState.Done;
+  rsp = result;
+
+  logic {
+    match state {
+      MdState.Idle => {
+        if req_valid {
+          step <- 31;
+          remainder <- 0;
+          match req.op {
+            MdOp.Mul => { result <- product[31:0]; state <- MdState.Done; }
+            MdOp.Mulh | MdOp.Mulhsu | MdOp.Mulhu => { result <- product[63:32]; state <- MdState.Done; }
+            MdOp.Div | MdOp.Divu | MdOp.Rem | MdOp.Remu => {
+              let signed_op = req.op == MdOp.Div || req.op == MdOp.Rem;
+              let rem = req.op == MdOp.Rem || req.op == MdOp.Remu;
+              let sa = signed_op && req.a[31];
+              let sb = signed_op && req.b[31];
+              want_rem <- rem;
+              quotient <- negate_if(sa, req.a);
+              divisor <- negate_if(sb, req.b);
+              negate <- if rem { sa } else { sa ^ sb };
+              if req.b == 0 {
+                result <- if rem { req.a } else { ones() };
+                state <- MdState.Done;
+              } else {
+                state <- MdState.Divide;
+              }
+            }
+          }
+        }
+      }
+      MdState.Divide => {
+        let q = quotient[30:0] ++ fits;
+        let r = if fits { trial[31:0] } else { shifted[31:0] };
+        quotient <- q;
+        remainder <- r;
+        step <- step - 1;
+        if step == 0 {
+          result <- negate_if(negate, if want_rem { r } else { q });
+          state <- MdState.Done;
+        }
+      }
+      MdState.Done => { if rsp_ready { state <- MdState.Idle; } }
+    }
+  }
+}

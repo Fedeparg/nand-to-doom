@@ -340,7 +340,7 @@ impl Elab {
         }
         let mut ports = vec![];
         for p in &m.ports {
-            let r = self.port(&mut cx, p, &prefix, top).map(|(inner, outer)| {
+            let r = self.port(&mut cx, p, &prefix, top, span).map(|(inner, outer)| {
                 ports.push((p.name.s.clone(), outer));
                 inner
             });
@@ -361,7 +361,7 @@ impl Elab {
     }
 
     /// Returns the binding inside the module and the view from its parent.
-    fn port(&mut self, cx: &mut Cx, p: &Port, prefix: &str, top: bool) -> Res<(Binding, PortBind)> {
+    fn port(&mut self, cx: &mut Cx, p: &Port, prefix: &str, top: bool, inst: Span) -> Res<(Binding, PortBind)> {
         let name = format!("{prefix}{}", p.name.s);
         let span = p.name.span;
         let (in_kind, out_kind) = if top { (SigKind::Input, SigKind::Output) } else { (SigKind::Wire, SigKind::Wire) };
@@ -369,7 +369,8 @@ impl Elab {
         Ok(match &p.kind {
             PortKind::In(t) => {
                 let ty = self.ty(cx, t)?;
-                let s = self.new_sig(name, ty, in_kind, None, span);
+                // An undriven input is the instantiating module's mistake: report it there.
+                let s = self.new_sig(name, ty, in_kind, None, if top { span } else { inst });
                 (Binding::Sig(s, Access::Read("an input port")), PortBind::Sig(s, Access::Drive))
             }
             PortKind::Out(t) => {
@@ -390,19 +391,19 @@ impl Elab {
                 (Binding::Sig(s, Access::Next), PortBind::Sig(s, CHILD_OUT))
             }
             PortKind::Bundle(b) => {
-                let (inner, outer) = self.bundle_port(cx, b, false, &name, top, span)?;
+                let (inner, outer) = self.bundle_port(cx, b, false, &name, top, (span, inst))?;
                 (Binding::Bundle(inner), PortBind::Bundle(outer))
             }
         })
     }
 
-    fn bundle_port(&mut self, cx: &mut Cx, b: &BundleType, flip: bool, name: &str, top: bool, span: Span) -> Res<(BundleRef, BundleRef)> {
+    fn bundle_port(&mut self, cx: &mut Cx, b: &BundleType, flip: bool, name: &str, top: bool, (span, inst): (Span, Span)) -> Res<(BundleRef, BundleRef)> {
         let (bn, args, flip) = match b {
             BundleType::Array { elem, len, flip: f } => {
                 let n = self.count(cx, len, "array length")?;
                 let (mut i, mut o) = (vec![], vec![]);
                 for k in 0..n {
-                    let (a, b) = self.bundle_port(cx, elem, flip ^ f, &format!("{name}[{k}]"), top, span)?;
+                    let (a, b) = self.bundle_port(cx, elem, flip ^ f, &format!("{name}[{k}]"), top, (span, inst))?;
                     i.push(a);
                     o.push(b);
                 }
@@ -429,7 +430,7 @@ impl Elab {
                 (true, false) => SigKind::Input,
                 _ => SigKind::Wire,
             };
-            let s = self.new_sig(format!("{name}.{}", f.s), fty, kind, None, span);
+            let s = self.new_sig(format!("{name}.{}", f.s), fty, kind, None, if top || drives { span } else { inst });
             let (i, o) = if drives {
                 (Access::Drive, Access::Read("an output of the instance"))
             } else {
