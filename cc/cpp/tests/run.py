@@ -70,6 +70,7 @@ class Suite:
         self.ncpp = ncpp
         self.count = {}
         self.failures = []
+        self.rejected = {}  # tests both preprocessors refused
 
     def record(self, group, name, problem):
         self.count[group] = self.count.get(group, 0) + 1
@@ -83,6 +84,8 @@ class Suite:
         gcc += ["-x", "assembler-with-cpp"] if asm else ["-std=c99"]
         gc, gout, gerr = run(gcc + flags + [path], cwd)
         nc, nout, nerr = run([self.ncpp, "-nostdinc"] + flags + [path], cwd)
+        if gc and nc:
+            self.rejected[group] = self.rejected.get(group, 0) + 1
         self.record(group, name or path, compare(asm, gc, gout, gerr, nc, nout, nerr))
 
 
@@ -92,7 +95,8 @@ def gcc_only_padding(prev, cur):
     name = prev[0].isalpha() or prev[0] == "_"
     return ((prev[0] in ".0123456789" and prev != "." and cur[0] in "+-") or
             (prev == ":" and cur[0] in ":>") or prev == "\\" or
-            (prev == "#" and cur[0] in "#%") or (name and cur[0] in "\"'"))
+            (prev == "#" and cur[0] in "#%") or (name and cur[0] in "\"'") or
+            (prev[-1] in "\"'" and (cur[0].isalpha() or cur[0] == "_")))
 
 
 def compare(asm, gc, gout, gerr, nc, nout, nerr):
@@ -155,6 +159,40 @@ def third_party_dirs():
     return [d for d in dirs if os.path.isdir(d)]
 
 
+def host_header_flags():
+    """The host's C library headers: a large real-world macro workload."""
+    gccinc = run(["gcc", "-print-file-name=include"], HERE)[1].strip()
+    multi = run(["gcc", "-print-multiarch"], HERE)[1].strip()
+    flags = []
+    for d in ("/usr/include", os.path.join("/usr/include", multi), gccinc):
+        if os.path.isdir(d):
+            flags += ["-isystem", d]
+    return flags
+
+
+C99_HEADERS = """assert complex ctype errno fenv float inttypes iso646 limits locale math setjmp
+signal stdarg stdbool stddef stdint stdio stdlib string tgmath time wchar wctype""".split()
+
+
+def system_headers(s):
+    """Each C99 header of the host, with a few uses of its macros."""
+    flags = host_header_flags()
+    body = ("int v[] = {INT_MAX, EOF, NULL, BUFSIZ};\n"
+            "int64_t x = INT64_C(5) + SIZE_MAX; assert(x); printf(\"%\" PRId64, x);\n"
+            "offsetof(struct s, m); errno = EINVAL; va_arg(ap, int); SIG_DFL; isnan(1.0);\n")
+    with tempfile.TemporaryDirectory() as tmp:
+        everything = "".join("#include <%s.h>\n" % h for h in C99_HEADERS)
+        units = [(h, "#include <%s.h>\n" % h) for h in C99_HEADERS]
+        units += [("all", everything + body), ("all-gnu", "#define _GNU_SOURCE 1\n" + everything + body),
+                  ("posix", "#include <unistd.h>\n#include <fcntl.h>\n#include <sys/stat.h>\n"
+                            "#include <sys/socket.h>\n#include <netinet/in.h>\nO_CREAT S_ISREG(m)\n"
+                            "htons(1) STDIN_FILENO\n")]
+        for name, text in units:
+            with open(os.path.join(tmp, "h.c"), "w") as f:
+                f.write(text)
+            s.diff("sys-headers", "h.c", flags + ["-D__x86_64__=1", "-D__LP64__=1"], tmp, name)
+
+
 def external(s, quick):
     """c-testsuite, gcc.c-torture and gcc's own preprocessor tests."""
     dirs = third_party_dirs()
@@ -176,9 +214,10 @@ def external(s, quick):
             picked = sorted(n for n in names if n.endswith((".c", ".S")))
             if quick:
                 picked = picked[::25]
+            headers = host_header_flags() + ["-D__x86_64__=1", "-D__LP64__=1"]
             for n in picked:
                 seen += 1
-                s.diff(group, n, [], d, os.path.join(d, n))
+                s.diff(group, n, headers, d, os.path.join(d, n))
     if not seen:
         print("note: no external preprocessor/C corpus found under", dirs[0])
 
@@ -427,8 +466,10 @@ def asm_program(rng):
             pool = (ASM_WORDS + params * 6 + list("ABCFGH") +
                     ["-", "+", ".", "1", "x", "<", ":", "%", "lo", "(", ")", ","])
             body = [rng.choice(pool) for _ in range(rng.randrange(5))]
-            if len(body) > 1 and rng.random() < 0.2:
-                body.insert(1, "##")
+            if rng.random() < 0.2:
+                # only pastes that give a token; the others are C errors
+                words = ["L", "x", "1", "lo"] + list("ABCFGH") + params
+                body[1:1] = [rng.choice(words), "##", rng.choice(words)]
             if funclike and params and rng.random() < 0.2:
                 body.insert(0, "#" + params[0])
             head = "%s(%s)" % (n, ",".join(params)) if funclike else n
@@ -484,6 +525,7 @@ def main():
         directed(s)
         behaviour(s)
         repo_files(s)
+        system_headers(s)
         external(s, a.quick)
         count = a.random if a.random is not None else (300 if a.quick else 4000)
         random_programs(s, count, a.seed)
@@ -495,7 +537,9 @@ def main():
         print("FAIL [%s] %s: %s" % (group, name, problem))
     for group, n in s.count.items():
         bad = sum(1 for f in s.failures if f[0] == group)
-        print("%-12s %6d tests, %d failed" % (group, n, bad))
+        both = s.rejected.get(group, 0)
+        print("%-12s %6d tests, %d failed%s" % (
+            group, n, bad, " (%d rejected by both)" % both if both else ""))
     sys.exit(1 if s.failures else 0)
 
 

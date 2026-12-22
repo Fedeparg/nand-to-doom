@@ -53,3 +53,6 @@ f /* c */
 #define PRAGMA(x) _Pragma(#x)
 PRAGMA(pack(push, 1)) int after_pragma;
 _Pragma ( "GCC diagnostic ignored \"-Wfoo\"" )
+#define GONE
+#define gone()
++GONE+ -gone()- <GONE<= =gone()= /GONE/ a.GONE.b 1GONE.x LGONE"s"

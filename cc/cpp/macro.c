@@ -23,6 +23,8 @@ static int prescan_depth;
  * nothing moves on to the next token, so that it is not glued to the one
  * before. */
 static int carry_flags;
+/* Something vanished: the next token was not really next to the one before. */
+static int carry_break;
 
 #define MAX_LIVE_TOKENS ((size_t)1 << 21)
 #define MAX_PRESCAN 256
@@ -112,7 +114,7 @@ void expand_list(const Tok *in, int n, TokVec *out) {
             break;
         tv_push(out, t);
     }
-    carry_flags = 0;
+    carry_flags = carry_break = 0;
     while (nctx > base)
         pop_context();
     prescan_depth--;
@@ -282,8 +284,10 @@ static void substitute(Macro *m, Arg *args, int va_given, const Tok *name, TokVe
         space = 0;
         out.v[n++] = t;
     }
-    if (!n)
+    if (!n) {
         space |= name->flags & (TF_SPACE | TF_BOL);
+        carry_break = 1;
+    }
     carry_flags |= space;
     out.n = n;
     *result = out;
@@ -436,9 +440,11 @@ static void next_replaced(Tok *t) {
 
 void next_expanded(Tok *t) {
     next_replaced(t);
-    if (carry_flags && t->kind != TK_EOF) {
+    if ((carry_flags || carry_break) && t->kind != TK_EOF) {
         t->flags |= (unsigned char)carry_flags;
-        carry_flags = 0;
+        if (carry_break)
+            t->flags &= (unsigned char)~TF_FILE;
+        carry_flags = carry_break = 0;
     }
 }
 

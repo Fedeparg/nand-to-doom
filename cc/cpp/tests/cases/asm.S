@@ -55,3 +55,5 @@ a$b \name ??= ??/
 ) .word 2
 NOTHING(x) .word 3
     .word NOTHING(x),ONE(),4
+#define GONE
++GONE+ -GONE- .GONE.GONE. #GONE# <GONE<
