@@ -55,7 +55,9 @@ No uses `max`; `xhigh` solo si un problema concreto ha resistido un intento norm
 
 **Paralelismo.** Lanza muchos agentes cuando las piezas sean independientes y con ficheros disjuntos. Quien escriba código trabaja en su propio worktree y rama. Fusiona pronto y a menudo; `main` siempre en verde. Puedes usar la herramienta Workflow: Fede ha pedido orquestación con multitud de agentes.
 
-**La máquina es el cuello de botella.** 6 núcleos, 11 GB de RAM (unos 5 libres) y unos 100 GB de disco, compartidos con el proyecto hermano. Todo lo pesado (compilar, suites, simulaciones, procesar datos) pasa por `tools/heavy <orden>`: un turno por proyecto, con límite de memoria y 3 hilos. Pensar, leer y escribir no necesita turno. No pares procesos que no hayas arrancado tú. Vigila el disco; limpia solo lo que hayas creado.
+**La máquina es el cuello de botella.** 6 núcleos y 11 GB de RAM (unos 5 libres), compartidos con el proyecto hermano. Todo lo pesado (compilar, suites, simulaciones, procesar datos) pasa por `tools/heavy <orden>`: un turno por proyecto, con límite de memoria y 3 hilos. Pensar, leer y escribir no necesita turno. No pares procesos que no hayas arrancado tú.
+
+**Disco.** Hay unos 300 GB libres para los dos proyectos. Tope de 120 GB por proyecto, contando worktrees, `target/`, datos e imágenes Docker propias. Un worktree fusionado se borra con su `target/`. Si quedan menos de 40 GB libres en `/`, para lo pesado y limpia. Borra solo lo que haya creado este proyecto: nada de `docker system prune`.
 
 **Instalaciones.** Usa imágenes Docker con versión fijada o instalaciones de usuario (rustup, uv). Evita sudo.
 
