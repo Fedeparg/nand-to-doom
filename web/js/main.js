@@ -1,0 +1,232 @@
+// The page: loads the machine named by the URL query and drives it in real time.
+//
+//   ?kernel=URL   ELF loaded into RAM          ?disk=URL   disk image (needs a ROM to boot)
+//   ?rom=URL      boot ROM                     ?ram=MiB    default 128
+//   ?timebase=HZ  default 50000000             ?deterministic=1  fixed clock
+import { AudioOut } from "./audio.js";
+import { SerialConsole } from "./console.js";
+import { buttonEvent, hidUsage, keyEvent, moveEvents, wheelEvent } from "./keys.js";
+import { Machine, STATUS } from "./machine.js";
+
+const $ = (id) => document.getElementById(id);
+const screen = $("screen");
+const serial = new SerialConsole($("console"));
+const audio = new AudioOut();
+const query = new URLSearchParams(location.search);
+
+const HOST_SLICE_MS = 13; // most of a 60 Hz frame; what is left goes to the browser
+const MAX_LAG = 0.05; // seconds of guest time to catch up at most
+
+function setStatus(state, text) {
+  $("status").dataset.state = state;
+  $("status").textContent = text;
+}
+
+async function download(url, what) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`${what} ${url}: HTTP ${response.status}`);
+  const total = Number(response.headers.get("Content-Length"));
+  const parts = [];
+  let size = 0;
+  for (const reader = response.body.getReader(); ;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    parts.push(value);
+    size += value.length;
+    const mib = (n) => (n / 1048576).toFixed(1);
+    setStatus("loading", `Loading ${what}: ${mib(size)}${total ? ` of ${mib(total)}` : ""} MiB`);
+  }
+  const data = new Uint8Array(size);
+  let at = 0;
+  for (const p of parts) {
+    data.set(p, at);
+    at += p.length;
+  }
+  return data;
+}
+
+class Runner {
+  constructor(machine) {
+    this.machine = machine;
+    this.context = screen.getContext("2d", { alpha: false });
+    this.image = null;
+    this.frameSeq = 0;
+    this.paused = false;
+    this.finished = false;
+    this.last = performance.now();
+    this.debt = 0; // guest ticks owed to real time
+    this.window = { start: this.last, busy: 0, mtime: 0 };
+  }
+
+  start() {
+    setStatus("running", "Running");
+    requestAnimationFrame((t) => this.tick(t));
+  }
+
+  tick() {
+    const m = this.machine;
+    const now = performance.now();
+    const elapsed = Math.min((now - this.last) / 1000, MAX_LAG);
+    this.last = now;
+    if (!this.paused && !this.finished) {
+      this.debt = Math.min(this.debt + elapsed * m.timebase, MAX_LAG * m.timebase);
+      const typed = serial.take(16);
+      if (typed.length) m.uartWrite(typed);
+      this.runFor(now + HOST_SLICE_MS);
+      this.window.busy += performance.now() - now;
+      this.output();
+    }
+    this.readout(now);
+    requestAnimationFrame((t) => this.tick(t));
+  }
+
+  // Run the owed guest time, in pieces so as to notice when the host is too slow.
+  runFor(deadline) {
+    const m = this.machine;
+    const piece = Math.ceil(m.timebase / 500);
+    while (this.debt >= 1 && performance.now() < deadline) {
+      const before = m.mtime;
+      const ticks = Math.min(piece, Math.floor(this.debt));
+      const status = m.run(ticks);
+      if (status === STATUS.IDLE) m.advance(ticks - (m.mtime - before));
+      if (status === STATUS.HALT_OK) return this.finish("halted", "Halted");
+      if (status === STATUS.HALT_FAIL) return this.finish("failed", `Halted with code ${m.exitCode}`);
+      if (status === STATUS.RESET) {
+        m.reset();
+        this.frameSeq = 0;
+        this.window = { start: performance.now(), busy: 0, mtime: 0 };
+        this.debt = 0;
+        return;
+      }
+      this.debt -= ticks;
+    }
+  }
+
+  finish(state, text) {
+    this.finished = true;
+    setStatus(state, text);
+  }
+
+  output() {
+    const m = this.machine;
+    for (let bytes; (bytes = m.uartRead()); ) serial.write(bytes);
+    for (let samples; (samples = m.audioRead()); ) audio.push(samples, m.audioRate);
+    m.dropFrames();
+    const seq = m.frameSeq;
+    if (seq !== this.frameSeq) {
+      if (this.frameSeq === 0 && document.activeElement === serial.element) screen.focus();
+      this.frameSeq = seq;
+      this.blit();
+    }
+  }
+
+  blit() {
+    const { width, height, pixels } = this.machine.frame();
+    if (this.image?.width !== width || this.image?.height !== height) {
+      screen.width = width;
+      screen.height = height;
+      this.image = this.context.createImageData(width, height);
+      this.rgba = new Uint32Array(this.image.data.buffer);
+    }
+    const rgba = this.rgba;
+    for (let i = 0; i < rgba.length; i++) {
+      const p = pixels[i]; // 0x00RRGGBB -> bytes R,G,B,A
+      rgba[i] = 0xff000000 | ((p & 0xff) << 16) | (p & 0xff00) | ((p >>> 16) & 0xff);
+    }
+    this.context.putImageData(this.image, 0, 0);
+  }
+
+  // Speed over the last half second: guest time per real time, and what the host could do.
+  readout(now) {
+    const w = this.window;
+    if (now - w.start < 500) return;
+    const mtime = this.machine.mtime;
+    const ticks = mtime - w.mtime;
+    const percent = (100 * ticks) / this.machine.timebase / ((now - w.start) / 1000);
+    const active = !this.paused && !this.finished;
+    $("speed").textContent = active
+      ? `${percent.toFixed(0)}% of real time · ${(ticks / 1e3 / (now - w.start)).toFixed(0)} MIPS · host busy ${((100 * w.busy) / (now - w.start)).toFixed(0)}%`
+      : "";
+    if (active && w.busy > 0) document.body.dataset.peakMips = (ticks / 1e3 / w.busy).toFixed(0);
+    this.window = { start: now, busy: 0, mtime };
+  }
+}
+
+function connectInput(runner) {
+  const m = runner.machine;
+  const held = new Set();
+  const key = (e, down) => {
+    const usage = hidUsage(e.code);
+    if (usage === undefined) return;
+    e.preventDefault();
+    if (down === held.has(usage)) return; // auto-repeat, or a release we already sent
+    if (down) held.add(usage);
+    else held.delete(usage);
+    m.input(keyEvent(usage, down));
+  };
+  screen.addEventListener("keydown", (e) => key(e, true));
+  screen.addEventListener("keyup", (e) => key(e, false));
+  screen.addEventListener("blur", () => {
+    for (const usage of held) m.input(keyEvent(usage, false));
+    held.clear();
+  });
+
+  const locked = () => document.pointerLockElement === screen;
+  const BUTTONS = [0, 2, 1]; // DOM left, middle, right -> guest left 0, right 1, middle 2
+  screen.addEventListener("mousedown", (e) => {
+    if (!locked()) {
+      // The first click only captures the mouse.
+      Promise.resolve(screen.requestPointerLock()).catch(() => {});
+    } else if (e.button < 3) {
+      m.input(buttonEvent(BUTTONS[e.button], true));
+    }
+  });
+  document.addEventListener("mouseup", (e) => {
+    if (locked() && e.button < 3) m.input(buttonEvent(BUTTONS[e.button], false));
+  });
+  document.addEventListener("mousemove", (e) => {
+    if (locked()) moveEvents(Math.round(e.movementX), Math.round(e.movementY)).forEach((w) => m.input(w));
+  });
+  screen.addEventListener("wheel", (e) => {
+    if (!locked()) return;
+    e.preventDefault();
+    m.input(wheelEvent(-Math.sign(e.deltaY)));
+  }, { passive: false });
+  screen.addEventListener("contextmenu", (e) => e.preventDefault());
+
+  for (const type of ["keydown", "mousedown"]) document.addEventListener(type, () => audio.start(), { once: true });
+
+  $("pause").addEventListener("click", () => {
+    runner.paused = !runner.paused;
+    $("pause").textContent = runner.paused ? "Resume" : "Pause";
+    if (!runner.finished) setStatus(runner.paused ? "paused" : "running", runner.paused ? "Paused" : "Running");
+  });
+  $("reset").addEventListener("click", () => location.reload());
+  $("pause").disabled = $("reset").disabled = false;
+}
+
+async function main() {
+  const number = (name, fallback) => Number(query.get(name)) || fallback;
+  const machine = await Machine.load(new URL("../n2d_emu.wasm", import.meta.url), {
+    ram: number("ram", 128) * 1048576,
+    timebase: number("timebase", 50000000),
+    deterministic: query.get("deterministic") === "1",
+  });
+  const sources = [["rom", "ROM", "loadRom"], ["kernel", "kernel", "loadElf"], ["disk", "disk image", "attachDisk"]];
+  if (!sources.some(([name]) => query.has(name))) {
+    throw new Error("nothing to run: add ?kernel=… or ?rom=…&disk=… to the address");
+  }
+  for (const [name, what, method] of sources) {
+    if (query.has(name)) machine[method](await download(query.get(name), what));
+  }
+  const runner = new Runner(machine);
+  connectInput(runner);
+  serial.element.focus();
+  window.n2d = { machine, runner, serial }; // for the browser console and the tests
+  runner.start();
+}
+
+main().catch((error) => {
+  console.error(error);
+  setStatus("failed", error.message);
+});
