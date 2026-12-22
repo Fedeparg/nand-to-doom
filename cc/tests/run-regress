@@ -25,6 +25,8 @@ def expect_path(name):
 
 
 def judge(name, r):
+    if "ref" in r and "Self-checking" in open(os.path.join(HERE, "regress", name + ".c")).read(300):
+        del r["ref"]                    # GCC legitimately differs
     if "ref" in r:
         ref = r["ref"]
         if ref["stage"] != "run" or ref["rc"]:

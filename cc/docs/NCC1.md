@@ -1,0 +1,80 @@
+# ncc1 and ncc: what they accept and how they are tested
+
+`ncc1` compiles preprocessed C to assembly for RV32IMA, ILP32, soft float. `ncc` is the driver.
+The IR and the pass interface are in [IR.md](IR.md).
+
+## Usage
+
+    ncc1 [-O0|-O1|-O2] [-w] [-o out.s] in.i     errors: file:line: error: ...; exit code 1
+         -dump-ir[=2]   print the IR after the passes (=2: also after legalisation)
+         -verify-ir     check the IR after every stage (the test runners always do)
+         -regs=N        allocate from N registers only (spill stress test)
+
+    ncc [-E|-S|-c] [-o file] [-I dir] [-isystem dir] [-include file] [-D m[=v]] [-U m] [-nostdinc]
+        [-nostdlib] [-O0..2] [-l lib] [-L dir] [-Ttext=addr] [-w] [-v] files.{c,i,s,o,a}
+
+`ncc` runs each stage with our tool if it sits next to `ncc` in `build/host/bin` (`ncpp`, `ncc1`, `nas`,
+`nld`), otherwise with the GNU one. `NCC_TOOLCHAIN=gnu|n2d` forces all stages, `NCC_CPP`, `NCC_AS`, `NCC_LD`
+(`gnu`, `n2d` or a path) one of them. `NCC_DK` is the `tools/dk` to use (`none` inside the container).
+`NCC_SYSROOT` defaults to `build/sysroot` (`usr/include`, `usr/lib/{crt0.o,libc.a}`).
+
+## Language
+
+All of C99 except `_Complex`. This includes VLAs and variably modified types, compound literals, designated
+initialisers, flexible array members, wide strings, UCNs, hexadecimal floats, K&R definitions. C11 additions:
+`_Static_assert`, `_Generic`, `_Noreturn`, `_Alignof`, anonymous structs and unions.
+
+Implementation-defined choices, equal to the RISC-V GCC with `-funsigned-char` unless noted:
+`char` is unsigned; plain bit-fields are signed unless of type `char`; bit-fields may have any integer type,
+fill units from the least significant bit and do not cross a unit of their type; values of bit-fields wider than
+`int` keep their exact width in arithmetic; an enum is `unsigned int` unless it has negative constants; `>>` of
+negative values is arithmetic; `wchar_t` is `int`. **`long double` is 64 bits** (contract; the psABI says 128).
+
+GNU extensions accepted, because external code and the test suites use them:
+
+- `__extension__`, `__restrict`, `__inline`, `__volatile__`, `__signed__`, `__alignof__`, `typeof`
+- `__attribute__`: `packed`, `aligned`, `noreturn`, `weak`, `alias`, `mode`; others are ignored, except those
+  that would change data layout (`vector_size`, `scalar_storage_order`), which are errors
+- `asm("name")` on declarations; `asm("" : ... )` with an empty template (moves operands only)
+- statement expressions, `a ?: b`, case ranges, zero-length arrays, empty structs and initialisers,
+  binary constants, arithmetic on `void *`, implicit function declarations (with a warning)
+- `__builtin_*`: see the table in `cc/ncc1/builtin.c`
+
+Refused with an error: `_Complex`, inline assembly, nested functions, labels as values, vector types, `__int128`,
+decimal floats, struct members of variable size, automatic objects aligned to more than 16 bytes,
+`__builtin_setjmp`, 64-bit `__builtin_*_overflow`.
+
+`inline` without `extern` or `static`: the function is emitted as a local copy when it is used, so a missing
+external definition (6.7.4p6) is not noticed.
+
+## Output
+
+Only the directives of SOFTWARE.md section 1, plus `.weak` for the GNU attribute. Addresses are `lui %hi` / `%lo`
+pairs (`%lo(sym+off)` may be the offset of a load or store). Conditional branches are always in range: ncc1
+measures the function and uses an inverted branch over `j` when the target is far, so the assembler never has to
+relax. Runtime calls: the libgcc names in `libc/rt`, and `memcpy`/`memset` for larger copies.
+
+## Tests (`cc/tests`)
+
+| Program | Judge | Where |
+|---|---|---|
+| `run-regress` | transcripts of the RISC-V GCC (`--ref` runs it again) | `check` |
+| `run-errors` | expected messages per line; `--fuzz N`: damaged programs must not crash ncc1 | `check` |
+| `run-abi N` | random signatures and structs, linked with GCC objects in both directions | `check` |
+| `run-selfhost` | ncc1 compiled by itself, under QEMU, gives byte-identical assembly | `check` (quick) |
+| `unit/fptest` | constant folding against the host FPU and strtod | `check` |
+| `run-c-testsuite` | c-testsuite | `test` |
+| `run-c-torture [--part K/N] [--ref]` | gcc.c-torture/execute | `test` |
+| `run-csmith N [SEED]` | same output as GCC on random programs | by hand |
+
+    tools/heavy timeout 120 make -C cc check          # the merge gate, seconds of work
+    tools/heavy timeout 900 make -C cc/ncc1 test
+    NCC1_FLAGS="-O1" cc/tests/run-regress             # any runner with other ncc1 flags
+
+Exclusions, one line each with the reason: `exclude-c-testsuite.txt`, `exclude-c-torture.txt`.
+
+## Crutches
+
+- Preprocessing with the host's `gcc -E`, and binutils for assembling and linking, until `ncpp`, `nas`, `nld` exist.
+- `cc/tests/support` is a minimal libc for the tests until `libc/` is merged. The runtime library is already
+  ours (`libc/rt`, compiled by ncc1); libgcc is linked only into the reference programs built by GCC.

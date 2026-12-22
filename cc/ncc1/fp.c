@@ -253,16 +253,19 @@ uint64_t fp_from_int(int f, uint64_t v, int is_signed)
     return round_pack(f, sign, 63, v, 0);
 }
 
-/* Truncates; out-of-range values saturate, NaN gives 0. */
+/* Truncates; out-of-range values saturate and NaN gives the maximum, like RISC-V FCVT
+ * and libc/rt. */
 uint64_t fp_to_int(int f, uint64_t a, int is_signed, int bits)
 {
     struct unp x = unpack(f, a);
     uint64_t max = ~(uint64_t)0 >> (64 - bits), v;
 
-    if (x.cls == ZERO || x.cls == NAN_)
-        return 0;
     if (is_signed)
         max = max >> 1;
+    if (x.cls == ZERO)
+        return 0;
+    if (x.cls == NAN_)
+        return max;
     if (x.cls == INF || x.exp > 63)
         v = ~(uint64_t)0;
     else if (x.exp < 0)

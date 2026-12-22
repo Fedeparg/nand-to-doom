@@ -13,20 +13,20 @@ tools:
 
 $(FPTEST): unit/fptest.c ../ncc1/fp.c ../ncc1/util.c ../ncc1/ncc1.h
 	@mkdir -p $(dir $@)
-	$(CC) -std=c99 -O2 -Wall -Wextra -o $@ unit/fptest.c ../ncc1/fp.c ../ncc1/util.c -lm
+	$(CC) -std=c99 -O2 -Wall -Wextra -I ../ncc1 -o $@ unit/fptest.c ../ncc1/fp.c ../ncc1/util.c -lm
 
 check: tools $(FPTEST)
 	$(FPTEST) 200000
 	./run-regress
 	NCC1_FLAGS=-regs=2 ./run-regress
-	./run-errors
+	./run-errors --fuzz 200
+	./run-abi 6
 	./run-selfhost --quick
 
 test: check
 	$(FPTEST) 5000000
 	./run-c-testsuite
-	./run-c-torture --part 1/2
-	./run-c-torture --part 2/2
+	./run-c-torture
 	./run-selfhost
 
 clean:

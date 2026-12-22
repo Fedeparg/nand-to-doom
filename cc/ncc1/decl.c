@@ -645,8 +645,9 @@ static struct type *enum_spec(void)
     }
     if (tok.kind == '{') {
         uint64_t v = 0;
-        int neg = 0;
+        int neg = 0, big = 0;
         struct type *vt = ty_int;
+        struct econ { struct econ *next; struct symbol *sym; } *all = NULL, *ec;
         if (t->rec->complete)
             error_at(loc, "redefinition of enum '%s'", tag ? tag->text : "");
         next();
@@ -667,17 +668,26 @@ static struct type *enum_spec(void)
             if (n->sym && n->sym->scope == scope_depth)
                 error_at(cl, "redefinition of '%s'", n->text);
             c = new_symbol(n, SYM_ENUMCON, ty_int, cl);
-            if (!(v >> 63) && v > 0x7fffffffu)
+            if (!(v >> 63) && v > 0x7fffffffu) {
                 c->type = ty_uint;
-            else if (v >> 63)
+                big = 1;
+            } else if (v >> 63)
                 neg = 1;
             c->val = v;
             bind_sym(c);
+            ec = NEW(&fnmem, struct econ);
+            ec->sym = c;
+            ec->next = all;
+            all = ec;
             v++;
         } while (accept_tok(','));
         expect('}', "'}'");
         t->base = neg ? ty_int : ty_uint;
         t->rec->complete = 1;
+        if (big && neg)
+            error_at(loc, "no 32-bit type holds all the values of the enum");
+        for (ec = big ? all : NULL; ec; ec = ec->next)
+            ec->sym->type = ty_uint;    /* like GCC, once the enum is complete */
     }
     skip_attributes();
     take_attrs(&ra);
@@ -692,7 +702,7 @@ int starts_type(struct token *t)
     case K_CHAR: case K_CONST: case K_DOUBLE: case K_ENUM: case K_FLOAT: case K_INT: case K_LONG:
     case K_RESTRICT: case K_SHORT: case K_SIGNED: case K_STRUCT: case K_UNION: case K_UNSIGNED:
     case K_VOID: case K_VOLATILE: case K_BOOL: case K_COMPLEX: case K_VA_LIST: case K_TYPEOF:
-    case K_ATTRIBUTE:
+    case K_ATTRIBUTE: case K_ALIGNAS:
         return 1;
     case T_IDENT:
         return t->name->sym && t->name->sym->kind == SYM_TYPEDEF;
@@ -752,6 +762,19 @@ static void declspecs(struct spec *sp, int storage_ok)
         case K_RESTRICT: quals |= Q_RESTRICT; next(); continue;
         case K_INLINE: sp->is_inline = 1; next(); continue;
         case K_NORETURN: sp->attrs.noreturn = 1; next(); continue;
+        case K_ALIGNAS: {
+            loc_t loc = tok.loc;
+            uint64_t v;
+            next();
+            expect('(', "'('");
+            v = starts_type(&tok) ? type_align(type_name_parse()) : const_int("alignment", NULL);
+            expect(')', "')'");
+            if ((v & (v - 1)) || v > 65536)
+                error_at(loc, "alignment is not a power of two");
+            else if (v > sp->attrs.align)
+                sp->attrs.align = (uint32_t)v;
+            continue;
+        }
         case K_TYPEDEF: sc = SC_TYPEDEF; break;
         case K_EXTERN: sc = SC_EXTERN; break;
         case K_STATIC: sc = SC_STATIC; break;
