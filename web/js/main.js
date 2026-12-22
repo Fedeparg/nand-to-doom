@@ -222,7 +222,7 @@ async function main() {
   const runner = new Runner(machine);
   connectInput(runner);
   serial.element.focus();
-  window.n2d = { machine, runner, serial }; // for the browser console and the tests
+  window.n2d = { machine, runner, serial, audio }; // for the browser console and the tests
   runner.start();
 }
 

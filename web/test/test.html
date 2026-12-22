@@ -39,6 +39,17 @@ try {
   doc().getElementById("console").focus(); // leaving the screen releases held keys
   await until("key events, no repeats, release on blur", () =>
     text().includes("ev 01000052\nev 02000052\nev 010000e0\nev 020000e0\n"));
+  // The key press above started the audio; a constant signal must come out as that constant.
+  const { audio } = frame.contentWindow.n2d;
+  await until("audio worklet", () => audio.node);
+  const analyser = audio.node.context.createAnalyser();
+  audio.node.connect(analyser);
+  const wave = new Float32Array(analyser.fftSize);
+  await until("resampled audio", () => {
+    audio.push(Int16Array.from({ length: 2205 }, (_, i) => (i % 2 ? 8192 : 16384)), 22050);
+    analyser.getFloatTimeDomainData(wave); // stereo mixed down: (0.5 + 0.25) / 2
+    return wave.every((v) => Math.abs(v - 0.375) < 1e-3);
+  });
   const { moveEvents } = await import("./js/keys.js");
   moveEvents(-3, 5000).forEach((e) => frame.contentWindow.n2d.machine.input(e));
   await until("mouse words", () => text().includes("ev 03ffd7ff\nev 030007ff\nev 0300038a\n"));
