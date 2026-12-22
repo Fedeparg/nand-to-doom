@@ -2,6 +2,14 @@
 # Same toolchain variables as kernel/Makefile.
 TOP := ../..
 CROSS ?= riscv64-unknown-elf-
+.DEFAULT_GOAL := all
+.PHONY: all check test clean
+
+ifeq ($(shell command -v $(CROSS)gcc),)
+all check test clean:
+	$(TOP)/tools/dk make -C $(CURDIR) $@
+else
+
 CC := $(if $(filter default,$(origin CC)),$(CROSS)gcc,$(CC))
 AS := $(if $(filter default,$(origin AS)),$(CC),$(AS))
 LD := $(if $(filter default,$(origin LD)),$(CROSS)ld,$(LD))
@@ -13,7 +21,6 @@ LDFLAGS ?= -m elf32lriscv -z separate-code
 PROGS := init sh echo cat ls hello ktest ttytest intest
 LIB := $(addprefix $(OUT)/,start.o lib.o fmt.o util.o string.o)
 
-.PHONY: all check test clean
 all: $(addprefix $(OUT)/,$(PROGS))
 check test: all
 $(OUT):
@@ -33,3 +40,5 @@ $(OUT)/ktest: $(OUT)/ktest.o $(OUT)/kasm.o $(LIB)
 .SECONDARY:
 clean:
 	rm -rf $(OUT)
+
+endif

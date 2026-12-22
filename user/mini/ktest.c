@@ -1801,7 +1801,7 @@ static const struct test tests[] = {
 int main(int argc, char **argv, char **envp);
 int main(int argc, char **argv, char **envp)
 {
-    u32 i, failed = 0, number = 0, before, after, tries;
+    u32 i, failed = 0, number = 0, before, after, tries, procs;
     const char *mode = argc > 1 ? argv[1] : "quick";
 
     if (str_eq(mode, "--args")) return child_args(argc, argv, envp);
@@ -1811,6 +1811,7 @@ int main(int argc, char **argv, char **envp)
     n2d = (int)kstat("n2d");
     dprint(1, "TAP version 13\n");
     before = kstat("pages_free");
+    procs = kstat("procs");
     for (i = 0; i < ARRAY_LEN(tests); i++) {
         int st, pid;
         u32 t = now_ms();
@@ -1831,11 +1832,11 @@ int main(int argc, char **argv, char **envp)
      * stay in partly used slabs; orphans need a moment to be reaped. */
     for (tries = 0; tries < 100; tries++) {
         after = kstat("pages_free");
-        if (after + 8 >= before && kstat("procs") == 2) break;
+        if (after + 8 >= before && kstat("procs") == procs) break;
         msleep(10);
     }
     number++;
-    if (after + 8 < before || kstat("procs") != 2) {
+    if (after + 8 < before || kstat("procs") != procs) {
         failed++;
         dprint(1, "not ok %u - no_leaks # free pages %u -> %u, %u processes\n", number, before, after, kstat("procs"));
     } else {

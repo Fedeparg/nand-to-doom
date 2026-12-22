@@ -9,8 +9,8 @@ the kernel path. It must connect the UART to stdin/stdout and exit with the
 finisher's code. TEST_LOG=dir keeps the UART logs. Exit status 0 = all passed.
 
 --n2d needs our emulator (N2D_EMU=path) and tests what QEMU lacks: the devices,
-the boot ROM (OUTDIR/rom.bin) and the disk (HOSTBIN=dir with mkdisk, and
-mkfs.n2fs/fsck.n2fs for the file system cases)."""
+the boot ROM (OUTDIR/rom.bin) and the disk (HOSTBIN=dir with mkdisk, FSBIN=dir
+with mkfs.n2fs and fsck.n2fs for the file system cases)."""
 import os, re, selectors, shlex, shutil, subprocess, sys, tempfile, time
 
 QEMU = ("qemu-system-riscv32 -M virt -cpu rv32,pmp=off,sstc=on -m 128M -bios none -display none "
@@ -186,7 +186,9 @@ def judge_suite(name, m, extra=True):
 
 
 def n2d(out_dir):
-    emu, host = os.environ["N2D_EMU"], os.environ.get("HOSTBIN", "build/host/bin")
+    build = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../build")
+    emu, host = os.environ["N2D_EMU"], os.environ.get("HOSTBIN", f"{build}/host/bin")
+    fsbin = os.environ.get("FSBIN", f"{build}/fs/bin")
     base = [emu, "--fast"]
     kernel, rom = f"{out_dir}/kernel.elf", f"{out_dir}/rom.bin"
     tmp = tempfile.mkdtemp(prefix="n2dtest")
@@ -218,22 +220,22 @@ def n2d(out_dir):
         got = re.findall(r"^event ([0-9a-f]{8})$", m.text(), re.M)
         want = ["01000004", "02000004", "03005ffd", "04000101", "050000ff", "01000029", "02000029"]
         check("n2d-input", got == want and "read again: -11" in m.text() and code == 0, m, f"({got}, exit {code})")
-        if not os.path.exists(f"{host}/mkfs.n2fs"):
-            print("SKIP n2d-fs-*: no mkfs.n2fs in", host)
+        if not os.path.exists(f"{fsbin}/mkfs.n2fs"):
+            print("SKIP n2d-fs-*: no mkfs.n2fs in", fsbin)
             return
         # initrd root, disk on /mnt: files survive a power cycle
         disk = image("mnt.img", "-k", kernel)
-        subprocess.run([f"{host}/mkfs.n2fs", disk], check=True, stdout=subprocess.DEVNULL)
+        subprocess.run([f"{fsbin}/mkfs.n2fs", disk], check=True, stdout=subprocess.DEVNULL)
         cmd = base + ["--rom", rom, "--disk", disk]
         m = Machine("", 60, cmd)
         ok = m.expect("disk on /mnt") and m.expect("$ ")
         m.send("ktest mnt; echo kept > /mnt/file; cat /etc/motd >> /mnt/file; poweroff\n")
-        ok = m.finish() == 0 and ok and "ok 1 - mnt" in m.text()
+        ok = m.finish() == 0 and ok and "ok 1 - mnt" in m.text() and "# 0 failed" in m.text()
         m = Machine("", 60, cmd)
         ok = m.expect("$ ") and ok
         m.send("cat /mnt/file; poweroff\n")
         ok = m.finish() == 0 and ok and "kept\nWelcome to N2D.\n" in m.text()
-        ok = subprocess.run([f"{host}/fsck.n2fs", disk], stdout=subprocess.DEVNULL).returncode == 0 and ok
+        ok = subprocess.run([f"{fsbin}/fsck.n2fs", disk], stdout=subprocess.DEVNULL).returncode == 0 and ok
         check("n2d-fs-persistence", ok, m)
         # Everything on disk: root = n2fs, the whole suite on it
         tree = os.path.join(tmp, "tree")
@@ -249,10 +251,10 @@ def n2d(out_dir):
         with open(f"{tree}/etc/autorun", "w") as f:
             f.write("/bin/ktest quick\n")
         disk = image("root.img", "-k", kernel)
-        subprocess.run([f"{host}/mkfs.n2fs", "-d", tree, disk], check=True, stdout=subprocess.DEVNULL)
+        subprocess.run([f"{fsbin}/mkfs.n2fs", "-d", tree, disk], check=True, stdout=subprocess.DEVNULL)
         m = Machine("", 300, base + ["--rom", rom, "--disk", disk])
         judge_suite("n2d-fs-root-suite", m, m.expect("root: disk"))
-        r = subprocess.run([f"{host}/fsck.n2fs", disk], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        r = subprocess.run([f"{fsbin}/fsck.n2fs", disk], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         check("n2d-fs-fsck-after", r.returncode == 0, None, r.stdout.decode()[-300:] if r.returncode else "")
     finally:
         shutil.rmtree(tmp)

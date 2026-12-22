@@ -89,20 +89,38 @@ memset:
     or a1, a1, t0
     slli t0, a1, 16
     or a1, a1, t0
-    li t5, 16
+    li t5, 64
 3:  bltu a2, t5, 4f
     sw a1, 0(a3)
     sw a1, 4(a3)
     sw a1, 8(a3)
     sw a1, 12(a3)
-    addi a3, a3, 16
-    addi a2, a2, -16
+    sw a1, 16(a3)
+    sw a1, 20(a3)
+    sw a1, 24(a3)
+    sw a1, 28(a3)
+    sw a1, 32(a3)
+    sw a1, 36(a3)
+    sw a1, 40(a3)
+    sw a1, 44(a3)
+    sw a1, 48(a3)
+    sw a1, 52(a3)
+    sw a1, 56(a3)
+    sw a1, 60(a3)
+    addi a3, a3, 64
+    addi a2, a2, -64
     j 3b
-4:  beqz a2, 5f
+4:  li t5, 4
+    bltu a2, t5, 6f
+    sw a1, 0(a3)
+    addi a3, a3, 4
+    addi a2, a2, -4
+    j 4b
+6:  beqz a2, 5f
     sb a1, 0(a3)
     addi a3, a3, 1
     addi a2, a2, -1
-    j 4b
+    j 6b
 5:  ret
 
     .globl memcmp

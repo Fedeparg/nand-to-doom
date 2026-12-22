@@ -1,10 +1,34 @@
-# Kernel build. Run inside the toolchain container: tools/dk make -C kernel ...
-#   all    kernel.elf (interactive shell) and the two test kernels
-#   check  boot + quick in-system tests + terminal tests under QEMU
-#   test   everything, plus the same suite on a kernel built with -O0
+# Kernel build and tests.
+#   all    kernel.elf (interactive shell), the two test kernels, rom.bin
+#   check  QEMU: boot, quick in-system suite, terminal, shell; then, if our emulator
+#          is built (EMU=), the same suite plus devices, ROM and disk on it
+#   test   check, plus the full suite, the panic paths, and all of it built with -O0
+# On a host without the cross toolchain every target runs itself in the container
+# (tools/dk); long runs are the caller's to wrap in tools/heavy.
 # Toolchain: CC= AS= LD= (GNU by default: a bootstrap crutch).
 TOP := ..
 CROSS ?= riscv64-unknown-elf-
+.DEFAULT_GOAL := all
+.PHONY: all check test clean mini rom check-n2d
+
+ifeq ($(shell command -v $(CROSS)gcc),)
+
+EMU ?= $(TOP)/target/release/n2d-emu
+all clean:
+	$(TOP)/tools/dk make -j3 -C $(CURDIR) $@
+check test:
+	$(TOP)/tools/dk make -j3 -C $(CURDIR) $@
+	@$(MAKE) --no-print-directory check-n2d
+# The emulator is a host binary, so this part runs outside the container.
+check-n2d:
+ifeq ($(wildcard $(EMU)),)
+	@echo "SKIP n2d tests: no emulator at $(EMU)"
+else
+	$(if $(wildcard $(TOP)/fs/Makefile),$(MAKE) -C $(TOP)/fs all)
+	N2D_EMU=$(EMU) python3 $(TOP)/tests/kernel/run.py --n2d $(TOP)/build/target
+endif
+
+else
 CC := $(if $(filter default,$(origin CC)),$(CROSS)gcc,$(CC))
 AS := $(if $(filter default,$(origin AS)),$(CC),$(AS))
 LD := $(if $(filter default,$(origin LD)),$(CROSS)ld,$(LD))
@@ -16,8 +40,9 @@ KOUT := $(OUT)/kernel
 HOUT ?= $(TOP)/build/host/bin
 ARCHFLAGS ?= -march=rv32ima_zicsr_zifencei -mabi=ilp32 -mno-relax -msmall-data-limit=0 -fno-reorder-functions
 CFLAGS := $(ARCHFLAGS) -std=c99 -pedantic -Wall -Wextra -Werror -ffreestanding -nostdlib -nostdinc -fno-builtin $(OPT) -I$(TOP)/include
-# GNU ld does not define three of the boundary symbols of SOFTWARE.md section 3.
-LDFLAGS ?= -m elf32lriscv -z separate-code '--defsym=__text_start=ADDR(.text)' \
+# GNU ld: -n keeps the ELF headers out of the first segment, which would start
+# below RAM; three of the boundary symbols of SOFTWARE.md section 3 are missing.
+LDFLAGS ?= -m elf32lriscv -n --no-warn-rwx-segments '--defsym=__text_start=ADDR(.text)' \
 	'--defsym=__rodata_start=ADDR(.rodata)' '--defsym=__data_start=ADDR(.data)'
 HOSTCFLAGS := -std=c99 -pedantic -Wall -Wextra -Werror -O2 -I$(TOP)/include
 
@@ -46,8 +71,10 @@ PROGS := init sh echo cat ls hello ktest ttytest intest
 TREE := bin/ dev/ etc/ home/ tmp/ $(foreach p,$(PROGS),bin/$(p)=$(MINI)/$(p)) \
 	etc/motd=initrd/motd etc/hello.sh=initrd/hello.sh bin/script=initrd/script.sh
 
-.PHONY: all check test clean mini
-all: $(OUT)/kernel.elf $(OUT)/kernel-quick.elf $(OUT)/kernel-full.elf $(HOUT)/mkdisk
+all: $(OUT)/kernel.elf $(OUT)/kernel-quick.elf $(OUT)/kernel-full.elf $(HOUT)/mkdisk rom
+
+rom:
+	$(MAKE) -C $(TOP)/rom OUT=$(OUT) HOUT=$(HOUT)
 
 mini:
 	$(MAKE) -C $(TOP)/user/mini OUT=$(if $(filter /%,$(OUT)),$(MINI),$(TOP)/$(MINI)) OPT='$(OPT)'
@@ -93,3 +120,5 @@ test: check
 	$(RUN) --boot --full --tty --shell $(OUT)/o0
 clean:
 	rm -rf $(KOUT) $(MINI) $(OUT)/kernel*.elf $(OUT)/o0
+
+endif

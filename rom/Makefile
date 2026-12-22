@@ -1,6 +1,14 @@
 # Boot ROM: build/target/rom.bin. Same toolchain variables as kernel/Makefile.
 TOP := ..
 CROSS ?= riscv64-unknown-elf-
+.DEFAULT_GOAL := all
+.PHONY: all check test clean
+
+ifeq ($(shell command -v $(CROSS)gcc),)
+all check test clean:
+	$(TOP)/tools/dk make -C $(CURDIR) $@
+else
+
 CC := $(if $(filter default,$(origin CC)),$(CROSS)gcc,$(CC))
 AS := $(if $(filter default,$(origin AS)),$(CC),$(AS))
 LD := $(if $(filter default,$(origin LD)),$(CROSS)ld,$(LD))
@@ -11,9 +19,8 @@ HOUT ?= $(TOP)/build/host/bin
 ARCHFLAGS ?= -march=rv32ima_zicsr_zifencei -mabi=ilp32 -mno-relax -msmall-data-limit=0 -fno-reorder-functions
 CFLAGS := $(ARCHFLAGS) -std=c99 -pedantic -Wall -Wextra -Werror -ffreestanding -nostdlib -nostdinc -fno-builtin \
 	-fno-tree-loop-distribute-patterns -O2 -I$(TOP)/include
-LDFLAGS ?= -m elf32lriscv -z separate-code
+LDFLAGS ?= -m elf32lriscv -n --no-warn-rwx-segments
 
-.PHONY: all check test clean
 all: $(OUT)/rom.bin
 $(ROUT) $(HOUT):
 	mkdir -p $@
@@ -32,3 +39,5 @@ check: all
 test: check
 clean:
 	rm -rf $(ROUT) $(OUT)/rom.bin
+
+endif

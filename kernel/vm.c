@@ -66,7 +66,7 @@ u32 kstack_alloc(u32 slot)
     u32 i, n = KSTACK_SIZE / PAGE_SIZE;
 
     for (i = 0; i < n; i++) {
-        void *p = page_zalloc(0);
+        void *p = page_alloc(0);
         if (!p) {
             while (i-- > 0) {
                 page_free((void *)PTE_PA(pte[i]));
