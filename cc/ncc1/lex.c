@@ -27,6 +27,7 @@ static const struct {
     {"union", K_UNION}, {"unsigned", K_UNSIGNED}, {"void", K_VOID}, {"volatile", K_VOLATILE},
     {"while", K_WHILE}, {"_Bool", K_BOOL}, {"_Complex", K_COMPLEX},
     {"_Static_assert", K_STATIC_ASSERT}, {"_Noreturn", K_NORETURN}, {"_Alignof", K_ALIGNOF},
+    {"_Generic", K_GENERIC},
     /* accepted GNU spellings */
     {"__const", K_CONST}, {"__const__", K_CONST}, {"__inline", K_INLINE},
     {"__inline__", K_INLINE}, {"__restrict", K_RESTRICT}, {"__restrict__", K_RESTRICT},

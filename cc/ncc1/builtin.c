@@ -26,6 +26,8 @@ static const struct {
     {"isunordered", B_ISUNORD, NULL}, {"isless", B_ISLT, NULL}, {"islessequal", B_ISLE, NULL},
     {"isgreater", B_ISGT, NULL}, {"isgreaterequal", B_ISGE, NULL}, {"islessgreater", B_ISLG, NULL},
     {"isnan", B_ISNAN, NULL}, {"isinf", B_ISINF, NULL}, {"isinf_sign", B_ISINF, NULL},
+    {"isinff", B_ISINF, NULL}, {"isinfl", B_ISINF, NULL}, {"isnanf", B_ISNAN, NULL},
+    {"isnanl", B_ISNAN, NULL},
     {"isfinite", B_ISFINITE, NULL}, {"finite", B_ISFINITE, NULL},
     {"signbit", B_SIGNBIT, "id"}, {"signbitf", B_SIGNBITF, "if"}, {"signbitl", B_SIGNBIT, "id"},
     {"fabs", B_FABS, "dd"}, {"fabsf", B_FABSF, "ff"}, {"fabsl", B_FABS, "dd"},
@@ -55,8 +57,7 @@ static const struct {
     {"toupper", B_LIB, "ii"}, {"tolower", B_LIB, "ii"},
     {"sqrt", B_LIB, "dd"}, {"sqrtf", B_LIB, "ff"}, {"sin", B_LIB, "dd"}, {"cos", B_LIB, "dd"},
     {"pow", B_LIB, "ddd"}, {"floor", B_LIB, "dd"}, {"ceil", B_LIB, "dd"}, {"exp", B_LIB, "dd"},
-    {"log", B_LIB, "dd"}, {"fmod", B_LIB, "ddd"}, {"setjmp", B_LIB, "ip"},
-    {"longjmp", B_LIB, "vpi"}
+    {"log", B_LIB, "dd"}, {"fmod", B_LIB, "ddd"},
 };
 
 static struct type *sig_type(int c)

@@ -422,8 +422,18 @@ static int convert(int v, struct type *from, struct type *to)
         c->a = v;
         return c->dst;
     }
-    if (ti == IT_I64)
-        return fi == IT_I64 ? v : widen(v, is_unsigned(from));
+    if (ti == IT_I64) {
+        if (fi != IT_I64)
+            v = widen(v, is_unsigned(from));
+        if (to->prec && !(fi == IT_I64 && from->prec && from->prec <= to->prec
+                          && is_unsigned(from) == is_unsigned(to))) {
+            int c = gen_const(IT_I32, (uint64_t)(64 - to->prec));
+            v = binop(IR_SHL, IT_I64, v, c);
+            c = gen_const(IT_I32, (uint64_t)(64 - to->prec));
+            v = binop(is_unsigned(to) ? IR_SHRU : IR_SHRS, IT_I64, v, c);
+        }
+        return v;
+    }
     if (fi == IT_I64)
         return narrow(unop(IR_TRUNC, IT_I32, v), to);
     /* 32-bit registers hold narrow types already extended */

@@ -195,6 +195,47 @@ static void switch_statement(loc_t loc)
     add_stmt(s);
 }
 
+/* An empty template only moves operands: outputs tied to an input ("0") get its value. */
+static void asm_operands(void)
+{
+    struct node *out[10], *e;
+    int nout = 0, input;
+
+    for (input = 0; input < 2 && tok.kind == ':'; input++) {
+        next();
+        while (tok.kind == '[' || tok.kind == T_STRING) {
+            loc_t loc = tok.loc;
+            struct stmt *s = new_stmt(S_EXPR, loc);
+            int tie = -1;
+            if (accept_tok('[')) {
+                next();
+                expect(']', "']'");
+            }
+            if (tok.kind != T_STRING)
+                fatal_at(tok.loc, "expected a constraint string");
+            if (tok.len > 0 && tok.str[0] >= '0' && tok.str[0] <= '9')
+                tie = tok.str[0] - '0';
+            next();
+            expect('(', "'('");
+            e = expr();
+            expect(')', "')'");
+            if (input) {
+                e = rvalue(e);
+                s->e = tie >= 0 && tie < nout ? mk_assign(out[tie], mk_cast(e, out[tie]->type), loc) : e;
+            } else {
+                if (nout == 10)
+                    fatal_at(loc, "too many asm operands");
+                out[nout++] = e;
+                s->e = has_effects(e) && e->lval ? mk_cast(mk_addr(e, loc), ty_void) : NULL;
+            }
+            if (s->e)
+                add_stmt(s);
+            if (!accept_tok(','))
+                break;
+        }
+    }
+}
+
 static void asm_statement(loc_t loc)
 {
     int depth = 0, empty = 1;
@@ -205,7 +246,11 @@ static void asm_statement(loc_t loc)
     expect('(', "'('");
     if (tok.kind == T_STRING && tok.len > 0)
         empty = 0;
-    for (;;) {
+    if (empty && tok.kind == T_STRING) {
+        next();
+        asm_operands();
+    }
+    for (;;) {                          /* clobbers, or everything */
         if (tok.kind == '(')
             depth++;
         else if (tok.kind == ')' && depth-- == 0)

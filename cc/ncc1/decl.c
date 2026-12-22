@@ -266,6 +266,9 @@ static void one_attribute(void)
             error_at(loc, "unsupported machine mode");
         next();
         expect(')', "')'");
+    } else if (attr_is(n, "scalar_storage_order")) {
+        error_at(loc, "reverse storage order is not supported");
+        skip_parens();
     } else if (attr_is(n, "vector_size")) {
         fatal_at(loc, "vector types are not supported");
     } else if (tok.kind == '(') {
@@ -341,11 +344,6 @@ static struct type *apply_mode(struct type *t, int mode, loc_t loc)
 
 /* ---- records and enums ------------------------------------------------ */
 
-static uint32_t round_up(uint32_t v, uint32_t a)
-{
-    return (v + a - 1) & ~(a - 1);
-}
-
 static void check_duplicate(struct type *t, struct member *upto, struct member *m)
 {
     struct member *q;
@@ -361,12 +359,18 @@ static void check_duplicate(struct type *t, struct member *upto, struct member *
     }
 }
 
-/* Positions are kept in bits; no object may reach 2^29 bytes inside a record. */
-static void layout_member(struct type *t, struct member *m, uint32_t *bits, int packed,
+static uint64_t round_up64(uint64_t v, uint32_t a)
+{
+    return (v + a - 1) & ~(uint64_t)(a - 1);
+}
+
+/* Positions are kept in bits. */
+static void layout_member(struct type *t, struct member *m, uint64_t *bits, int packed,
                           uint32_t align_attr, loc_t loc)
 {
     struct record *r = t->rec;
-    uint32_t align = type_align(m->type), size = type_size(m->type), pos;
+    uint32_t align = type_align(m->type), size = type_size(m->type);
+    uint64_t pos;
 
     if (packed)
         align = 1;
@@ -376,17 +380,17 @@ static void layout_member(struct type *t, struct member *m, uint32_t *bits, int 
         uint32_t w = m->bitwidth, unit = size * 8;
         pos = t->kind == TY_UNION ? 0 : *bits;
         if (w == 0) {
-            pos = round_up(pos, unit);
+            pos = round_up64(pos, unit);
             if (t->kind != TY_UNION)
                 *bits = pos;
             return;
         }
         if (align_attr)
-            pos = round_up(pos, align_attr * 8);
+            pos = round_up64(pos, align_attr * 8);
         else if (!packed && pos / unit != (pos + w - 1) / unit)
-            pos = round_up(pos, unit);
+            pos = round_up64(pos, unit);
         if (packed) {
-            uint32_t first = pos / 8, n = (pos + w - 1) / 8 - first + 1, u = 1;
+            uint32_t first = (uint32_t)(pos / 8), n = (uint32_t)((pos + w - 1) / 8) - first + 1, u = 1;
             while (u < n)
                 u *= 2;
             if (u > 8) {
@@ -400,23 +404,23 @@ static void layout_member(struct type *t, struct member *m, uint32_t *bits, int 
             uint32_t u = 1;
             while (pos / (8 * u) != (pos + w - 1) / (8 * u))
                 u *= 2;
-            m->off = pos / (8 * u) * u;
+            m->off = (uint32_t)(pos / (8 * u)) * u;
             m->unit = (uint8_t)u;
         }
-        m->bitoff = (uint8_t)(pos - m->off * 8);
+        m->bitoff = (uint8_t)(pos - (uint64_t)m->off * 8);
         pos += w;
         if (align > r->align)
             r->align = align;
     } else {
-        pos = t->kind == TY_UNION ? 0 : round_up(*bits, 8);
-        pos = round_up(pos, align * 8);
-        m->off = pos / 8;
+        pos = t->kind == TY_UNION ? 0 : round_up64(*bits, 8);
+        pos = round_up64(pos, align * 8);
+        m->off = (uint32_t)(pos / 8);
         m->packed = (uint8_t)(align < type_align(m->type));
-        if (size > 0x1fffffffu - pos / 8) {
+        if (pos / 8 + size > 0x7fffffffu) {
             error_at(loc, "record is too large");
             size = 0;
         }
-        pos += size * 8;
+        pos += (uint64_t)size * 8;
         if (align > r->align)
             r->align = align;
     }
@@ -428,7 +432,7 @@ static void record_body(struct type *t, struct attrs *ra)
 {
     struct record *r = t->rec;
     struct member **tail = &r->members, *m;
-    uint32_t bits = 0;
+    uint64_t bits = 0;
     /* The packed attribute may follow the body: remember what layout needs. */
     struct item { struct item *next; struct member *m; uint32_t align; int packed; loc_t loc; }
         *items = NULL, **itail = &items, *it;
@@ -535,7 +539,7 @@ static void record_body(struct type *t, struct attrs *ra)
         layout_member(t, it->m, &bits, ra->packed || it->packed, it->align, it->loc);
     if (ra->align > r->align)
         r->align = ra->align;
-    r->size = round_up(round_up(bits, 8) / 8, r->align);
+    r->size = (uint32_t)round_up64(round_up64(bits, 8) / 8, r->align);
     for (m = r->members; m; m = m->next)        /* stay inside the object */
         if (m->is_bf && m->packed && m->off + m->unit > r->size && r->size >= m->unit) {
             uint32_t d = m->off + m->unit - r->size;
@@ -688,6 +692,7 @@ int starts_type(struct token *t)
     case K_CHAR: case K_CONST: case K_DOUBLE: case K_ENUM: case K_FLOAT: case K_INT: case K_LONG:
     case K_RESTRICT: case K_SHORT: case K_SIGNED: case K_STRUCT: case K_UNION: case K_UNSIGNED:
     case K_VOID: case K_VOLATILE: case K_BOOL: case K_COMPLEX: case K_VA_LIST: case K_TYPEOF:
+    case K_ATTRIBUTE:
         return 1;
     case T_IDENT:
         return t->name->sym && t->name->sym->kind == SYM_TYPEDEF;
@@ -913,6 +918,8 @@ static void param_list(struct dmod *m)          /* after '(' */
                 error_at(d.loc, "parameter has type void");
             p->sym = new_local(d.name, p->type, d.loc);
             p->sym->is_param = 1;
+            if (d.type->kind == TY_ARRAY && d.type->is_vla)
+                p->size_expr = d.type->vla_len;
             if (d.name) {
                 if (d.name->sym && d.name->sym->scope == scope_depth)
                     error_at(d.loc, "duplicate parameter '%s'", d.name->text);
@@ -1010,7 +1017,8 @@ static void declarator_mods(struct declr *d, struct dmod ***tail, int abstract)
     if (tok.kind == '(') {
         /* nested declarator, or the parameter list of an abstract function */
         struct token *p = peek();
-        if (!abstract || !(p->kind == ')' || starts_type(p) || p->kind == K_REGISTER)) {
+        if (!abstract || !(p->kind == ')' || p->kind == K_REGISTER
+                            || (starts_type(p) && p->kind != K_ATTRIBUTE))) {
             next();
             declarator_mods(d, tail, abstract);
             expect(')', "')'");
@@ -1388,8 +1396,15 @@ static void function_definition(struct declr *d, struct spec *sp, struct attrs *
         else
             bind_sym(p->sym);
     }
-    for (p = ft->params; p; p = p->next)
+    for (p = ft->params; p; p = p->next) {
+        if (p->size_expr && has_effects(p->size_expr)) {
+            /* int a[i++]: evaluated although the size is not used */
+            struct stmt *e = new_stmt(S_EXPR, p->loc);
+            e->e = p->size_expr;
+            add_stmt(e);
+        }
         eval_vla_sizes(p->type, p->loc);
+    }
     body = parse_body();
     if (pre) {                          /* sizes of variably modified parameters */
         *cur_tail = body;

@@ -5,6 +5,7 @@ usage: batch.py WORKDIR   (WORKDIR/manifest.json in, WORKDIR/results.json out)
 manifest: {"jobs": N, "support": [files], "gcc_support": [files], "include": dir,
            "tests": [{"name", "srcs": [...], "gcc": bool, "flags": [...], "args": [...],
                       "stdin": path or null, "timeout": secs}]}
+Our tests link only our own code; the reference build ("gcc": true) uses libgcc.
 .s and .S files are assembled; .c files are compiled by the RISC-V GCC (the judge).
 """
 import json
@@ -74,7 +75,8 @@ def main():
         lib, start = libs[bool(t.get("gcc"))]
         exe = base + ".elf"
         rc, out = sh(["riscv64-unknown-elf-ld", "-melf32lriscv", "--no-relax", "-static", "-o", exe,
-                      "-Ttext=0x10000", start, *objs, "--start-group", lib, libgcc, "--end-group"])
+                      "-Ttext=0x10000", start, *objs, "--start-group", lib, *([libgcc] if t.get("gcc") else []),
+                      "--end-group"])
         for o in objs:
             os.remove(o)
         if rc:

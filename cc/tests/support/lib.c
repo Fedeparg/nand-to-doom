@@ -408,6 +408,38 @@ double sqrt(double x)
     return r;
 }
 
+double sin(double x)
+{
+    double t, s;
+    int i;
+    x -= floor(x / 6.283185307179586) * 6.283185307179586;
+    for (s = t = x, i = 1; i < 25; i++) {
+        t *= -x * x / ((2 * i) * (2 * i + 1));
+        s += t;
+    }
+    return s;
+}
+
+double cos(double x) { return sin(x + 1.5707963267948966); }
+
+double copysign(double x, double y)
+{
+    union { double d; unsigned long long u; } a, b;
+    a.d = x;
+    b.d = y;
+    a.u = (a.u & 0x7fffffffffffffffull) | (b.u & 0x8000000000000000ull);
+    return a.d;
+}
+
+float copysignf(float x, float y)
+{
+    union { float f; unsigned u; } a, b;
+    a.f = x;
+    b.f = y;
+    a.u = (a.u & 0x7fffffff) | (b.u & 0x80000000);
+    return a.f;
+}
+
 /* ---- files ------------------------------------------------------------ */
 
 struct FILE {
@@ -439,6 +471,28 @@ FILE *fopen(const char *path, const char *mode)
     files[i].used = 1;
     files[i].writing = w;
     return &files[i];
+}
+
+FILE *freopen(const char *path, const char *mode, FILE *f)
+{
+    FILE *g;
+    fclose(f);
+    g = fopen(path, mode);
+    if (!g)
+        return NULL;
+    *f = *g;
+    g->used = 0;
+    return f;
+}
+
+char *tmpnam(char *s)
+{
+    static int n;
+    static char buf[L_tmpnam];
+    if (!s)
+        s = buf;
+    sprintf(s, "/tmp/t%d.%d", sys_call(172, 0, 0, 0, 0), n++);
+    return s;
 }
 
 static int flush_one(FILE *f)
@@ -923,4 +977,9 @@ int snprintf(char *s, size_t m, const char *fmt, ...)
     n = vsnprintf(s, m, fmt, ap);
     va_end(ap);
     return n;
+}
+
+void perror(const char *s)
+{
+    fprintf(stderr, "%s: error\n", s);
 }

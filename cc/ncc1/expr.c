@@ -36,7 +36,7 @@ uint64_t trunc_int(struct type *t, uint64_t v)
     t = int_kind(t);
     if (t->kind == TY_BOOL)
         return v != 0;
-    bits = (int)type_size(t) * 8;
+    bits = t->prec ? t->prec : (int)type_size(t) * 8;
     if (bits >= 64)
         return v;
     v &= ((uint64_t)1 << bits) - 1;
@@ -124,7 +124,7 @@ static struct type *promoted(struct node *n)
             return ty_int;
         if (w == 32)
             return ty_uint;
-        return t;
+        return w < 64 ? bf_type(is_unsigned(t), w) : t;
     }
     return promote(n->type);
 }
@@ -320,6 +320,10 @@ struct node *raw_binary(int op, struct type *t, struct node *a, struct node *b, 
     n = new_node(op, t, loc);
     n->a = a;
     n->b = b;
+    if (t->prec) {                      /* compute in 64 bits, then wrap */
+        n->type = is_unsigned(t) ? ty_ullong : ty_llong;
+        n = mk_cast(n, t);
+    }
     return n;
 }
 
@@ -493,6 +497,10 @@ struct node *mk_unary(int op, struct node *a, loc_t loc)
     }
     n = new_node(op, t, loc);
     n->a = a;
+    if (t->prec) {
+        n->type = is_unsigned(t) ? ty_ullong : ty_llong;
+        n = mk_cast(n, t);
+    }
     return n;
 }
 
@@ -843,6 +851,21 @@ static struct node *func_name(loc_t loc)
     return mk_var(string_symbol(&t), loc);
 }
 
+int has_effects(struct node *n)
+{
+    switch (n->op) {
+    case N_NUM: case N_VAR:
+        return 0;
+    case N_CAST: case N_NEG: case N_BITNOT: case N_LNOT:
+        return has_effects(n->a);
+    case N_ADD: case N_SUB: case N_MUL: case N_DIV: case N_MOD: case N_AND: case N_OR: case N_XOR:
+    case N_SHL: case N_SHR:
+        return has_effects(n->a) || has_effects(n->b);
+    default:
+        return 1;
+    }
+}
+
 static struct node *va_operand(void)
 {
     loc_t loc = tok.loc;
@@ -893,7 +916,7 @@ static struct node *va_expr(int kind, loc_t loc)
         break;
     }
     default:
-        n = mk_cast(is_err(a) ? a : mk_num(ty_int, 0, loc), ty_void);
+        n = mk_cast(is_err(a) ? a : mk_addr(a, loc), ty_void);   /* for side effects */
         break;
     }
     expect(')', "')'");
@@ -996,6 +1019,39 @@ static struct node *choose_expr(loc_t loc)
     return v ? a : b;
 }
 
+/* C11 _Generic: the control expression is typed after lvalue conversion. */
+static struct node *generic_expr(loc_t loc)
+{
+    struct type *ct, *t;
+    struct node *e, *match = NULL, *other = NULL;
+
+    next();
+    expect('(', "'('");
+    ct = unqual(rvalue(assign_expr())->type);
+    while (tok.kind == ',') {
+        next();
+        t = NULL;
+        if (tok.kind == K_DEFAULT)
+            next();
+        else
+            t = type_name_parse();
+        expect(':', "':'");
+        e = assign_expr();
+        if (!t)
+            other = e;
+        else if (compatible(t, ct) && !match)
+            match = e;
+    }
+    expect(')', "')'");
+    if (!match)
+        match = other;
+    if (!match) {
+        error_at(loc, "no _Generic association for type '%s'", type_str(ct));
+        return error_node(loc);
+    }
+    return match;
+}
+
 static struct node *primary_expr(void)
 {
     struct node *n;
@@ -1041,6 +1097,8 @@ static struct node *primary_expr(void)
         return types_compatible_expr(loc);
     case K_CHOOSE_EXPR:
         return choose_expr(loc);
+    case K_GENERIC:
+        return generic_expr(loc);
     case K_EXTENSION:
         next();
         return cast_expr();

@@ -32,4 +32,9 @@ int vfprintf(FILE *f, const char *fmt, va_list ap);
 int vsprintf(char *s, const char *fmt, va_list ap);
 int vsnprintf(char *s, size_t n, const char *fmt, va_list ap);
 int remove(const char *path);
+FILE *freopen(const char *path, const char *mode, FILE *f);
+void perror(const char *s);
+#define L_tmpnam 32
+#define TMP_MAX 1000
+char *tmpnam(char *s);
 #endif

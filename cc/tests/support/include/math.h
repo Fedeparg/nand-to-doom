@@ -8,4 +8,8 @@ float fabsf(float x);
 double floor(double x);
 double ceil(double x);
 double sqrt(double x);
+double sin(double x);
+double cos(double x);
+double copysign(double x, double y);
+float copysignf(float x, float y);
 #endif

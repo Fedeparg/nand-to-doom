@@ -2,6 +2,7 @@
 
 Compiles on the host with ncc -S, then sends everything to ONE container run
 (batch.py) that assembles, links and executes under qemu-riscv32."""
+import glob
 import json
 import os
 import shutil
@@ -14,6 +15,7 @@ TOP = os.path.dirname(os.path.dirname(HERE))
 BIN = os.path.join(TOP, "build/host/bin")
 INCLUDE = os.path.join(HERE, "support/include")
 SUPPORT = [os.path.join(HERE, "support/start.S"), os.path.join(HERE, "support/lib.c")]
+RT = sorted(glob.glob(os.path.join(TOP, "libc/rt/*.c")))   # our runtime library, compiled by ncc1
 JOBS = int(os.environ.get("JOBS", "3"))
 CFLAGS = os.environ.get("NCC1_FLAGS", "").split()       # e.g. "-O1" or "-regs=6"
 
@@ -53,9 +55,9 @@ def run_tests(suite, tests, reference=False):
     shutil.rmtree(work, ignore_errors=True)
     os.makedirs(work)
     support = [SUPPORT[0]]
-    for s in SUPPORT[1:]:
+    for s in SUPPORT[1:] + RT:
         o = os.path.join(work, "support_" + os.path.basename(s)[:-2] + ".s")
-        ok, msg = compile_s(s, o)
+        ok, msg = compile_s(s, o, ["-I", os.path.dirname(s)])
         if not ok:
             sys.exit("harness: support library: " + msg)
         support.append(o)
@@ -129,3 +131,14 @@ def report(suite, results, judge, excluded, verbose=True):
 def describe(r):
     first = r["out"].strip().split("\n")
     return f"{r['stage']} rc={r['rc']}: " + " | ".join(first[:3])[:300]
+
+
+def third_party(name):
+    """third_party/ of this tree, or the one of the main checkout."""
+    common = subprocess.check_output(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                                     cwd=TOP, text=True).strip()
+    for top in (TOP, os.path.dirname(common)):
+        d = os.path.join(top, "third_party", name)
+        if os.path.isdir(d):
+            return d
+    sys.exit(f"harness: third_party/{name} is missing: run tools/third_party/fetch {name}")

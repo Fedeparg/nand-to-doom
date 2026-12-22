@@ -224,6 +224,20 @@ struct type *promote(struct type *t)
     return t;
 }
 
+/* GCC gives values of bit-fields wider than int their exact width: arithmetic wraps
+ * there. (6.3.1.1 leaves types other than _Bool and int to the implementation.) */
+struct type *bf_type(int uns, int width)
+{
+    static struct type *made[2][64];
+
+    if (!made[uns][width]) {
+        struct type *t = new_type(uns ? TY_ULLONG : TY_LLONG);
+        t->prec = (uint8_t)width;
+        made[uns][width] = t;
+    }
+    return made[uns][width];
+}
+
 struct type *usual_arith(struct type *a, struct type *b)
 {
     a = int_kind(a);
@@ -236,6 +250,13 @@ struct type *usual_arith(struct type *a, struct type *b)
         return ty_float;
     a = promote(a);
     b = promote(b);
+    if (a->prec || b->prec) {
+        int pa = a->prec ? a->prec : a->kind >= TY_LLONG ? 64 : 32;
+        int pb = b->prec ? b->prec : b->kind >= TY_LLONG ? 64 : 32;
+        if (pa == pb)
+            return is_unsigned(a) ? a : b;
+        return pa > pb ? a : b;
+    }
     if (a->kind < b->kind) {
         struct type *t = a;
         a = b;

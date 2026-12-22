@@ -86,7 +86,7 @@ enum tok {
     K_ELSE, K_ENUM, K_EXTERN, K_FLOAT, K_FOR, K_GOTO, K_IF, K_INLINE, K_INT, K_LONG, K_REGISTER,
     K_RESTRICT, K_RETURN, K_SHORT, K_SIGNED, K_SIZEOF, K_STATIC, K_STRUCT, K_SWITCH, K_TYPEDEF,
     K_UNION, K_UNSIGNED, K_VOID, K_VOLATILE, K_WHILE, K_BOOL, K_COMPLEX, K_STATIC_ASSERT,
-    K_NORETURN, K_ALIGNOF, K_ATTRIBUTE, K_EXTENSION, K_ASM, K_TYPEOF, K_LABEL,
+    K_NORETURN, K_ALIGNOF, K_GENERIC, K_ATTRIBUTE, K_EXTENSION, K_ASM, K_TYPEOF, K_LABEL,
     K_VA_LIST, K_VA_START, K_VA_ARG, K_VA_END, K_VA_COPY, K_OFFSETOF, K_TYPES_COMPATIBLE,
     K_CHOOSE_EXPR, K_REAL, K_IMAG
 };
@@ -137,6 +137,7 @@ struct type {
     uint8_t variadic;           /* functions */
     uint8_t oldstyle;           /* functions without a prototype */
     uint8_t is_vla;             /* arrays: length only known at run time */
+    uint8_t prec;               /* long long kinds: width in bits, 0 for 64 (see bf_type) */
     uint32_t align;             /* explicit or natural; records: see rec */
     uint32_t len;               /* arrays */
     struct type *base;          /* pointee, element, return type, enum's integer type */
@@ -153,6 +154,7 @@ struct param {
     struct type *type;
     struct name *name;
     struct symbol *sym;
+    struct node *size_expr;     /* variable length of an array parameter's outer dimension */
     loc_t loc;
 };
 
@@ -197,6 +199,8 @@ int is_integer(struct type *t);
 int is_float(struct type *t);
 int is_arith(struct type *t);
 int is_scalar(struct type *t);
+int has_effects(struct node *n);                /* conservative */
+struct type *bf_type(int uns, int width);       /* value of a 33..63-bit bit-field */
 int is_unsigned(struct type *t);
 int is_record(struct type *t);
 int is_vla(struct type *t);     /* size not a constant (looks through arrays) */
