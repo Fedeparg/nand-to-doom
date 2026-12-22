@@ -111,3 +111,6 @@ give the outer `timeout` at least twice `CHROME_TIMEOUT` plus a margin. Keep the
 
 One `chrome-shot` run, the very first on this host, hung until its 60 s timeout.
 It did not recur; the tools now retry a timed-out run once.
+
+## Shared third-party tree
+The suites are fetched once into the main checkout (`/home/fede/dev/nand-to-doom/third_party`); `tools/dk` mounts that path read-only inside every worktree, so runners should reference it through `N2D_THIRD_PARTY` (default: `$(git rev-parse --path-format=absolute --git-common-dir)/../third_party`). Build suite outputs under your own `build/`, never inside `third_party/`.
