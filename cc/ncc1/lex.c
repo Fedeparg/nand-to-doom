@@ -251,6 +251,8 @@ static void number(struct token *t)
         } else if (s[0] == '0') {
             base = 8;
         }
+        if (base != 10 && base != 8 && !(cclass[(unsigned char)*s] & C_HEX))
+            error_at(t->loc, "invalid integer constant '%s'", text);
         while (cclass[(unsigned char)*s] & (base == 16 ? C_HEX : C_DIGIT)) {
             unsigned d = (unsigned)hexval(*s);
             if (d >= base)

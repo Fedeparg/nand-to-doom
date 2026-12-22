@@ -289,7 +289,9 @@ static void return_statement(loc_t loc)
     add_stmt(s);
 }
 
-static void statement(void)
+/* Returns 1 after a label: the labelled statement follows (a loop, not recursion, because
+ * there may be thousands of case labels). */
+static int statement_or_label(void)
 {
     loc_t loc = tok.loc;
     struct stmt *s;
@@ -297,10 +299,10 @@ static void statement(void)
     switch (tok.kind) {
     case '{':
         add_stmt(compound_stmt(1));
-        return;
+        return 0;
     case ';':
         next();
-        return;
+        return 0;
     case K_IF:
         next();
         s = new_stmt(S_IF, loc);
@@ -309,7 +311,7 @@ static void statement(void)
         if (accept_tok(K_ELSE))
             s->s2 = sub_statement();
         add_stmt(s);
-        return;
+        return 0;
     case K_WHILE:
         next();
         s = new_stmt(S_WHILE, loc);
@@ -318,7 +320,7 @@ static void statement(void)
         s->s = sub_statement();
         loop_depth--;
         add_stmt(s);
-        return;
+        return 0;
     case K_DO:
         next();
         s = new_stmt(S_DO, loc);
@@ -329,13 +331,13 @@ static void statement(void)
         s->e = paren_cond("loop condition");
         expect(';', "';'");
         add_stmt(s);
-        return;
+        return 0;
     case K_FOR:
         for_statement(loc);
-        return;
+        return 0;
     case K_SWITCH:
         switch_statement(loc);
-        return;
+        return 0;
     case K_CASE: case K_DEFAULT:
         case_label(loc);
         break;                          /* the labelled statement follows */
@@ -346,7 +348,7 @@ static void statement(void)
         else
             add_stmt(new_stmt(S_BREAK, loc));
         expect(';', "';'");
-        return;
+        return 0;
     case K_CONTINUE:
         next();
         if (!loop_depth)
@@ -354,7 +356,7 @@ static void statement(void)
         else
             add_stmt(new_stmt(S_CONTINUE, loc));
         expect(';', "';'");
-        return;
+        return 0;
     case K_GOTO:
         next();
         if (tok.kind == '*')
@@ -367,13 +369,13 @@ static void statement(void)
         next();
         expect(';', "';'");
         add_stmt(s);
-        return;
+        return 0;
     case K_RETURN:
         return_statement(loc);
-        return;
+        return 0;
     case K_ASM:
         asm_statement(loc);
-        return;
+        return 0;
     default:
         if (tok.kind == T_IDENT && peek()->kind == ':') {
             s = new_stmt(S_LABEL, loc);
@@ -392,15 +394,22 @@ static void statement(void)
         s->e = rvalue(expr());
         add_stmt(s);
         expect(';', "';'");
-        return;
+        return 0;
     }
-    /* after a label: a statement, or (extension) a declaration or the end of the block */
-    if (tok.kind == '}')
-        return;
-    if (starts_decl())
-        local_declaration();
-    else
-        statement();
+    return 1;
+}
+
+static void statement(void)
+{
+    while (statement_or_label()) {
+        /* extension: a declaration or the end of the block may follow a label */
+        if (tok.kind == '}')
+            return;
+        if (starts_decl()) {
+            local_declaration();
+            return;
+        }
+    }
 }
 
 struct stmt *parse_body(void)

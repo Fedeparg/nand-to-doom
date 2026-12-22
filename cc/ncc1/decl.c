@@ -898,6 +898,8 @@ static void param_list(struct dmod *m)          /* after '(' */
             struct declr d;
             struct param *p;
             if (accept_tok(T_ELLIPSIS)) {
+                if (!m->params)
+                    error_at(m->loc, "a named parameter is needed before '...'");
                 m->variadic = 1;
                 break;
             }
@@ -1505,6 +1507,8 @@ static void declaration(int toplevel)
             s = new_symbol(d.name, g->kind, d.type, d.loc);
             s->global = g;
             s->linkage = g->linkage;
+            if (old && (old == g || old->global == g) && compatible(old->type, d.type))
+                s->type = composite(old->type, d.type);     /* 6.2.7p4 */
             bind_sym(s);
         } else {
             local_object(&d, &sp, &a);

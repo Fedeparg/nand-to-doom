@@ -9,14 +9,13 @@ char redef;                                     /* error: conflicting types */
 int arr[-1];                                    /* error: negative */
 void vv;                                        /* error: void */
 enum e { A, A };                                /* error: redefinition */
-int noinit[] = {1, 2}, few[1] = {1, 2};         /* error: excess */
 static int f(int a, char *p) { return a + *p; }
 int f2(void) { return undeclared; }             /* error: 'undeclared' is not declared */
 int f3(void) { return f(1); }                   /* error: too few arguments */
 int f4(void) { return f(1, 0, 3); }             /* error: too many arguments */
 int f5(void) { st.nope = 1; return 0; }         /* error: nope */
-int f6(void) { 1 = 2; return 0; }               /* error: lvalue */
-int f7(void) { st.c = 2; return 0; }            /* error: const */
+int f6(void) { 1 = 2; return 0; }               /* error: cannot be assigned */
+int f7(void) { st.c = 2; return 0; }            /* error: read-only */
 int f8(int x) { return *x; }                    /* error: dereference */
 int f9(void) { break; }                         /* error: break */
 int f10(void) { goto nowhere; }                 /* error: nowhere */

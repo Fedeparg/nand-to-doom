@@ -16,7 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 ARCH = ["-march=rv32ima_zicsr_zifencei", "-mabi=ilp32"]
 GCC = ["riscv64-unknown-elf-gcc", *ARCH, "-mno-relax", "-funsigned-char", "-ffreestanding",
-       "-nostdinc", "-w", "-O1", "-fno-builtin", "-ffp-contract=off", "-fcommon"]
+       "-nostdinc", "-w", "-O1", "-fno-builtin", "-ffp-contract=off", "-fcommon", "-fpermissive"]
 
 
 def sh(cmd, timeout=60, **kw):
