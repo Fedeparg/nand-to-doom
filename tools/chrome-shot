@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Screenshot a page with headless Chrome.
+#   tools/chrome-shot <url-or-file> <out.png> [--wait-ms N]
+# --wait-ms is a virtual time budget: timers up to N ms run before the capture.
+# Chrome is heavy: run through  tools/heavy timeout <secs> tools/chrome-shot ...
+set -euo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/chrome-common.sh"
+
+usage() { echo "usage: tools/chrome-shot <url-or-file> <out.png> [--wait-ms N]" >&2; exit 2; }
+pos=()
+while [ $# -gt 0 ]; do
+    case $1 in
+    --wait-ms) [ $# -ge 2 ] || usage; wait_ms=$2; shift 2 ;;
+    -*) usage ;;
+    *) pos+=("$1"); shift ;;
+    esac
+done
+[ ${#pos[@]} -eq 2 ] || usage
+
+url=$(page_url "${pos[0]}")
+out=$(realpath -m "${pos[1]}")
+rm -f "$out"
+run_chrome --screenshot="$out" "$url" >/dev/null
+[ -s "$out" ] || { echo "$0: no screenshot written" >&2; exit 1; }
