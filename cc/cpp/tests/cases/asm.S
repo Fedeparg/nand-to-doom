@@ -47,3 +47,11 @@ name:           \
 TRAP(trap_entry)
 .option pop
 a$b \name ??= ??/
+#define NOTHING(p)
+#define ONE(p) p
+-NOTHING(
+) .word 1
++ONE(a
+) .word 2
+NOTHING(x) .word 3
+    .word NOTHING(x),ONE(),4

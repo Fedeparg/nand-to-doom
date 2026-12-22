@@ -94,7 +94,10 @@ static void write_token(const Tok *t) {
 }
 
 void out_token(const Tok *t) {
-    sync_to(t->line + file_line_delta());
+    /* In assembly only a new source line ends a statement: what follows a
+     * macro invocation spread over several lines stays with it, as in GCC. */
+    if (!asm_mode || at_start || (t->flags & TF_BOL))
+        sync_to(t->line + file_line_delta());
     write_token(t);
 }
 

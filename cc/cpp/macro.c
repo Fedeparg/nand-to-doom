@@ -19,6 +19,10 @@ static Context *ctx;
 static int nctx, ctxcap;
 static size_t live_tokens; /* tokens held by all contexts */
 static int prescan_depth;
+/* White space (and the start of a line) in front of something that expanded to
+ * nothing moves on to the next token, so that it is not glued to the one
+ * before. */
+static int carry_flags;
 
 #define MAX_LIVE_TOKENS ((size_t)1 << 21)
 #define MAX_PRESCAN 256
@@ -108,6 +112,7 @@ void expand_list(const Tok *in, int n, TokVec *out) {
             break;
         tv_push(out, t);
     }
+    carry_flags = 0;
     while (nctx > base)
         pop_context();
     prescan_depth--;
@@ -177,7 +182,6 @@ static void paste(TokVec *out, Tok right) {
     } else {
         if (!asm_mode)
             error_at(left->line, "pasting does not give a valid preprocessing token:", b.s);
-        right.flags &= (unsigned char)~TF_SPACE;
         tv_push(out, right);
     }
     free(b.s);
@@ -208,6 +212,8 @@ static void append_expanded(TokVec *out, Arg *a, const Tok *like) {
         a->done = 1;
         expand_list(a->raw.v, a->raw.n, &a->expanded);
     }
+    if (!a->expanded.n)
+        tv_push(out, make_tok(TK_PLACEMARKER, like->s, like));
     for (i = 0; i < a->expanded.n; i++) {
         Tok t = a->expanded.v[i];
         if (!i)
@@ -219,7 +225,7 @@ static void append_expanded(TokVec *out, Arg *a, const Tok *like) {
 /* Build the replacement of m. va_given: the variable arguments were present. */
 static void substitute(Macro *m, Arg *args, int va_given, const Tok *name, TokVec *result) {
     TokVec out = {NULL, 0, 0};
-    int i, n;
+    int i, n, space = 0;
 
     for (i = 0; i < m->nbody; i++) {
         const Tok *t = &m->body[i];
@@ -264,14 +270,21 @@ static void substitute(Macro *m, Arg *args, int va_given, const Tok *name, TokVe
 
     for (i = n = 0; i < out.n; i++) {
         Tok t = out.v[i];
-        if (t.kind == TK_PLACEMARKER)
+        if (t.kind == TK_PLACEMARKER) {
+            space |= t.flags & TF_SPACE;
             continue;
+        }
         t.line = name->line;
         t.flags &= (unsigned char)~(TF_FILE | TF_BOL);
         if (!n)
             t.flags = (unsigned char)((t.flags & TF_NOEXPAND) | (name->flags & (TF_SPACE | TF_BOL)));
+        t.flags |= (unsigned char)space;
+        space = 0;
         out.v[n++] = t;
     }
+    if (!n)
+        space |= name->flags & (TF_SPACE | TF_BOL);
+    carry_flags |= space;
     out.n = n;
     *result = out;
 }
@@ -394,7 +407,7 @@ static void defined_operator(Tok *t) {
     t->s = intern_cstr(value ? "1" : "0");
 }
 
-void next_expanded(Tok *t) {
+static void next_replaced(Tok *t) {
     for (;;) {
         Macro *m;
         next_raw(t);
@@ -418,6 +431,14 @@ void next_expanded(Tok *t) {
         if (m->funclike && !peek_lparen())
             return;
         expand(m, t);
+    }
+}
+
+void next_expanded(Tok *t) {
+    next_replaced(t);
+    if (carry_flags && t->kind != TK_EOF) {
+        t->flags |= (unsigned char)carry_flags;
+        carry_flags = 0;
     }
 }
 

@@ -86,6 +86,15 @@ class Suite:
         self.record(group, name or path, compare(asm, gc, gout, gerr, nc, nout, nerr))
 
 
+def gcc_only_padding(prev, cur):
+    """Spaces GCC adds at expansion boundaries although nothing would paste.
+    ncpp does not add them (in assembler they are at best harmless)."""
+    name = prev[0].isalpha() or prev[0] == "_"
+    return ((prev[0] in ".0123456789" and prev != "." and cur[0] in "+-") or
+            (prev == ":" and cur[0] in ":>") or prev == "\\" or
+            (prev == "#" and cur[0] in "#%") or (name and cur[0] in "\"'"))
+
+
 def compare(asm, gc, gout, gerr, nc, nout, nerr):
     if nc not in (0, 1):
         return "ncpp crashed or hung (status %d): %s" % (nc, nerr[-300:])
@@ -97,7 +106,8 @@ def compare(asm, gc, gout, gerr, nc, nout, nerr):
     a, b = tokenize(gout), tokenize(nout)
     width = 4 if asm else 3
     for i, (x, y) in enumerate(zip(a, b)):
-        if x[:width] != y[:width]:
+        if x[:width] != y[:width] and not (x[:3] == y[:3] and x[3] and i
+                                           and gcc_only_padding(a[i - 1][0], x[0])):
             ctx = " ".join(t[0] for t in a[max(0, i - 6):i])
             return "token %d after '%s': gcc %r, ncpp %r" % (i, ctx, x, y)
     if len(a) != len(b):
@@ -325,20 +335,20 @@ def macro_program(rng):
     return "\n".join(out) + "\n"
 
 
-def random_programs(s, count, seed):
+def random_programs(s, count, seed, generate=macro_program, file="r.c", group="random"):
     """Differential testing on random macro programs. Programs that either
     side rejects are only required to be rejected by both, except that GCC's
     handling of invalid pasting is not a hard error for us to copy."""
     rng = random.Random(seed)
     with tempfile.TemporaryDirectory() as tmp:
         for i in range(count):
-            text = macro_program(rng)
-            with open(os.path.join(tmp, "r.c"), "w") as f:
+            text = generate(rng)
+            with open(os.path.join(tmp, file), "w") as f:
                 f.write(text)
             before = len(s.failures)
-            s.diff("random", "r.c", [], tmp, "seed %d case %d" % (seed, i))
+            s.diff(group, file, [], tmp, "seed %d case %d" % (seed, i))
             if len(s.failures) > before:
-                keep = os.path.join(tempfile.gettempdir(), "ncpp-rand-%d-%d.c" % (seed, i))
+                keep = os.path.join(tempfile.gettempdir(), "ncpp-%s-%d-%d%s" % (group, seed, i, file[1:]))
                 with open(keep, "w") as f:
                     f.write(text)
                 g, n, p = s.failures[-1]
@@ -402,6 +412,34 @@ def random_expressions(s, count, seed):
                 s.failures[-1] = (g, n, p + " (input saved as %s)" % keep)
 
 
+ASM_WORDS = ["li a0, F(1)", "addi a0,a0,%lo(A)", "1: j 1b", "L##x:", "lw t0, G(2)(sp)",
+             "x.y .L1", "# c A", "'a'", "a\\()", "\\name", "A-B", "-A", "<<A", "(A)", "A:B",
+             ".word A,B", "F (x)", "%A", "$x", "1f+A", "@A", "#A"]
+
+
+def asm_program(rng):
+    out = []
+    for _ in range(rng.randrange(3, 15)):
+        n = rng.choice("ABCFGH")
+        if rng.random() < 0.45:
+            funclike = rng.random() < 0.5
+            params = ["p", "q"][:rng.randrange(3)] if funclike else []
+            pool = (ASM_WORDS + params * 6 + list("ABCFGH") +
+                    ["-", "+", ".", "1", "x", "<", ":", "%", "lo", "(", ")", ","])
+            body = [rng.choice(pool) for _ in range(rng.randrange(5))]
+            if len(body) > 1 and rng.random() < 0.2:
+                body.insert(1, "##")
+            if funclike and params and rng.random() < 0.2:
+                body.insert(0, "#" + params[0])
+            head = "%s(%s)" % (n, ",".join(params)) if funclike else n
+            out.append("#undef %s\n#define %s %s" % (n, head, " ".join(body)))
+        else:
+            words = [rng.choice(ASM_WORDS + [n + "()", n + "(1)", n + "(A,B)", n, n + n, "-", ".",
+                                             "+"]) for _ in range(rng.randrange(1, 6))]
+            out.append(rng.choice(["", "    ", "\t"]) + rng.choice([" ", ""]).join(words))
+    return "\n".join(out) + "\n"
+
+
 def fuzz(s, iterations, seconds, seed):
     rng = random.Random(seed)
     end = time.time() + seconds
@@ -447,7 +485,9 @@ def main():
         behaviour(s)
         repo_files(s)
         external(s, a.quick)
-        random_programs(s, a.random if a.random is not None else (300 if a.quick else 4000), a.seed)
+        count = a.random if a.random is not None else (300 if a.quick else 4000)
+        random_programs(s, count, a.seed)
+        random_programs(s, count // 2, a.seed, asm_program, "r.S", "random-asm")
         random_expressions(s, 4 if a.quick else 40, a.seed)
     seconds = a.fuzz_seconds if a.fuzz_seconds is not None else (10 if a.quick else 45)
     fuzz(s, 10 ** 6, seconds, a.seed)
