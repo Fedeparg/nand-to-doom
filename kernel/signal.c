@@ -139,7 +139,8 @@ void sig_handle(struct trapframe *tf)
             kprintf("pid %d (%s): no stack for signal %d\n", cur->pid, cur->name, sig);
             proc_exit(N2D_SIGSEGV);
         }
-        return;         /* one handler at a time; its mask governs the rest */
+        /* Go on: a signal the handler does not block is delivered on top, never
+         * left pending while user code runs. */
     }
 }
 

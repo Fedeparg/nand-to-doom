@@ -148,7 +148,7 @@ static void t_brk(void)
     EQ(sys_brk(b0 + 0x20000000), b0);       /* more than there is */
 }
 
-static u32 fault_addr;
+static volatile u32 fault_addr;          /* also read by signal handlers */
 static void do_read(void) { sys_exit(*(volatile u8 *)fault_addr & 0); }
 static void do_write(void) { *(volatile u8 *)fault_addr = 1; sys_exit(0); }
 static void jump(void) { do_jump(fault_addr); }
@@ -1156,6 +1156,7 @@ static void nested(int s)
 
 static void t_signal_mask(void)
 {
+    int st;
     on_signal(N2D_SIGUSR2, count_sig, 0);
     on_signal(N2D_SIGUSR1, nested, 1u << (N2D_SIGUSR2 - 1));
     if (sys_fork() == 0) {
@@ -1167,8 +1168,28 @@ static void t_signal_mask(void)
         EQ(hits, 2);                        /* both ran after the handler returned */
         sys_exit(0);
     }
-    CHECK(sys_wait4(-1, &last_sig == NULL ? NULL : (int *)&last_sig, 0) > 0);
-    EQ(last_sig, 0);
+    CHECK(sys_wait4(-1, &st, 0) > 0);
+    EQ(st, 0);
+}
+
+/* Several signals become deliverable at once: all handlers run before the
+ * interrupted code continues. */
+static void t_signal_stack(void)
+{
+    u32 set = (1u << (N2D_SIGUSR1 - 1)) | (1u << (N2D_SIGUSR2 - 1)) | (1u << (N2D_SIGTERM - 1)), none = 0;
+    on_signal(N2D_SIGUSR1, count_sig, 0);
+    on_signal(N2D_SIGUSR2, count_sig, 0);
+    on_signal(N2D_SIGTERM, count_sig, 0xffffffff);
+    sys_sigprocmask(N2D_SIG_SETMASK, &set, NULL);
+    sys_kill(sys_getpid(), N2D_SIGTERM);
+    sys_kill(sys_getpid(), N2D_SIGUSR2);
+    sys_kill(sys_getpid(), N2D_SIGUSR1);
+    EQ(hits, 0);
+    sys_sigprocmask(N2D_SIG_SETMASK, &none, NULL);
+    EQ(hits, 3);
+    EQ(last_sig, N2D_SIGUSR1);              /* pushed first, so it runs last */
+    EQ(sys_sigprocmask(N2D_SIG_SETMASK, NULL, &set), 0);
+    EQ(set, 0);
 }
 
 static void t_kill_child(void)
@@ -1642,7 +1663,7 @@ static const struct test tests[] = {
     T(exec_args), T(exec_errors), T(exec_mutated), T(shebang), T(exec_fds), T(exec_storm),
     T(file_io), T(big_file), T(open_errors), T(dirs), T(getdents), T(unlink_open), T(rename), T(fds), T(dev),
     T(pipe), T(pipe_big), T(pipe_atomic), T(nonblock), T(poll),
-    T(signal), T(signal_mask), T(kill_child), T(eintr), T(signal_regs), T(signal_fault), T(stop_cont), T(sigchld),
+    T(signal), T(signal_mask), T(signal_stack), T(kill_child), T(eintr), T(signal_regs), T(signal_fault), T(stop_cont), T(sigchld),
     T(time), T(sleep_order), T(preempt),
     T(bad_pointers), T(partial_pointers), T(fuzz), T(mix)
 };
