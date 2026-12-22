@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+"""Static file server: tools/serve [dir] [port]  (defaults: . 8000).
+
+Listens on 127.0.0.1 only (SERVE_HOST overrides), serves .wasm with the MIME
+type WebAssembly streaming needs and disables caching. Port 0 picks a free one.
+"""
+import functools
+import http.server
+import os
+import sys
+
+
+class Handler(http.server.SimpleHTTPRequestHandler):
+    extensions_map = {
+        **http.server.SimpleHTTPRequestHandler.extensions_map,
+        ".wasm": "application/wasm",
+        ".js": "text/javascript",
+        ".mjs": "text/javascript",
+    }
+
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-store")
+        super().end_headers()
+
+
+def main():
+    args = sys.argv[1:]
+    if len(args) > 2 or (args and args[0] in ("-h", "--help")):
+        sys.exit(__doc__)
+    root = args[0] if args else "."
+    port = int(args[1]) if len(args) > 1 else 8000
+    if not os.path.isdir(root):
+        sys.exit(f"serve: not a directory: {root}")
+    handler = functools.partial(Handler, directory=root)
+    host = os.environ.get("SERVE_HOST", "127.0.0.1")
+    with http.server.ThreadingHTTPServer((host, port), handler) as server:
+        print(f"serving {os.path.abspath(root)} at http://{host}:{server.server_address[1]}/", flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+
+
+if __name__ == "__main__":
+    main()
