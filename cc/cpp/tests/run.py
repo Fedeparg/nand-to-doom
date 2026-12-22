@@ -266,6 +266,142 @@ def soup(rng):
     return "".join(parts)
 
 
+def macro_program(rng):
+    """A random but valid program built around macro replacement."""
+    names = ["A", "B", "C", "F", "G", "H"]
+    out, shape = [], {}
+
+    def atom(params, variadic):
+        pool = names + ["x", "1", "2.5e+", "+", "-", "<", "=", "(", ")", ",", ".", '"s\\n"', "'c'",
+                        "__LINE__", "__FILE__"] + params * 4
+        if variadic:
+            pool += ["__VA_ARGS__"] * 3
+        return rng.choice(pool)
+
+    def expression(depth):
+        parts = []
+        for _ in range(rng.randrange(1, 4)):
+            r = rng.random()
+            name = rng.choice(names)
+            if r < 0.45 and depth < 4:
+                count = shape.get(name)
+                count = rng.randrange(3) if count is None else count
+                args = ", ".join(expression(depth + 1) if rng.random() < 0.85 else ""
+                                 for _ in range(count))
+                parts.append("%s(%s)" % (name, args))
+            elif r < 0.7:
+                parts.append(name)
+            else:
+                parts.append(rng.choice(["x", "1", "+", ")", "(", ",", "y"] if depth == 0 else
+                                        ["x", "1", "+", "y"]))
+        return (" " if rng.random() < 0.8 else "\n").join(parts)
+
+    for _ in range(rng.randrange(3, 30)):
+        r = rng.random()
+        name = rng.choice(names)
+        if r < 0.5:
+            funclike = rng.random() < 0.7
+            params = ["p", "q"][:rng.randrange(3)] if funclike else []
+            variadic = funclike and rng.random() < 0.25
+            body = []
+            for i in range(rng.randrange(7)):
+                t = atom(params, variadic)
+                k = rng.random()
+                if funclike and params and k < 0.12:
+                    t = "#" + rng.choice(params + (["__VA_ARGS__"] if variadic else []))
+                elif body and k < 0.22:
+                    t = "## " + rng.choice(params + names + ["x", "1", "_"] +
+                                           (["__VA_ARGS__"] if variadic else []))
+                body.append(t)
+            head = name
+            if funclike:
+                head += "(%s)" % ",".join(params + (["..."] if variadic else []))
+                shape[name] = len(params) + (1 if variadic else 0)
+            else:
+                shape[name] = None
+            out.append("#undef %s\n#define %s %s" % (name, head, " ".join(body)))
+        else:
+            out.append(expression(0))
+    return "\n".join(out) + "\n"
+
+
+def random_programs(s, count, seed):
+    """Differential testing on random macro programs. Programs that either
+    side rejects are only required to be rejected by both, except that GCC's
+    handling of invalid pasting is not a hard error for us to copy."""
+    rng = random.Random(seed)
+    with tempfile.TemporaryDirectory() as tmp:
+        for i in range(count):
+            text = macro_program(rng)
+            with open(os.path.join(tmp, "r.c"), "w") as f:
+                f.write(text)
+            before = len(s.failures)
+            s.diff("random", "r.c", [], tmp, "seed %d case %d" % (seed, i))
+            if len(s.failures) > before:
+                keep = os.path.join(tempfile.gettempdir(), "ncpp-rand-%d-%d.c" % (seed, i))
+                with open(keep, "w") as f:
+                    f.write(text)
+                g, n, p = s.failures[-1]
+                s.failures[-1] = (g, n, p + " (input saved as %s)" % keep)
+
+
+def expression(rng, depth=0):
+    if depth > 3 or rng.random() < 0.3:
+        v = rng.choice([0, 1, 2, 3, 7, 31, 63, 64, 255, 2 ** 31, 2 ** 32 - 1, 2 ** 63 - 1,
+                        2 ** 63, 2 ** 64 - 1, rng.randrange(2 ** 16)])
+        r = rng.random()
+        if r < 0.08:
+            return rng.choice(["'a'", "'\\xff'", "'\\0'", "L'x'", "'ab'", "X", "defined Y",
+                               "defined(Z)", "'\\377'", "L'\\x80000000'"])
+        text = rng.choice(["%d", "0x%x", "0%o"]) % v
+        return text + rng.choice(["", "", "u", "L", "LL", "ULL"])
+    r = rng.random()
+    if r < 0.12:
+        return rng.choice("-+~!") + " " + expression(rng, depth + 1)
+    if r < 0.2:
+        return "(%s ? %s : %s)" % tuple(expression(rng, depth + 1) for _ in range(3))
+    op = rng.choice("* / % + - << >> < > <= >= == != & ^ | && ||".split())
+    right = expression(rng, depth + 1)
+    if op in ("<<", ">>"):
+        right = str(rng.randrange(64))
+    a = expression(rng, depth + 1)
+    if rng.random() < 0.5:
+        return "(%s %s %s)" % (a, op, right)
+    return "%s %s %s" % (a, op, right)
+
+
+def random_expressions(s, count, seed):
+    """Differential testing of #if arithmetic: 25 independent tests a file."""
+    rng = random.Random(seed + 7919)
+    with tempfile.TemporaryDirectory() as tmp:
+        for i in range(count):
+            text = "#define Z 1\n"
+            done = 0
+            while done < 25:
+                e = expression(rng)
+                probe = "#if %s\nyes\n#endif\n" % e
+                with open(os.path.join(tmp, "p.c"), "w") as f:
+                    f.write("#define Z 1\n" + probe)
+                # keep only expressions gcc accepts (no division by zero)
+                if run(["gcc", "-E", "-funsigned-char", "-std=c99", "p.c"], tmp)[0]:
+                    continue
+                done += 1
+                # several views of the value: truth, sign, low and high bits
+                for c in ("(%s)", "((%s) < 0)", "(((%s) & 1) != 0)", "((%s) * 0 - 1 > 0)",
+                          "((%s) > 1000000)"):
+                    text += "#if %s\nT\n#else\nF\n#endif\n" % (c % e)
+            with open(os.path.join(tmp, "e.c"), "w") as f:
+                f.write(text)
+            before = len(s.failures)
+            s.diff("expression", "e.c", [], tmp, "seed %d file %d" % (seed, i))
+            if len(s.failures) > before:
+                keep = os.path.join(tempfile.gettempdir(), "ncpp-expr-%d-%d.c" % (seed, i))
+                with open(keep, "w") as f:
+                    f.write(text)
+                g, n, p = s.failures[-1]
+                s.failures[-1] = (g, n, p + " (input saved as %s)" % keep)
+
+
 def fuzz(s, iterations, seconds, seed):
     rng = random.Random(seed)
     end = time.time() + seconds
@@ -301,6 +437,7 @@ def main():
     ap.add_argument("--ncpp", default=os.path.join(ROOT, "build/host/bin/ncpp"))
     ap.add_argument("--quick", action="store_true")
     ap.add_argument("--fuzz-seconds", type=int, default=None)
+    ap.add_argument("--random", type=int, default=None)
     ap.add_argument("--fuzz-only", action="store_true")
     ap.add_argument("--seed", type=int, default=1)
     a = ap.parse_args()
@@ -310,6 +447,8 @@ def main():
         behaviour(s)
         repo_files(s)
         external(s, a.quick)
+        random_programs(s, a.random if a.random is not None else (300 if a.quick else 4000), a.seed)
+        random_expressions(s, 4 if a.quick else 40, a.seed)
     seconds = a.fuzz_seconds if a.fuzz_seconds is not None else (10 if a.quick else 45)
     fuzz(s, 10 ** 6, seconds, a.seed)
     for group, name, problem in s.failures[:40]:
