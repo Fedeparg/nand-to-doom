@@ -329,7 +329,8 @@ static void dump_section(uint32_t n)
                 if (rel[k].sym >= nsyms)
                     bad("bad relocation symbol");
             }
-            qsort(rel, nrel, sizeof *rel, rel_cmp);
+            if (nrel)
+                qsort(rel, nrel, sizeof *rel, rel_cmp);
         }
     printf("section %s type %lu flags %lx size %lu\n", s->name, (unsigned long)s->type,
            (unsigned long)(s->flags & 7), (unsigned long)s->size);
@@ -400,7 +401,8 @@ static void canonical(void)
                 (unsigned long)s->size);
         lines[n++] = l;
     }
-    qsort(lines, n, sizeof *lines, line_cmp);
+    if (n)
+        qsort(lines, n, sizeof *lines, line_cmp);
     for (i = 0; i < n; i++)
         puts(lines[i]);
 }

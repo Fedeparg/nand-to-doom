@@ -252,7 +252,8 @@ void add_object(const char *name, const unsigned char *data, uint32_t size)
             if (s->rel[k].sym >= o->nsym)
                 corrupt(o);
         }
-        qsort(s->rel, s->nrel, sizeof *s->rel, rela_cmp);
+        if (s->nrel)
+            qsort(s->rel, s->nrel, sizeof *s->rel, rela_cmp);
     }
 
     VEC_PUSH(objects, nobjects, capobjects);

@@ -170,6 +170,8 @@ void emit_fill(uint32_t n, unsigned byte)
         error("section too large", 0);
         return;
     }
+    if (!n)
+        return;
     if (cur->type == SHT_NOBITS) {
         if (byte)
             error("non-zero data in a bss section", 0);

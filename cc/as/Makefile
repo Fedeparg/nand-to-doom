@@ -19,4 +19,6 @@ check: all
 	tests/check.sh $(abspath $(OUT))
 
 test: check
+	tests/fuzz.py
 	cd $(TOP) && $${DK:-tools/dk} cc/as/tests/encoding.sh
+	cd $(TOP) && $${DK:-tools/dk} cc/as/tests/selfhost.sh

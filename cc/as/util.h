@@ -61,6 +61,8 @@ struct buf {
 
 static inline void buf_add(struct buf *b, const void *data, uint32_t n)
 {
+    if (!n)
+        return;
     if (b->len + n > b->cap) {
         while (b->len + n > b->cap)
             b->cap = b->cap ? b->cap * 2 : 256;
