@@ -5,6 +5,7 @@ Updated by the orchestrator at every merge. A new session must be able to contin
 
 ## Works (with the command that proves it)
 - Runtime library `libc/rt` (71 functions, 0 mismatches against the host FPU over 100M vectors per op): `tools/heavy timeout 300 make -C libc/rt check` (needs `tools/dk`, arriving with infra).
+- Kernel (S-mode, Sv32, processes, pipes, signals, tty, VFS, ramfs/initrd, drivers, boot ROM, `user/mini` shell): boot + 62-test suite + tty + shell pass on QEMU: `tools/heavy timeout 600 make -C kernel check` (emulator part SKIPs until `crates/emu` is merged; then pass `EMU=target/release/n2d-emu`).
 - Infra: image `n2d-toolchain:1` (GCC 14.2, QEMU 10.0), `tools/dk`, shared `third_party/`, Chrome helpers. `tools/heavy timeout 300 tools/dk tools/docker/smoke/run`. See `docs/INFRA.md`.
 - Contracts v1 fixed: `docs/contracts/{MACHINE,SOFTWARE,WASM,HDL}.md`, `contracts/n2d.def`, `include/n2d/abi.h`. `tools/gendefs --check`.
 
@@ -16,7 +17,6 @@ Wave 1, launched 2026-12-23 ~00:30, one agent per team, each on its own worktree
 - binutils (Sonnet): `cc/as`, `cc/ld`, `cc/ar`.
 - preprocessor (Sonnet): `cc/cpp`.
 - libc (Sonnet): `libc/` except `libc/rt`, `libc/math`.
-- kernel (Opus high): `kernel/`, `rom/`, `user/mini`, `tests/kernel`.
 - file system (Opus medium): `fs/`, `docs/contracts/FS.md`.
 - chip (Opus high): `rtl/`, `crates/chip-tb`.
 
@@ -27,9 +27,12 @@ Wave 1, launched 2026-12-23 ~00:30, one agent per team, each on its own worktree
 - Wave 2: net stack, libm, userland (shell, coreutils), optimiser, desktop, external-suite table, cosim lock-step, CI.
 
 ## Crutches currently in use
-- (none yet)
+- GNU gcc/as/ld (Docker) build the kernel, ROM, `user/mini` and librt. `kernel/compat/std{int,def}.h` until libc headers land.
 
 ## Known problems
+- `/dev/kstat` lets any process halt the machine (test hook): restrict before release.
+- Sockets return ENOSYS; `kernel/netdev.c` never exercised (net stack is wave 2).
+- Kernel device tests (disk, fb, audio, /mnt) return early on QEMU and count as ok; only emulator runs exercise them.
 - riscv-arch-test is fetched as a subset (I, M, A, Zifencei, privilege); no riscof/Sail reference installed yet, so signatures are not compared.
 - `tools/setup` image-build branch untested (image was built with the same command by hand).
 

@@ -33,7 +33,7 @@ Built from `cc/` into `build/host/bin` (host, compiled by the host GCC) and late
 | `ncpp` | preprocessor: C text in, preprocessed text with `# line "file"` markers out |
 | `ncc1` | compiler proper: preprocessed C in, assembly (`.s`, the subset in §1) out |
 | `nas` | assembler: `.s` → ELF32 relocatable |
-| `nld` | static linker: `.o`/`.a` → ELF32 `ET_EXEC`. No linker scripts. Options: `-o`, `-e SYM`, `-Ttext=ADDR`, `-L`, `-l`, `-static`, `-Map=FILE`. Output order `.text .rodata .data .bss` in page-aligned `PT_LOAD` segments (RX, R, RW); defines `__text_start _etext __rodata_start __data_start _edata __bss_start _end __global_pointer$`(=0) |
+| `nld` | static linker: `.o`/`.a` → ELF32 `ET_EXEC`. No linker scripts. Options: `-o`, `-e SYM`, `-Ttext=ADDR`, `-L`, `-l`, `-static`, `-Map=FILE`. Output order `.text .rodata .data .bss` in page-aligned `PT_LOAD` segments (RX, R, RW); The first segment starts exactly at `-Ttext` (ELF headers are not mapped below it; with GNU ld as a crutch use `-n` and `--defsym` for the symbols it lacks). Defines `__text_start _etext __rodata_start __data_start _edata __bss_start _end __global_pointer$`(=0) |
 | `nar` | `ar` archives (System V/GNU format with symbol table) |
 | `nobjdump`/`nnm` (optional) | debugging aids |
 
@@ -61,6 +61,8 @@ Object files are standard ELF32 little-endian `EM_RISCV` with standard relocatio
   - Sockets: `AF_INET` with `SOCK_STREAM`/`SOCK_DGRAM`, `struct sockaddr_in` in network byte order.
   - `reboot(how)`: 0 = power off (test finisher OK), 1 = reset.
 - **Device files**: `/dev/console` (tty; `N2D_IOC_TTY_*`), `/dev/null`, `/dev/zero`, `/dev/random`, `/dev/fb0` (`mmap` + `N2D_IOC_FB_*`), `/dev/input` (`read` returns whole 4-byte event words as in MACHINE.md; honours `O_NONBLOCK` and `poll`), `/dev/audio` (`write` of s16 stereo frames, blocks when the FIFO is full; `N2D_IOC_AUDIO_*`), `/dev/disk0` (raw).
+- ioctl argument layouts, the `/dev/kstat` test hook, `getcwd`'s return value (length including the NUL) and signal/`EINTR` behaviour are specified in `kernel/docs/VFS.md`; libc and ports follow that document. There are no process groups in v1: `^C` signals every console process except pid 1.
+- The initrd archive is linked into the kernel image (the boot header has no initrd field).
 - New calls or ioctls (for instance what the window system needs for shared memory) are added by proposing a change to `contracts/n2d.def` + `abi.h`.
 
 ## 6. Disk image
