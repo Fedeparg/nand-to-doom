@@ -5,7 +5,7 @@ import "audio.nhdl";
 // reaches a multiple of TIMEBASE_HZ / 60.
 module FbCtl<TIMEBASE_HZ: nat = 50000000>(
   port regs: flip RegPort<12>, in tick: bit, out irq: bit,
-  out reg present: bit = 0, out width: bits<32>, out height: bits<32>,
+  out reg present: bit = 0, out cols: bits<32>, out rows: bits<32>,
 ) {
   reg w: bits<11> = 640;
   reg h: bits<11> = 480;
@@ -38,6 +38,6 @@ module FbCtl<TIMEBASE_HZ: nat = 50000000>(
     _ => 0,
   };
   irq = enable && pending;
-  width = zext(w);
-  height = zext(h);
+  cols = zext(w);
+  rows = zext(h);
 }

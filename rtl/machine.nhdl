@@ -190,8 +190,8 @@ module Machine<RAM_SIZE: nat = 0x0800_0000, TIMEBASE_HZ: nat = 50000000>(
   uart_tx_valid = uart.tx_valid;
   uart_tx_data = uart.tx_data;
   fb_present = fb.present;
-  fb_width = fb.width;
-  fb_height = fb.height;
+  fb_width = fb.cols;
+  fb_height = fb.rows;
   audio_valid = audio.out_valid;
   audio_frame = audio.out_frame;
   audio_rate = audio.rate;
