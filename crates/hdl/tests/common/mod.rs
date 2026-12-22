@@ -1,4 +1,4 @@
-//! Runs a design on both simulators at once and checks both against expected values.
+//! Runs a design on both simulators (the fast one with both of its back ends) at once and checks both against expected values.
 #![allow(dead_code)]
 
 use n2d_hdl::equiv::{equiv, Options};
@@ -9,11 +9,12 @@ use std::sync::Arc;
 pub struct Both {
     pub gate: GateSim,
     pub fast: FastSim,
+    pub interp: FastSim,
 }
 
 impl Both {
     pub fn new(d: &Arc<Design>) -> Both {
-        Both { gate: GateSim::new(d.clone()), fast: FastSim::new(d.clone()) }
+        Both { gate: GateSim::new(d.clone()), fast: FastSim::new(d.clone()), interp: FastSim::interpreted(d.clone()) }
     }
     pub fn src(text: &str, top: &str) -> Both {
         Both::new(&compile(text, top))
@@ -22,23 +23,27 @@ impl Both {
     pub fn set(&mut self, name: &str, v: u64) -> &mut Both {
         self.gate.poke(name, v);
         self.fast.poke(name, v);
+        self.interp.poke(name, v);
         self
     }
     #[track_caller]
     pub fn is(&mut self, name: &str, v: u64) -> &mut Both {
         assert_eq!(self.gate.peek(name), v, "gate: {name}, cycle {}", self.gate.cycle());
         assert_eq!(self.fast.peek(name), v, "fast: {name}, cycle {}", self.fast.cycle());
+        assert_eq!(self.interp.peek(name), v, "interpreter: {name}, cycle {}", self.interp.cycle());
         self
     }
     #[track_caller]
     pub fn is_bits(&mut self, name: &str, v: &Bits) -> &mut Both {
         assert_eq!(&self.gate.peek_bits(name), v, "gate: {name}");
         assert_eq!(&self.fast.peek_bits(name), v, "fast: {name}");
+        assert_eq!(&self.interp.peek_bits(name), v, "interpreter: {name}");
         self
     }
     pub fn step(&mut self) -> &mut Both {
         self.gate.step();
         self.fast.step();
+        self.interp.step();
         self
     }
     pub fn reset(&mut self) -> &mut Both {

@@ -295,7 +295,7 @@ module RippleAdder<W: nat = 8>(in a: bits<W>, in b: bits<W>, out s: bits<W>, out
 }
 ```
 
-`if` at module level needs a compile-time condition (built from `nat` values only). Inside `logic` and expressions, when the condition is compile-time, **only the selected branch is checked and elaborated**,
+`if` at module level needs a compile-time condition (built from `nat` values only). Names declared inside its branches are local to them. Inside `logic` and expressions, when the condition is compile-time, **only the selected branch is checked and elaborated**,
 so `if i > 0 { x = y[i - 1]; }` is fine in a loop. The same holds for a `match` on a `nat`.
 
 ## 10. Expressions

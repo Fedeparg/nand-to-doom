@@ -6,10 +6,13 @@
 //!
 //! Value slots: constants, inputs and registers first, then values shared between blocks, then scratch
 //! space that every block reuses. All values are kept zero-extended to 64 bits.
+//!
+//! Blocks are interpreted here, or translated to machine code by `jit`.
 
 use crate::bits::{mask, sign, Bits};
 use crate::design::{Design, SigKind, Target};
 use crate::ir::{Graph, Node, Op};
+use crate::jit::Code;
 use crate::narrow::{narrow, reachable, tabulate};
 use crate::sim::{assert_writable, overlap, Handle, Sim, SparseMem};
 use std::collections::HashMap;
@@ -17,7 +20,7 @@ use std::sync::Arc;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
-enum K {
+pub(crate) enum K {
     Not,
     And,
     Or,
@@ -62,19 +65,19 @@ enum K {
 
 /// `p`, `q`, `r`: small parameters (widths, positions). Unused operands are 0, which is a valid slot.
 #[derive(Clone, Copy, Debug)]
-struct Ins {
-    k: K,
-    p: u8,
-    q: u8,
-    r: u8,
-    a: u32,
-    b: u32,
-    c: u32,
+pub(crate) struct Ins {
+    pub k: K,
+    pub p: u8,
+    pub q: u8,
+    pub r: u8,
+    pub a: u32,
+    pub b: u32,
+    pub c: u32,
 }
 
 impl Ins {
     /// Operands that are value slots.
-    fn args(&self, tables: &[u32], mut f: impl FnMut(u32)) {
+    pub fn args(&self, tables: &[u32], mut f: impl FnMut(u32)) {
         match self.k {
             K::Not | K::EqImm | K::Ext | K::Put | K::Sext | K::Parity | K::Mem => f(self.a),
             K::Mux => {
@@ -113,27 +116,27 @@ impl Ins {
 
 /// Copy of a block result to a shared slot, with the things to wake up if it changed.
 #[derive(Clone, Copy, Debug)]
-struct Export {
-    from: u32,
-    to: u32,
-    wake: Wake,
+pub(crate) struct Export {
+    pub from: u32,
+    pub to: u32,
+    pub wake: Wake,
 }
 
-/// Users of a value: blocks `wakes[a..b]` and register leaves `wakes[b..c]`.
+/// Users of a value, as bit numbers in the flag words: blocks `wakes[a..b]` and register leaves `wakes[b..c]`.
 #[derive(Clone, Copy, Debug, Default)]
-struct Wake {
-    a: u32,
-    b: u32,
-    c: u32,
+pub(crate) struct Wake {
+    pub a: u32,
+    pub b: u32,
+    pub c: u32,
 }
 
 /// Instructions `i0..i1`, then exports `e0..e1`. Instruction `i` writes scratch slot `i - i0`.
 #[derive(Clone, Copy, Debug)]
-struct Block {
-    i0: u32,
-    i1: u32,
-    e0: u32,
-    e1: u32,
+pub(crate) struct Block {
+    pub i0: u32,
+    pub i1: u32,
+    pub e0: u32,
+    pub e1: u32,
 }
 
 /// Bits `from..from+w` of `data` go to bits `to..` of one limb of a memory word.
@@ -154,18 +157,20 @@ struct MemWrite {
 }
 
 /// The compiled design.
-struct Tape {
-    ins: Vec<Ins>,
-    tables: Vec<u32>,
-    blocks: Vec<Block>,
-    exports: Vec<Export>,
-    wakes: Vec<u32>,
+pub(crate) struct Tape {
+    pub ins: Vec<Ins>,
+    pub tables: Vec<u32>,
+    pub blocks: Vec<Block>,
+    pub exports: Vec<Export>,
+    pub wakes: Vec<u32>,
+    /// Flag words: one bit per block that must run, then (from this word on) one per register to load.
+    pub reg_flags: u32,
     /// Users of input and register leaves, indexed by slot - `input0`.
     source_wakes: Vec<Wake>,
     input0: u32,
     reg0: u32,
     /// First scratch slot.
-    scratch: u32,
+    pub scratch: u32,
     /// Blocks that read each memory.
     mem_wakes: Vec<Vec<u32>>,
     /// Slot with the next value of each register leaf.
@@ -176,7 +181,7 @@ struct Tape {
     /// Instructions that recompute signals without a slot of their own, for `peek`.
     probes: Vec<Ins>,
     probe_tables: Vec<u32>,
-    probe0: u32,
+    pub probe0: u32,
     /// Slots of the limbs of every signal, and of every assertion.
     signals: Vec<Vec<u32>>,
     fails: Vec<u32>,
@@ -581,11 +586,12 @@ fn compile(d: &Design) -> (Tape, Vec<u64>) {
         loads.entry(sel.v(limbs[r.next as usize][0])).or_default().push(i as u32);
     }
     let mut wakes: Vec<u32> = vec![];
+    let reg_flags = s.blocks.len().div_ceil(64) as u32;
     let mut wake = |x: u32| {
         let a = wakes.len() as u32;
         wakes.extend(&s.users[x as usize]);
         let b = wakes.len() as u32;
-        wakes.extend(loads.get(&x).into_iter().flatten());
+        wakes.extend(loads.get(&x).into_iter().flatten().map(|r| reg_flags * 64 + r));
         Wake { a, b, c: wakes.len() as u32 }
     };
     let source_wakes = (input0..sources).map(&mut wake).collect();
@@ -651,6 +657,7 @@ fn compile(d: &Design) -> (Tape, Vec<u64>) {
         blocks: s.blocks,
         exports: s.exports,
         wakes,
+        reg_flags,
         source_wakes,
         input0,
         reg0,
@@ -693,7 +700,8 @@ impl Tape {
         for w in self.exports.iter().map(|e| &e.wake).chain(&self.source_wakes) {
             assert!(w.a <= w.b && w.b <= w.c && w.c as usize <= self.wakes.len());
             assert!(self.wakes[w.a as usize..w.b as usize].iter().all(|&b| (b as usize) < self.blocks.len()));
-            assert!(self.wakes[w.b as usize..w.c as usize].iter().all(|&r| (r as usize) < d.regs.len()));
+            let regs = self.reg_flags * 64..self.reg_flags * 64 + d.regs.len() as u32;
+            assert!(self.wakes[w.b as usize..w.c as usize].iter().all(|r| regs.contains(r)));
         }
         self.exports.iter().for_each(|e| {
             ok(e.from);
@@ -766,38 +774,45 @@ pub struct FastSim {
     d: Arc<Design>,
     t: Tape,
     v: Vec<u64>,
-    /// Bit set of blocks to run.
-    dirty: Vec<u64>,
+    /// Bit set of blocks to run and registers whose next value changed since the last step; see `Tape::reg_flags`.
+    flags: Vec<u64>,
     any_dirty: bool,
+    /// Machine code of the blocks. It refers to `t.tables` and `mems`, which never change size.
+    code: Option<Code>,
     probes_stale: bool,
-    /// Registers whose next value changed since the last step.
-    pending: Vec<u32>,
-    spare: Vec<u32>,
-    loaded: Vec<u64>,
+    /// Scratch list for `step`: register slots and their new values.
+    loaded: Vec<(u32, u64)>,
     /// Registers were set behind the tape's back (reset, poke): compare them all in the next step.
     reload: bool,
     mems: Vec<SparseMem>,
     cycle: u64,
     failures: Vec<(u64, String)>,
     /// Blocks and instructions executed so far.
-    pub ran: (u64, u64),
+    ran: (u64, u64),
 }
 
 impl FastSim {
+    /// Uses machine code where available, else the interpreter.
     pub fn new(d: Arc<Design>) -> FastSim {
+        let mut s = FastSim::interpreted(d);
+        s.code = Code::new(&s.t, &s.mems);
+        s
+    }
+
+    /// Always interprets the tape. Slower, portable, same results.
+    pub fn interpreted(d: Arc<Design>) -> FastSim {
         let (t, v) = compile(&d);
         let mems = d.mems.iter().map(|m| SparseMem::with_contents(m.width, m.depth, &m.init)).collect();
         let n = t.blocks.len();
-        let mut dirty = vec![0; n.div_ceil(64)];
-        (0..n).for_each(|b| dirty[b / 64] |= 1 << (b % 64));
+        let mut flags = vec![0; t.reg_flags as usize + d.regs.len().div_ceil(64)];
+        (0..n).for_each(|b| flags[b / 64] |= 1 << (b % 64));
         FastSim {
             t,
             v,
-            dirty,
+            flags,
             any_dirty: true,
+            code: None,
             probes_stale: true,
-            pending: vec![],
-            spare: vec![],
             loaded: vec![],
             reload: true,
             mems,
@@ -808,9 +823,13 @@ impl FastSim {
         }
     }
 
-    /// (blocks, instructions, probe instructions, shared values) of the compiled tape.
-    pub fn tape_size(&self) -> (usize, usize, usize, usize) {
-        (self.t.blocks.len(), self.t.ins.len(), self.t.probes.len(), self.t.exports.len())
+    /// Size of the compiled tape and work done so far, for people.
+    pub fn profile(&self) -> String {
+        let t = &self.t;
+        let c = self.cycle.max(1) as f64;
+        let engine = self.code.as_ref().map_or("interpreter".into(), |c| format!("{} bytes of machine code", c.size()));
+        let size = format!("{} blocks, {} instructions, {} shared values, {engine}", t.blocks.len(), t.ins.len(), t.exports.len());
+        format!("{size}; per cycle {:.1} blocks, {:.0} instructions", self.ran.0 as f64 / c, self.ran.1 as f64 / c)
     }
 
     /// Direct access to memory contents (index as in `Design::mems`).
@@ -839,28 +858,29 @@ impl FastSim {
         let t = &self.t;
         let v = &mut self.v;
         let (mut nb, mut ni) = (0, 0);
-        for w in 0..self.dirty.len() {
+        for w in 0..t.reg_flags as usize {
             // Blocks only wake later ones, possibly in the same word.
-            while self.dirty[w] != 0 {
-                let b = w * 64 + self.dirty[w].trailing_zeros() as usize;
-                self.dirty[w] &= self.dirty[w] - 1;
+            while self.flags[w] != 0 {
+                let b = w * 64 + self.flags[w].trailing_zeros() as usize;
+                self.flags[w] &= self.flags[w] - 1;
                 // SAFETY: `Tape::validate` checked all indices; bits beyond `blocks.len()` are never set.
                 unsafe {
                     let bl = *t.blocks.get_unchecked(b);
-                    let ins = t.ins.get_unchecked(bl.i0 as usize..bl.i1 as usize);
                     nb += 1;
-                    ni += ins.len() as u64;
+                    ni += (bl.i1 - bl.i0) as u64;
+                    if let Some(c) = &self.code {
+                        c.run(b, v.as_mut_ptr(), self.flags.as_mut_ptr());
+                        continue;
+                    }
+                    let ins = t.ins.get_unchecked(bl.i0 as usize..bl.i1 as usize);
                     exec(ins, &t.tables, &self.mems, v, t.scratch as usize);
                     for e in t.exports.get_unchecked(bl.e0 as usize..bl.e1 as usize) {
                         let x = *v.get_unchecked(e.from as usize);
                         let old = v.get_unchecked_mut(e.to as usize);
                         if *old != x {
                             *old = x;
-                            for &k in t.wakes.get_unchecked(e.wake.a as usize..e.wake.b as usize) {
-                                *self.dirty.get_unchecked_mut(k as usize / 64) |= 1 << (k % 64);
-                            }
-                            if e.wake.b != e.wake.c {
-                                self.pending.extend_from_slice(t.wakes.get_unchecked(e.wake.b as usize..e.wake.c as usize));
+                            for &k in t.wakes.get_unchecked(e.wake.a as usize..e.wake.c as usize) {
+                                *self.flags.get_unchecked_mut(k as usize / 64) |= 1 << (k % 64);
                             }
                         }
                     }
@@ -880,17 +900,16 @@ impl FastSim {
         }
         *old = x;
         let w = self.t.source_wakes[(slot - self.t.input0) as usize];
-        for &k in &self.t.wakes[w.a as usize..w.b as usize] {
-            self.dirty[k as usize / 64] |= 1 << (k % 64);
+        for &k in &self.t.wakes[w.a as usize..w.c as usize] {
+            self.flags[k as usize / 64] |= 1 << (k % 64);
         }
         self.any_dirty |= w.a != w.b;
-        self.pending.extend_from_slice(&self.t.wakes[w.b as usize..w.c as usize]);
         self.probes_stale = true;
     }
 
     fn wake_readers(&mut self, mem: usize) {
         for &k in &self.t.mem_wakes[mem] {
-            self.dirty[k as usize / 64] |= 1 << (k % 64);
+            self.flags[k as usize / 64] |= 1 << (k % 64);
             self.any_dirty = true;
         }
         self.probes_stale = true;
@@ -934,7 +953,7 @@ impl FastSim {
 
     /// Loads all registers with values chosen by `f(leaf)`.
     fn load_all(&mut self, f: impl Fn(&FastSim, usize) -> u64) {
-        self.pending.clear();
+        self.flags[self.t.reg_flags as usize..].fill(0);
         let vals: Vec<u64> = (0..self.t.next.len()).map(|i| f(self, i)).collect();
         for (i, x) in vals.into_iter().enumerate() {
             self.set_source(self.t.reg0 + i as u32, x);
@@ -1050,14 +1069,17 @@ impl Sim for FastSim {
                 self.load_all(|s, i| s.v[s.t.next[i] as usize]);
             } else {
                 // Read all next values before changing any register: one may feed another directly.
-                let regs = std::mem::replace(&mut self.pending, std::mem::take(&mut self.spare));
-                self.loaded.clear();
-                self.loaded.extend(regs.iter().map(|&r| self.v[self.t.next[r as usize] as usize]));
-                for (k, &r) in regs.iter().enumerate() {
-                    self.set_source(self.t.reg0 + r, self.loaded[k]);
+                let mut regs = std::mem::take(&mut self.loaded);
+                let first = self.t.reg_flags as usize;
+                for (i, w) in self.flags[first..].iter_mut().enumerate() {
+                    while *w != 0 {
+                        let r = i * 64 + w.trailing_zeros() as usize;
+                        *w &= *w - 1;
+                        regs.push((self.t.reg0 + r as u32, self.v[self.t.next[r] as usize]));
+                    }
                 }
-                self.spare = regs;
-                self.spare.clear();
+                regs.drain(..).for_each(|(slot, x)| self.set_source(slot, x));
+                self.loaded = regs;
             }
         }
         self.cycle += 1;
