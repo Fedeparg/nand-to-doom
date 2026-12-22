@@ -1,0 +1,183 @@
+# Single source of truth for numeric constants shared by Rust and C.
+# Format: NAME = VALUE   # comment
+# Regenerate with tools/gendefs (outputs are committed; `make check` verifies they are in sync).
+# Changing anything here is a contract change: it needs a line in DECISIONS.md.
+
+# ---- memory map (physical) ----
+N2D_ROM_BASE        = 0x00001000   # boot ROM, reset PC
+N2D_ROM_SIZE        = 0x00010000
+N2D_TEST_BASE       = 0x00100000   # sifive_test-compatible finisher
+N2D_TEST_PASS       = 0x5555
+N2D_TEST_FAIL       = 0x3333       # | (code << 16)
+N2D_TEST_RESET      = 0x7777
+N2D_CLINT_BASE      = 0x02000000
+N2D_CLINT_MSIP      = 0x02000000
+N2D_CLINT_MTIMECMP  = 0x02004000
+N2D_CLINT_MTIME     = 0x0200bff8
+N2D_PLIC_BASE       = 0x0c000000
+N2D_PLIC_SIZE       = 0x04000000
+N2D_UART_BASE       = 0x10000000   # ns16550a subset, byte registers
+N2D_SYSINFO_BASE    = 0x10010000
+N2D_BLK_BASE        = 0x10011000
+N2D_FB_BASE         = 0x10012000   # framebuffer control
+N2D_AUDIO_BASE      = 0x10013000
+N2D_INPUT_BASE      = 0x10014000
+N2D_NET_BASE        = 0x10015000   # regs + TX buffer
+N2D_NET_RX_BASE     = 0x10016000   # RX buffer
+N2D_FBMEM_BASE      = 0x50000000   # framebuffer pixels
+N2D_FBMEM_SIZE      = 0x00400000
+N2D_RAM_BASE        = 0x80000000
+N2D_RAM_SIZE_DEFAULT = 0x08000000  # 128 MiB
+N2D_TIMEBASE_HZ_DEFAULT = 50000000
+
+# ---- PLIC interrupt sources ----
+N2D_IRQ_BLK   = 1   # reserved, BLK is synchronous in v1
+N2D_IRQ_NET   = 2
+N2D_IRQ_INPUT = 3
+N2D_IRQ_AUDIO = 4
+N2D_IRQ_FB    = 5
+N2D_IRQ_UART  = 10
+
+# ---- SYSINFO registers (offsets) ----
+N2D_SYSINFO_MAGIC       = 0x00
+N2D_SYSINFO_MAGIC_VALUE = 0x3144324e  # bytes 'N','2','D','1'
+N2D_SYSINFO_VERSION     = 0x04
+N2D_SYSINFO_RAM_SIZE    = 0x08
+N2D_SYSINFO_TIMEBASE_HZ = 0x0c
+N2D_SYSINFO_FEATURES    = 0x10
+N2D_SYSINFO_RTC_LO      = 0x14
+N2D_SYSINFO_RTC_HI      = 0x18
+N2D_FEAT_BLK   = 1
+N2D_FEAT_FB    = 2
+N2D_FEAT_AUDIO = 4
+N2D_FEAT_INPUT = 8
+N2D_FEAT_NET   = 16
+
+# ---- BLK registers ----
+N2D_BLK_CAPACITY = 0x00
+N2D_BLK_SECTOR   = 0x04
+N2D_BLK_CMD      = 0x08
+N2D_BLK_STATUS   = 0x0c
+N2D_BLK_BUFFER   = 0x200
+N2D_BLK_CMD_READ  = 1
+N2D_BLK_CMD_WRITE = 2
+N2D_BLK_CMD_FLUSH = 3
+N2D_BLK_STATUS_ERROR = 2
+N2D_SECTOR_SIZE  = 512
+
+# ---- FB registers ----
+N2D_FB_WIDTH      = 0x00
+N2D_FB_HEIGHT     = 0x04
+N2D_FB_PRESENT    = 0x08
+N2D_FB_SEQ        = 0x0c
+N2D_FB_VBL_CTRL   = 0x10
+N2D_FB_VBL_STATUS = 0x14
+N2D_FB_DEFAULT_WIDTH  = 640
+N2D_FB_DEFAULT_HEIGHT = 480
+N2D_FB_MAX_WIDTH  = 1024
+N2D_FB_MAX_HEIGHT = 768
+N2D_FB_VBL_HZ     = 60
+
+# ---- AUDIO registers ----
+N2D_AUDIO_RATE      = 0x00
+N2D_AUDIO_PUSH      = 0x04
+N2D_AUDIO_LEVEL     = 0x08
+N2D_AUDIO_WATERMARK = 0x0c
+N2D_AUDIO_CTRL      = 0x10
+N2D_AUDIO_FIFO_FRAMES = 8192
+N2D_AUDIO_DEFAULT_RATE = 22050
+
+# ---- INPUT registers / events ----
+N2D_INPUT_COUNT = 0x00
+N2D_INPUT_POP   = 0x04
+N2D_INPUT_CTRL  = 0x08
+N2D_INPUT_QUEUE = 256
+N2D_EV_KEY_DOWN    = 1
+N2D_EV_KEY_UP      = 2
+N2D_EV_MOUSE_MOVE  = 3
+N2D_EV_MOUSE_BTN   = 4
+N2D_EV_MOUSE_WHEEL = 5
+
+# ---- NET registers ----
+N2D_NET_MAC_LO = 0x00
+N2D_NET_MAC_HI = 0x04
+N2D_NET_TX_LEN = 0x08
+N2D_NET_RX_LEN = 0x0c
+N2D_NET_RX_ACK = 0x10
+N2D_NET_CTRL   = 0x14
+N2D_NET_TX_BUF = 0x800
+N2D_NET_MTU_FRAME = 1514
+
+# ---- disk image ----
+N2D_DISK_KERNEL_SECTOR_DEFAULT = 8
+N2D_DISK_FS_SECTOR_DEFAULT     = 16384
+
+# ---- user address space ----
+N2D_USER_TEXT_BASE = 0x00010000
+N2D_USER_STACK_TOP = 0x7ffff000
+N2D_PAGE_SIZE      = 4096
+
+# ---- system calls (a7). Numbers follow Linux asm-generic where the call exists. ----
+SYS_getcwd     = 17
+SYS_dup        = 23
+SYS_dup3       = 24
+SYS_fcntl      = 25
+SYS_ioctl      = 29
+SYS_mkdirat    = 34
+SYS_unlinkat   = 35
+SYS_renameat   = 38
+SYS_ftruncate  = 46
+SYS_chdir      = 49
+SYS_openat     = 56
+SYS_close      = 57
+SYS_pipe2      = 59
+SYS_getdents64 = 61
+SYS_lseek      = 62
+SYS_read       = 63
+SYS_write      = 64
+SYS_fstatat    = 79
+SYS_fstat      = 80
+SYS_fsync      = 82
+SYS_exit       = 93
+SYS_exit_group = 94
+SYS_nanosleep  = 101
+SYS_clock_gettime = 113
+SYS_kill       = 129
+SYS_sigaction  = 134
+SYS_sigprocmask = 135
+SYS_sigreturn  = 139
+SYS_uname      = 160
+SYS_getpid     = 172
+SYS_getppid    = 173
+SYS_socket     = 198
+SYS_bind       = 200
+SYS_listen     = 201
+SYS_accept     = 202
+SYS_connect    = 203
+SYS_getsockname = 204
+SYS_getpeername = 205
+SYS_sendto     = 206
+SYS_recvfrom   = 207
+SYS_setsockopt = 208
+SYS_getsockopt = 209
+SYS_shutdown   = 210
+SYS_brk        = 214
+SYS_munmap     = 215
+SYS_execve     = 221
+SYS_mmap       = 222
+SYS_wait4      = 260
+SYS_getrandom  = 278
+SYS_fork       = 1024
+SYS_poll       = 1025
+SYS_sync       = 1026
+SYS_reboot     = 1027
+
+# ---- ioctls ----
+N2D_IOC_FB_GETMODE = 0x4601   # arg: unsigned[2] {width,height}
+N2D_IOC_FB_SETMODE = 0x4602   # arg: unsigned[2]
+N2D_IOC_FB_PRESENT = 0x4603
+N2D_IOC_AUDIO_SETRATE = 0x4101 # arg: unsigned rate
+N2D_IOC_AUDIO_LEVEL   = 0x4102 # returns frames queued
+N2D_IOC_TTY_GETMODE = 0x5401   # returns flags
+N2D_IOC_TTY_SETMODE = 0x5402   # arg: flags (bit0 raw, bit1 no echo)
+N2D_IOC_TTY_GETSIZE = 0x5403   # arg: unsigned short[2] {rows,cols}

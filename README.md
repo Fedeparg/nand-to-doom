@@ -1,3 +1,4 @@
 # nand-to-doom
 
-Work in progress. The full brief is in [docs/BRIEF.md](docs/BRIEF.md) (Spanish).
+A whole computer from scratch, from the logic gate to Doom, running in a browser tab.
+See `docs/BRIEF.md` (the commission, in Spanish), `docs/contracts/` and `STATUS.md`.
