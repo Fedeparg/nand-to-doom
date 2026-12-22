@@ -19,11 +19,18 @@ void n2_crc_init(uint32_t *table)
             c = (c & 1) ? (c >> 1) ^ 0xEDB88320u : c >> 1;
         table[i] = c;
     }
+    for (; i < CRC_TABLE; i++)
+        table[i] = table[i - 256] >> 8 ^ table[table[i - 256] & 0xFF];
 }
 
 uint32_t n2_crc(const uint32_t *table, const uint8_t *p, size_t n)
 {
     uint32_t c = 0xFFFFFFFFu;
+    /* Four bytes at a time: table[256 * k + b] is b followed by k zero bytes. */
+    for (; n >= 4; n -= 4, p += 4) {
+        c ^= get32(p);
+        c = table[768 + (c & 0xFF)] ^ table[512 + (c >> 8 & 0xFF)] ^ table[256 + (c >> 16 & 0xFF)] ^ table[c >> 24];
+    }
     while (n--)
         c = table[(c ^ *p++) & 0xFF] ^ (c >> 8);
     return c ^ 0xFFFFFFFFu;

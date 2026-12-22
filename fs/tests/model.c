@@ -201,6 +201,16 @@ void m_clone(struct model *dst, const struct model *src)
     }
 }
 
+void m_thaw(struct model *m)
+{
+    int i, p;
+    for (i = 0; i < m->cap; i++)
+        for (p = 0; p < m->n[i].npages; p++) {
+            m->n[i].pages[p].slot = realloc(m->n[i].pages[p].slot, M_SLOTS * sizeof(struct mslot));
+            CHECK(m->n[i].pages[p].slot);
+        }
+}
+
 static void destroy(struct model *m, int i)
 {
     struct mnode *n = &m->n[i];
@@ -619,6 +629,14 @@ int m_truncate(struct model *m, int node, uint32_t size)
     set_blocks(m, f, mapped_blocks(d));
     f->mtime = f->ctime = m->clock;
     return 0;
+}
+
+void m_set_bytes(struct model *m, int node, const uint8_t *bytes)
+{
+    struct mnode *n = &m->n[node];
+    uint32_t size = n->data->size;
+    if (size && memcmp(n->data->bytes, bytes, size) != 0)
+        memcpy(data_own(n, size)->bytes, bytes, size);
 }
 
 void m_hold(struct model *m, int node)

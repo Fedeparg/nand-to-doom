@@ -16,7 +16,7 @@ static const struct profile profiles[] = {
 };
 
 static unsigned long ncheck_clean, ncheck_bad, nmount_ok, nmount_bad, nops, neio;
-static uint32_t crc_table[256];
+static uint32_t crc_table[CRC_TABLE];
 
 static void poke32(struct ramdev *d, uint32_t blk, uint32_t off, uint32_t v)
 {

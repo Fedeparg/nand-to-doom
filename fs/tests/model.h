@@ -56,7 +56,8 @@ struct model {
 
 void m_init(struct model *m, int cap, uint32_t blocks, uint32_t inodes, int64_t now);
 void m_free(struct model *m);
-void m_clone(struct model *dst, const struct model *src);
+void m_clone(struct model *dst, const struct model *src);   /* compact: only for comparing */
+void m_thaw(struct model *m);                               /* make a clone modifiable */
 
 int m_lookup(struct model *m, int dir, const char *name, int len);   /* node or -errno */
 int m_create(struct model *m, int dir, const char *name, int len, uint32_t mode, uint32_t uid, uint32_t gid,
@@ -69,6 +70,7 @@ long m_read(struct model *m, int node, uint32_t off, uint8_t *buf, uint32_t n);
 int m_truncate(struct model *m, int node, uint32_t size);
 void m_hold(struct model *m, int node);
 void m_release(struct model *m, int node);
+void m_set_bytes(struct model *m, int node, const uint8_t *bytes);  /* same size */
 int m_is_dir(const struct model *m, int node);
 int m_is_reg(const struct model *m, int node);
 

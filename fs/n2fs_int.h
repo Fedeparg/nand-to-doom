@@ -27,6 +27,7 @@
 #define MAGIC_ORPHAN 0x524F324Eu
 #define DESC_ENTRIES 508u
 #define ORPHAN_SLOTS 1023u
+#define CRC_TABLE 1024u            /* 4 x 256, for n2_crc */
 
 #define DIR_HDR 16u
 #define DIR_SLOT 12u
@@ -145,7 +146,7 @@ struct n2fs {
     struct held *held[HELD_BUCKETS];
     uint8_t *scratch;              /* one block */
     uint8_t *descbuf;              /* one block */
-    uint32_t crc_table[256];
+    uint32_t crc_table[CRC_TABLE];
 };
 
 /* ---- in-memory inode ---- */

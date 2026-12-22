@@ -528,6 +528,10 @@ static int check_bitmaps(struct check *c)
             return r;
         for (i = 0; i < BITS_PER_BLOCK; i++) {
             blk = m * BITS_PER_BLOCK + i;
+            if (blk >= g->total && (i & 7) == 0 && b->data[i >> 3] == 0xFF) {
+                i += 7;
+                continue;
+            }
             have = bit(b->data, i);
             want = !n2_blk_ok(c->fs, blk) || bit(c->claimed, blk);
             if (n2_blk_ok(c->fs, blk)) {

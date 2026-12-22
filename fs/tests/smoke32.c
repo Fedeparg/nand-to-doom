@@ -8,7 +8,7 @@
 static uint8_t disk[SECTORS * 512];
 static uint32_t heap[1200000];     /* bytes / 4 */
 static uint32_t heap_top, live;
-static uint32_t crc_table[256];
+static uint32_t crc_table[CRC_TABLE];
 
 #ifdef HOST
 #include <stdio.h>
