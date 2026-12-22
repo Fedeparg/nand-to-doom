@@ -4,7 +4,7 @@
 SUITES := rv32ui rv32um rv32ua rv32mi rv32si
 CC     := riscv64-unknown-elf-gcc
 CFLAGS := -march=rv32ima_zicsr_zifencei -mabi=ilp32 -static -mcmodel=medany -fvisibility=hidden \
-          -nostdlib -nostartfiles -I$(SRC)/isa/macros/scalar
+          -nostdlib -nostartfiles -Wl,--no-warn-rwx-segments -I$(SRC)/isa/macros/scalar
 VENV   := $(SRC)/env/v
 HERE   := $(dir $(lastword $(MAKEFILE_LIST)))
 

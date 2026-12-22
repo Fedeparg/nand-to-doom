@@ -12,7 +12,7 @@ cp -r web/dist/. web/test/*.html "$site/"
 tools/dk sh -ec '
 for p in pattern spin; do
     riscv64-unknown-elf-gcc -march=rv32ima_zicsr_zifencei -mabi=ilp32 -mno-relax -nostdlib -static \
-        -Iinclude -Wl,-Ttext=0x80000000 -Wl,--build-id=none web/test/$p.S -o '"$site"'/$p.elf
+        -Iinclude -Wl,-n,-Ttext=0x80000000 -Wl,--build-id=none web/test/$p.S -o '"$site"'/$p.elf
 done'
 
 python3 -I tools/serve "$site" 0 >"$site/serve.log" 2>&1 &
@@ -25,10 +25,10 @@ for _ in $(seq 50); do
 done
 
 if [ "${1:-}" = --bench ]; then
-    CHROME_TIMEOUT=100 tools/chrome-dump "${url}bench.html" --wait-ms 60000 | grep -E "MIPS|RUNNING"
+    CHROME_TIMEOUT=100 tools/chrome-dump "${url}bench.html" --wait-ms 60000 | sed -n 's/.*<pre id="result">\([^<]*\).*/\1/p'
     exit
 fi
-tools/chrome-dump "${url}test.html" --wait-ms 30000 >"$site/dom.html"
+CHROME_TIMEOUT=60 tools/chrome-dump "${url}test.html" --wait-ms 30000 >"$site/dom.html"
 sed -n '/<pre id="result">/,/<\/pre>/p' "$site/dom.html" | sed 's/<[^>]*>//g'
 tools/chrome-shot "${url}index.html?kernel=pattern.elf&deterministic=1" "$site/page.png" --wait-ms 3000
 grep -q '^PASS' "$site/dom.html"

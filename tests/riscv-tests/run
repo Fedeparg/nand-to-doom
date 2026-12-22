@@ -7,7 +7,7 @@
 # Halt protocol: upstream's own. Tests write (case << 1 | 1) to the ELF symbol `tohost`; the
 # emulator's --tohost option watches it (1 = pass). The sources and environments are unmodified.
 #
-# RISCV_TESTS selects the checkout (default: third_party/riscv-tests of this tree or the main one).
+# The suite is read from $N2D_THIRD_PARTY (default: the main checkout's third_party).
 # Exclusions, with reasons, are in exclude.txt. They are run too: one that passes is reported.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -16,21 +16,17 @@ verbose=0
 [ "${1:-}" = -v ] && { verbose=1; shift; }
 pattern=${1:-*}
 
-main=$(dirname "$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)")
-for d in "${RISCV_TESTS:-}" "$root/third_party/riscv-tests" "$main/third_party/riscv-tests"; do
-    [ -n "$d" ] && [ -f "$d/isa/Makefile" ] && { src=$d; break; }
-done
-if [ -z "${src:-}" ]; then
+third_party=${N2D_THIRD_PARTY:-$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)/../third_party}
+src=$(realpath -m "$third_party/riscv-tests")
+if [ ! -f "$src/isa/Makefile" ]; then
     echo "riscv-tests not found: run tools/third_party/fetch riscv-tests" >&2
     exit 2
 fi
 
 out=$root/build/riscv-tests
 rm -rf "$out"
-mkdir -p "$out/src" "$out/elf"
-# The container only sees this tree.
-cp -r "$src/isa" "$src/env" "$out/src/"
-(cd "$root" && tools/dk make -s -j3 -f "$here/build.mk" SRC="$out/src" OUT="$out/elf")
+mkdir -p "$out/elf"
+(cd "$root" && tools/dk make -s -j3 -f "$here/build.mk" SRC="$src" OUT="$out/elf")
 (cd "$root" && cargo build -q --release -p n2d-emu)
 emu=$root/target/release/n2d-emu
 
@@ -44,9 +40,8 @@ failures=() notes=()
 while read -r t; do
     # shellcheck disable=SC2053  # the pattern is meant to glob
     [[ $t == $pattern ]] || continue
-    suite=${t%-*-*}
-    env=${t#"$suite"-}
-    row=$suite-${env%%-*}
+    IFS=- read -r suite env _ <<<"$t"
+    row=$suite-$env
     pass[$row]=${pass[$row]:-0} fail[$row]=${fail[$row]:-0} excluded[$row]=${excluded[$row]:-0}
     status=0
     timeout 20 "$emu" --kernel "$out/elf/$t" --tohost --fast --deterministic --max-instr 20000000 \
