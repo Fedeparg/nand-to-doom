@@ -16,7 +16,7 @@ The IR and the pass interface are in [IR.md](IR.md).
 `ncc` runs each stage with our tool if it sits next to `ncc` in `build/host/bin` (`ncpp`, `ncc1`, `nas`,
 `nld`), otherwise with the GNU one. `NCC_TOOLCHAIN=gnu|n2d` forces all stages, `NCC_CPP`, `NCC_AS`, `NCC_LD`
 (`gnu`, `n2d` or a path) one of them. `NCC_DK` is the `tools/dk` to use (`none` inside the container).
-`NCC_SYSROOT` defaults to `build/sysroot` (`usr/include`, `usr/lib/{crt0.o,libc.a}`).
+`NCC_SYSROOT` defaults to `build/target` (`include/`, `lib/{crt0.o,libc.a,librt.a}`), or `/usr` when installed in `/bin`.
 
 ## Language
 

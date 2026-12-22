@@ -6,7 +6,7 @@
  *
  * Without a choice, our tool is used if it is installed next to ncc and the GNU
  * one otherwise. GNU binutils run through tools/dk (NCC_DK overrides its path).
- * NCC_SYSROOT: directory holding usr/include and usr/lib. -v shows the commands. */
+ * NCC_SYSROOT: directory holding include/ and lib/. -v shows the commands. */
 #define _POSIX_C_SOURCE 200809L
 #include <stdio.h>
 #include <stdlib.h>
@@ -291,9 +291,9 @@ int main(int argc, char **argv)
     if (out && mode != 'l' && nsrc > 1)
         die("-o with several files needs linking", NULL);
     if (!sysroot)
-        sysroot = strcmp(bindir, "/bin/") == 0 ? "" : join(bindir, "../../sysroot");
-    inc = join(sysroot, "/usr/include");
-    lib = join(sysroot, "/usr/lib");
+        sysroot = strcmp(bindir, "/bin/") == 0 ? "/usr" : join(bindir, "../../target");
+    inc = join(sysroot, "/include");
+    lib = join(sysroot, "/lib");
 
     for (i = 0; i < inputs.n && rc == 0; i++) {
         const char *in = inputs.v[i], *cur = in, *final;
@@ -419,6 +419,7 @@ int main(int argc, char **argv)
         if (!nostdlib) {
             add(&cmd, join("-L", lib));
             add(&cmd, "-lc");
+            add(&cmd, "-lrt");
         }
         rc = run(&cmd);
     }
