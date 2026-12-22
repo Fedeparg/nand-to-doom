@@ -4,6 +4,7 @@ Updated by the orchestrator at every merge. A new session must be able to contin
 `DECISIONS.md`, `docs/BRIEF.md` and `docs/contracts/`.
 
 ## Works (with the command that proves it)
+- Runtime library `libc/rt` (71 functions, 0 mismatches against the host FPU over 100M vectors per op): `tools/heavy timeout 300 make -C libc/rt check` (needs `tools/dk`, arriving with infra).
 - Contracts v1 fixed: `docs/contracts/{MACHINE,SOFTWARE,WASM,HDL}.md`, `contracts/n2d.def`, `include/n2d/abi.h`. `tools/gendefs --check`.
 
 ## In progress
@@ -15,7 +16,6 @@ Wave 1, launched 2026-12-23 ~00:30, one agent per team, each on its own worktree
 - binutils (Sonnet): `cc/as`, `cc/ld`, `cc/ar`.
 - preprocessor (Sonnet): `cc/cpp`.
 - libc (Sonnet): `libc/` except `libc/rt`, `libc/math`.
-- runtime (Sonnet): `libc/rt` (soft-float, 64-bit helpers).
 - kernel (Opus high): `kernel/`, `rom/`, `user/mini`, `tests/kernel`.
 - file system (Opus medium): `fs/`, `docs/contracts/FS.md`.
 
