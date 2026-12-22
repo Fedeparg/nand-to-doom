@@ -133,3 +133,25 @@ pub fn run(a: &Asm) -> Machine {
     assert_eq!(m.run(1_000_000), Status::HaltOk, "pc {:#x} mcause {:#x} mtval {:#x}", m.pc(), m.csr(0x342), m.csr(0x343));
     m
 }
+
+/// Minimal ELF32 executable: one RWX segment holding `a`, entered at its start.
+pub fn elf(a: &Asm, addr: u32, bss: u32) -> Vec<u8> {
+    let code = a.bytes();
+    let mut f = b"\x7fELF\x01\x01\x01\0\0\0\0\0\0\0\0\0".to_vec();
+    let half = |f: &mut Vec<u8>, v: u16| f.extend(v.to_le_bytes());
+    let word = |f: &mut Vec<u8>, v: u32| f.extend(v.to_le_bytes());
+    half(&mut f, 2); // ET_EXEC
+    half(&mut f, 243); // EM_RISCV
+    for v in [1, addr, 52, 0, 0] {
+        word(&mut f, v); // version, entry, phoff, shoff, flags
+    }
+    for v in [52, 32, 1, 40, 0, 0] {
+        half(&mut f, v); // ehsize, phentsize, phnum, shentsize, shnum, shstrndx
+    }
+    let size = code.len() as u32;
+    for v in [1, 84, addr, addr, size, size + bss, 7, 4096] {
+        word(&mut f, v);
+    }
+    f.extend(code);
+    f
+}

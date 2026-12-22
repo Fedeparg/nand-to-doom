@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>speed</title>
+<pre id="result">RUNNING</pre>
+<script type="module">
+// Raw interpreter speed. Headless Chrome virtualises its own clocks, so real time is read from
+// the Date header of the web server: count instructions between two changes of the second.
+import { Machine } from "./js/machine.js";
+const second = () => {
+  const x = new XMLHttpRequest();
+  x.open("HEAD", "bench.html", false);
+  x.send();
+  return Date.parse(x.getResponseHeader("Date")) / 1000;
+};
+const m = await Machine.load("n2d_emu.wasm", { ram: 16 << 20, timebase: 50000000, deterministic: true });
+m.loadElf(new Uint8Array(await (await fetch("spin.elf")).arrayBuffer()));
+const CHUNK = 5000000;
+m.run(CHUNK * 20); // let the JIT settle
+let start = second();
+while (second() === start) m.run(CHUNK);
+start = second();
+let count = 0;
+let now = start;
+while (now < start + 5) {
+  m.run(CHUNK);
+  count += CHUNK;
+  now = second();
+}
+document.getElementById("result").textContent = `MIPS ${(count / 1e6 / (now - start)).toFixed(0)}`;
+</script>
