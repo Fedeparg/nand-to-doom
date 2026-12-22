@@ -129,13 +129,13 @@ test: host-check qemu-test
 # of the POSIX layer is only compiled and linked (tests/link) until it can run
 # on our kernel.
 RTLIB  := $(TDIR)/lib/librt.a
-TESTS  := $(basename $(notdir $(wildcard tests/target/*.c)))
+TESTS  := $(basename $(notdir $(wildcard tests/qemu/*.c)))
 TBUILD := $(TDIR)/libc-tests
 TLINK  = $(CC) $(CFLAGS) -nostdlib -static -I$(TDIR)/include $(CRT0)
 
 $(RTLIB): rt ;
 
-$(TBUILD)/%: tests/target/%.c $(LIB) $(CRT0) $(RTLIB) headers
+$(TBUILD)/%: tests/qemu/%.c $(LIB) $(CRT0) $(RTLIB) headers
 	@mkdir -p $(@D)
 	$(TLINK) $< $(LIB) $(RTLIB) $(LIB) -o $@
 

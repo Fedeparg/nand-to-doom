@@ -1,10 +1,10 @@
 #!/bin/sh
 # Run each test program under qemu-riscv32 and compare stdout and exit status
-# with tests/target/NAME.out and NAME.status (default 0). NAME.in feeds stdin.
+# with tests/qemu/NAME.out and NAME.status (default 0). NAME.in feeds stdin.
 # usage (from libc/): run-qemu.sh BUILDDIR NAME...
 dir=$1
 shift
-src=tests/target
+src=tests/qemu
 pass=0
 fail=0
 for t in "$@"; do
