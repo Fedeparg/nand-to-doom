@@ -105,7 +105,7 @@ static uint64_t pack(const struct big *q, int e2, int sticky, const struct fmt *
     int bits = big_bits(q);
     int top = bits + e2;           /* value is in [2^(top-1), 2^top) */
     int lsb = top - f->mant;       /* exponent of the result's lowest bit */
-    int drop, i, half = 0;
+    int drop, i, half = 0, tiny = 0;
     uint64_t m = 0;
     uint64_t inf = (uint64_t)(2 * f->bias + 1) << (f->mant - 1);
 
@@ -113,8 +113,18 @@ static uint64_t pack(const struct big *q, int e2, int sticky, const struct fmt *
         errno = ERANGE;
         return inf;
     }
-    if (lsb < f->emin)
+    if (lsb < f->emin) {
+        /* Underflow is judged as the hardware does, after rounding to full
+         * precision: only a value that would round up to the smallest normal
+         * number (mant + 1 leading ones) escapes. */
+        tiny = 1;
+        if (top == f->emin + f->mant - 1 && bits > f->mant) {
+            for (i = bits - 1; i >= bits - f->mant - 1 && big_bit(q, i); i--)
+                ;
+            tiny = i >= bits - f->mant - 1;
+        }
         lsb = f->emin;
+    }
     drop = lsb - e2;
     for (i = bits - 1; i >= drop && i >= 0; i--)
         m = (m << 1) | (uint64_t)big_bit(q, i);
@@ -131,15 +141,14 @@ static uint64_t pack(const struct big *q, int e2, int sticky, const struct fmt *
     }
     if (half && (sticky || (m & 1)))
         m++;
+    if (tiny && (half || sticky))
+        errno = ERANGE;
     if (m >> f->mant) {
         m >>= 1;
         lsb++;
     }
     if (!(m >> (f->mant - 1))) {
-        /* subnormal or zero: exponent field 0 */
-        if (half || sticky)
-            errno = ERANGE;
-        return m;
+        return m;       /* subnormal or zero: exponent field 0 */
     }
     {
         int biased = lsb + f->mant - 1 + f->bias;

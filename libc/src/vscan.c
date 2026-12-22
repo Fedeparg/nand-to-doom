@@ -12,15 +12,12 @@ enum { L_NONE, L_HH, L_H, L_L, L_LL, L_J, L_Z, L_T, L_BIGL };
 struct reader {
     struct __source *src;
     int count;              /* characters consumed */
-    int eof;
 };
 
 static int rd(struct reader *r)
 {
     int c = r->src->get(r->src);
-    if (c < 0)
-        r->eof = 1;
-    else
+    if (c >= 0)
         r->count++;
     return c;
 }
@@ -203,10 +200,10 @@ int __vscan(struct __source *src, const char *fmt, va_list args)
     struct reader r;
     va_list ap;
     int assigned = 0, converted = 0;
+    int no_input = 0;       /* input failure, as opposed to matching failure */
 
     r.src = src;
     r.count = 0;
-    r.eof = 0;
     va_copy(ap, args);
     while (*fmt) {
         int suppress = 0, width = 0, len = L_NONE, c;
@@ -221,6 +218,7 @@ int __vscan(struct __source *src, const char *fmt, va_list args)
         if (*fmt != '%') {
             c = rd(&r);
             if (c != (unsigned char)*fmt) {
+                no_input = c < 0;
                 unrd(&r, c);
                 goto fail;
             }
@@ -271,6 +269,7 @@ int __vscan(struct __source *src, const char *fmt, va_list args)
         if (conv == '%') {
             c = rd(&r);
             if (c != '%') {
+                no_input = c < 0;
                 unrd(&r, c);
                 goto fail;
             }
@@ -281,8 +280,10 @@ int __vscan(struct __source *src, const char *fmt, va_list args)
             int n = width ? width : 1, i;
             for (i = 0; i < n; i++) {
                 c = rd(&r);
-                if (c < 0)
+                if (c < 0) {
+                    no_input = !i;
                     goto fail;
+                }
                 if (out)
                     out[i] = (char)c;
             }
@@ -301,6 +302,7 @@ int __vscan(struct __source *src, const char *fmt, va_list args)
             while (left-- > 0) {
                 c = rd(&r);
                 if (c < 0 || !set[c]) {
+                    no_input = !n && c < 0;
                     unrd(&r, c);
                     break;
                 }
@@ -320,8 +322,10 @@ int __vscan(struct __source *src, const char *fmt, va_list args)
             f.len = 0;
             f.left = width ? width : INT_MAX;
             f.c = rd(&r);
-            if (f.c < 0)
+            if (f.c < 0) {
+                no_input = 1;
                 goto fail;
+            }
             switch (conv) {
             case 'd': ok = collect_int(&f, 10, &base); break;
             case 'i': ok = collect_int(&f, 0, &base); break;
@@ -370,6 +374,6 @@ int __vscan(struct __source *src, const char *fmt, va_list args)
     return assigned;
 fail:
     va_end(ap);
-    /* EOF only if input ran out before the first conversion completed */
-    return (r.eof && !converted) ? -1 : assigned;
+    /* EOF only for an input failure before the first conversion completed */
+    return (no_input && !converted) ? -1 : assigned;
 }
