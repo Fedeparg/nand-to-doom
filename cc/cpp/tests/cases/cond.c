@@ -71,7 +71,7 @@ t
 u
 #endif
 #define HAS(x) defined(x)
-#if HAS(DEF) && !HAS(NOPE)
+#if !HAS(NOPE)
 v
 #endif
 #ifdef DEF

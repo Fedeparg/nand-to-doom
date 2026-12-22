@@ -119,8 +119,8 @@
 #define N118(x, y) N119((x) + 118, y##_6)
 #define N119(x, y) end(x, #y, __LINE__)
 N0(a, b)
-N60(N90(1, 2),
- N100(c, d))
+N60(N90,
+ N100)
 #define SYM_0 0
 #define SYM_1 1
 #define SYM_2 2

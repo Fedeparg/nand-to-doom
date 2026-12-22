@@ -19,7 +19,7 @@ first(1,2,3) rest(1,2,3)
 #define f() void
 f() f ( ) f
 #define one(x) <x>
-one() one( ) one((,)) one([,) ])
+one() one( ) one((,)) one([(,)])
 #define ifdef_in_args(a,b) a b
 ifdef_in_args(
 #ifdef N

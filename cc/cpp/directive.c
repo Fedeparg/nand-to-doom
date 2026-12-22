@@ -541,17 +541,17 @@ static void directive_pragma(int lineno) {
     read_line(&line);
     if (line.n == 1 && !strcmp(line.v[0].s->name, "once"))
         pragma_once_current();
-    else
+    else if (!macro_stack_pragma(line.v, line.n))
         out_pragma(line.v, line.n, lineno);
     tv_free(&line);
 }
 
 static const char *const directive_names[] = {
     "define", "undef", "include", "if",    "ifdef",   "ifndef", "elif",
-    "else",   "endif", "line",    "error", "warning", "pragma"};
+    "else",   "endif", "line",    "error", "warning", "pragma", "ident"};
 
 enum { D_DEFINE, D_UNDEF, D_INCLUDE, D_IF, D_IFDEF, D_IFNDEF, D_ELIF, D_ELSE, D_ENDIF, D_LINE,
-       D_ERROR, D_WARNING, D_PRAGMA, D_COUNT };
+       D_ERROR, D_WARNING, D_PRAGMA, D_IDENT, D_COUNT };
 
 /* Handle the directive introduced by hash. Returns 0 if, in assembler mode,
  * the '#' turns out to be ordinary text. */
@@ -674,6 +674,9 @@ static int directive(const Tok *hash) {
         break;
     case D_WARNING:
         message_directive("warning", 0, lineno);
+        break;
+    case D_IDENT: /* GNU: an object file comment nobody needs */
+        discard_line();
         break;
     default:
         directive_pragma(lineno);

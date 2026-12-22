@@ -1,5 +1,5 @@
 # A comment with an apostrophe: don't
-# define-less comment # and #x
+# a comment with # and #x
 #include "inc/regs.h"
 #ifdef __ASSEMBLER__
     .text

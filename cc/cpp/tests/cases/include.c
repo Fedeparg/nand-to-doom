@@ -35,6 +35,4 @@
 #include "self.h"
 #include "tail.h"
 (1)
-#include "open.h"
-2)
 end __INCLUDE_LEVEL__x

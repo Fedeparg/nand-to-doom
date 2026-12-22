@@ -117,6 +117,8 @@ size_t lex_span(const char *s, int *kind);
 extern int if_mode; /* handle the "defined" operator */
 void macro_define(TokVec *line, int lineno);
 void macro_undef(Sym *name, int lineno);
+/* #pragma push_macro("name") / pop_macro: returns 1 if the line was one. */
+int macro_stack_pragma(const Tok *t, int n);
 void macro_builtin(const char *name, int builtin);
 void next_expanded(Tok *t);
 /* Fully macro expand a token list in isolation. */

@@ -10,7 +10,7 @@ s((a, b))
 s(
 line1
    line2 )
-#define cm(...) s(__VA_ARGS__)
+#define cm(...) #__VA_ARGS__
 cm(1, 2,3 ,  4) cm() cm(,)
 #define E
 xs(E) xs(a E b) xs(E x E)

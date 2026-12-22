@@ -229,7 +229,7 @@ static void handle_pragma_operator(const Tok *op) {
     source_free(&src);
     if (line.n == 1 && !strcmp(line.v[0].s->name, "once"))
         pragma_once_current();
-    else
+    else if (!macro_stack_pragma(line.v, line.n))
         out_pragma(line.v, line.n, op->line);
     tv_free(&line);
     free(b.s);

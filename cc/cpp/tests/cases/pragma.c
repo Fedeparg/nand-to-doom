@@ -10,3 +10,20 @@ _Pragma(L"wide one") z
 #if 0
 #error not reached
 #endif
+#ident "something"
+#define M 1
+#pragma push_macro("M")
+#undef M
+#define M 2
+M
+_Pragma("push_macro(\"M\")")
+#undef M
+M
+#pragma pop_macro("M")
+M
+#pragma pop_macro("M")
+M
+#pragma push_macro("UNDEFINED_ONE")
+#define UNDEFINED_ONE 3
+#pragma pop_macro("UNDEFINED_ONE")
+UNDEFINED_ONE

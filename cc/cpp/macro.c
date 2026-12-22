@@ -341,8 +341,9 @@ static int collect_args(Macro *m, Arg *args, int *va_given, const Tok *name) {
                  name->s->name);
         return 0;
     }
-    /* "F()" for a macro with only "..." passes no variable arguments. */
-    if (m->variadic && m->nparams == 1 && !total)
+    /* "F()" for a macro with only "..." is one empty argument in strict C, and
+     * no argument at all in GCC's GNU mode, which is what assembly gets. */
+    if (m->variadic && m->nparams == 1 && !total && asm_mode)
         *va_given = 0;
     return 1;
 }
@@ -598,6 +599,44 @@ fail:
     free(m->body);
     free(m->param_of);
     free(m);
+}
+
+typedef struct Saved {
+    struct Saved *next;
+    Sym *name;
+    Macro *macro;
+} Saved;
+
+static Saved *saved_macros;
+
+int macro_stack_pragma(const Tok *t, int n) {
+    int push;
+    Sym *name;
+    Saved *s, **link;
+
+    if (n != 4 || t[0].kind != TK_IDENT || !is_punct(&t[1], "(") || t[2].kind != TK_STR ||
+        t[2].s->name[0] != '"' || !is_punct(&t[3], ")"))
+        return 0;
+    push = strcmp(t[0].s->name, "push_macro") == 0;
+    if (!push && strcmp(t[0].s->name, "pop_macro") != 0)
+        return 0;
+    name = intern(t[2].s->name + 1, t[2].s->len - 2);
+    if (push) {
+        s = xmalloc(sizeof *s);
+        s->name = name;
+        s->macro = name->macro;
+        s->next = saved_macros;
+        saved_macros = s;
+        return 1;
+    }
+    for (link = &saved_macros; (s = *link) != NULL; link = &s->next)
+        if (s->name == name) {
+            name->macro = s->macro;
+            *link = s->next;
+            free(s);
+            break;
+        }
+    return 1;
 }
 
 void macro_undef(Sym *name, int lineno) {

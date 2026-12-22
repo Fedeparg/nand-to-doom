@@ -21,6 +21,8 @@ TARGET_DEFINES = ["-D__riscv=1", "-D__riscv_xlen=32", "-D__ILP32__=1", "-D__n2d_
                   "-D__CHAR_UNSIGNED__=1"]
 ENV = dict(os.environ, SOURCE_DATE_EPOCH="0", LC_ALL="C")
 TIMEOUT = 30
+# what glibc's headers need to know about the machine they describe
+HOST_DEFINES = ["-U__ILP32__", "-D__x86_64__=1", "-D__LP64__=1"]
 
 MARKER = re.compile(r'^# (\d+) "((?:\\.|[^"\\])*)"((?: \d)*)$')
 TOKEN = re.compile(r'''
@@ -132,7 +134,12 @@ def directed(s):
     cases = os.path.join(HERE, "cases")
     for p in sorted(glob.glob(cases + "/*.[cS]")):
         name = os.path.basename(p)
+        before = s.rejected.get("directed", 0)
         s.diff("directed", name, flags_of(p), cases, name)
+        rejected = s.rejected.get("directed", 0) - before
+        if rejected != name.startswith("err_"):
+            s.failures.append(("directed", name, "a case named err_* must be rejected by "
+                               "both, and no other case may be"))
 
 
 def repo_files(s):
@@ -142,7 +149,7 @@ def repo_files(s):
         if rel.startswith("cc/cpp/tests/"):
             continue
         d = os.path.dirname(rel)
-        flags = ["-Iinclude"] + (["-I" + d] if d else [])
+        flags = ["-Iinclude"] + (["-I" + d] if d else []) + host_header_flags() + HOST_DEFINES
         for extra in ("libc/include", "kernel/include", "kernel", "fs", "net"):
             if os.path.isdir(os.path.join(ROOT, extra)):
                 flags.append("-I" + extra)
@@ -190,7 +197,13 @@ def system_headers(s):
         for name, text in units:
             with open(os.path.join(tmp, "h.c"), "w") as f:
                 f.write(text)
-            s.diff("sys-headers", "h.c", flags + ["-D__x86_64__=1", "-D__LP64__=1"], tmp, name)
+            s.diff("sys-headers", "h.c", flags + HOST_DEFINES, tmp, name)
+
+
+# Cases ncpp does not claim to handle, each with the reason.
+EXCLUDED = {
+    "950919-1.c": "GNU #assert syntax (#if x#cpu(m68k)), a removed extension",
+}
 
 
 def external(s, quick):
@@ -214,9 +227,12 @@ def external(s, quick):
             picked = sorted(n for n in names if n.endswith((".c", ".S")))
             if quick:
                 picked = picked[::25]
-            headers = host_header_flags() + ["-D__x86_64__=1", "-D__LP64__=1"]
+            headers = host_header_flags() + HOST_DEFINES
             for n in picked:
                 seen += 1
+                if n in EXCLUDED:
+                    print("excluded: %s: %s" % (n, EXCLUDED[n]))
+                    continue
                 s.diff(group, n, headers, d, os.path.join(d, n))
     if not seen:
         print("note: no external preprocessor/C corpus found under", dirs[0])

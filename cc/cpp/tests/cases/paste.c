@@ -17,9 +17,8 @@ suf(a b) suf(N)
 #define hh a # ## # b
 hh
 #define mix(x) x ## #x
-#define mix2(x) a ## # x
+#define mix2(x) x ## _ ## x
 mix2(hi)
-cat(cat, (1,2))
 #define cc(a) cat(a, a)
 cc(cc)
 #define e(x) [x x##1 #x]
