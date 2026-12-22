@@ -33,7 +33,7 @@ def judge(name, r):
             open(expect_path(name), "w", encoding="latin-1").write(ref["out"])
     if r["stage"] != "run" or r["rc"]:
         return describe(r)
-    want = open(expect_path(name), encoding="latin-1").read()
+    want = r["ref"]["out"] if "ref" in r else open(expect_path(name), encoding="latin-1").read()
     if r["out"] != want:
         for i, (a, b) in enumerate(zip(r["out"].split("\n"), want.split("\n"))):
             if a != b:
