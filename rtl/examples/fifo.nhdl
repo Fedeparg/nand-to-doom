@@ -1,0 +1,21 @@
+// Valid/ready FIFO, generic in payload and depth.
+
+bundle Stream<T: type> { out valid: bit, out data: T, in ready: bit }
+
+module Fifo<T: type = bits<8>, DEPTH: nat = 4>(port enq: flip Stream<T>, port deq: Stream<T>) {
+  static_assert(1 << clog2(DEPTH) == DEPTH, "DEPTH must be a power of two");
+  mem slots: [T; DEPTH];
+  reg head: bits<clog2(DEPTH) + 1> = 0;
+  reg tail: bits<clog2(DEPTH) + 1> = 0;
+
+  let used = tail - head;
+  enq.ready = used != DEPTH;
+  deq.valid = used != 0;
+  deq.data  = slots[head[clog2(DEPTH) - 1:0]];
+
+  logic {
+    if enq.valid && enq.ready { slots[tail[clog2(DEPTH) - 1:0]] <- enq.data; tail <- tail + 1; }
+    if deq.valid && deq.ready { head <- head + 1; }
+    assert(used <= DEPTH, "FIFO overflow");
+  }
+}

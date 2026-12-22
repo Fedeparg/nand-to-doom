@@ -1,0 +1,24 @@
+// N accumulator computers in a chain, each reading what its predecessor wrote last.
+// With the default N this is about 50,000 gates: the benchmark of the simulators (`nhdl bench`).
+import "acc16.nhdl";
+
+module Acc16Cluster<N: nat = 7>(
+  in  io_in:  bits<16>,
+  out io_out: bits<16>,
+  out strobe: bits<N>,
+  out halted: bit,
+  out retired: bits<32>,
+) {
+  wire link: [bits<16>; N + 1];
+  wire stop: bits<N>;
+  link[0] = io_in;
+  for i in 0..N {
+    inst core = Acc16(io_in: link[i]);
+    link[i + 1] = core.io_out;
+    strobe[i] = core.io_strobe;
+    stop[i] = core.halted;
+    if i == 0 { retired = core.retired; }
+  }
+  io_out = link[N];
+  halted = any(stop);
+}

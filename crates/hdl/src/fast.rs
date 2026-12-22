@@ -202,7 +202,7 @@ struct Select<'a> {
 
 const NO: u32 = u32::MAX;
 
-impl Select<'_> {
+impl<'a> Select<'a> {
     fn emit(&mut self, k: K, (p, q, r): (u32, u32, u32), a: u32, b: u32, c: u32) -> u32 {
         self.ins.push(Ins { k, p: p as u8, q: q as u8, r: r as u8, a, b, c });
         self.sources + self.ins.len() as u32 - 1
@@ -214,6 +214,10 @@ impl Select<'_> {
         let x = self.val[n as usize];
         debug_assert_ne!(x, NO);
         x
+    }
+    /// The operation of `n`, for combining it with its user. None if `n` is given: its operands may not exist then.
+    fn inner(&self, n: Node) -> Option<&'a Op> {
+        if self.given.is_some_and(|g| g.contains_key(&n)) { None } else { Some(self.g.op(n)) }
     }
     /// Limb of a node that stays wide.
     fn limb(&mut self, n: Node, l: u32) -> u32 {
@@ -249,7 +253,7 @@ impl Select<'_> {
     }
     /// A value and bit offset that contain `n`, looking through a slice.
     fn field(&mut self, n: Node) -> (u32, u32) {
-        if let Op::Slice(x, lo) = *self.g.op(n) {
+        if let Some(&Op::Slice(x, lo)) = self.inner(n) {
             if self.g.width(x) <= 64 {
                 return (self.v(x), lo);
             }
@@ -279,24 +283,24 @@ impl Select<'_> {
                 let a = self.v(*a);
                 self.emit(K::Not, (0, w, 0), a, 0, 0)
             }
-            Op::And(a, b) => match (g.op(*a), g.op(*b)) {
-                (_, Op::Not(x)) => {
-                    let (a, b) = (self.v(*a), self.v(*x));
+            Op::And(a, b) => match (self.inner(*a), self.inner(*b)) {
+                (_, Some(&Op::Not(x))) => {
+                    let (a, b) = (self.v(*a), self.v(x));
                     self.emit(K::AndNot, (0, 0, 0), a, b, 0)
                 }
-                (Op::Not(x), _) => {
-                    let (a, b) = (self.v(*b), self.v(*x));
+                (Some(&Op::Not(x)), _) => {
+                    let (a, b) = (self.v(*b), self.v(x));
                     self.emit(K::AndNot, (0, 0, 0), a, b, 0)
                 }
                 _ => self.emit(K::And, (0, 0, 0), self.v(*a), self.v(*b), 0),
             },
-            Op::Or(a, b) => match (g.op(*a), g.op(*b)) {
-                (_, Op::Not(x)) => {
-                    let (a, b) = (self.v(*a), self.v(*x));
+            Op::Or(a, b) => match (self.inner(*a), self.inner(*b)) {
+                (_, Some(&Op::Not(x))) => {
+                    let (a, b) = (self.v(*a), self.v(x));
                     self.emit(K::OrNot, (0, w, 0), a, b, 0)
                 }
-                (Op::Not(x), _) => {
-                    let (a, b) = (self.v(*b), self.v(*x));
+                (Some(&Op::Not(x)), _) => {
+                    let (a, b) = (self.v(*b), self.v(x));
                     self.emit(K::OrNot, (0, w, 0), a, b, 0)
                 }
                 _ => self.emit(K::Or, (0, 0, 0), self.v(*a), self.v(*b), 0),
@@ -325,8 +329,8 @@ impl Select<'_> {
                     let (x, y) = (self.limb(*a, l), self.limb(*a, l + 1));
                     let x = self.emit(K::Ext, (o, 64 - o, 0), x, 0, 0);
                     self.emit(K::Ins, (0, w - (64 - o), 64 - o), x, y, 0)
-                } else if let (Op::Shr(x, s), 0) = (g.op(*a), *lo) {
-                    self.emit(K::Shr, (0, w, 0), self.v(*x), self.v(*s), 0)
+                } else if let (Some(&Op::Shr(x, s)), 0) = (self.inner(*a), *lo) {
+                    self.emit(K::Shr, (0, w, 0), self.v(x), self.v(s), 0)
                 } else {
                     let (x, o) = self.field(n);
                     // The top bits need no masking, but Ext costs the same.

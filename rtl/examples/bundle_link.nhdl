@@ -1,0 +1,26 @@
+// Two modules joined by a bidirectional bundle.
+
+bundle MemPort<AW: nat = 32> {
+  out valid: bit,
+  out addr:  bits<AW>,
+  out write: bit,
+  out wdata: bits<32>,
+  in  ready: bit,
+  in  rdata: bits<32>,
+}
+module Master(in go: bit, out got: bits<32>, port bus: MemPort) {
+  bus.valid = go;  bus.addr = 0x100;  bus.write = 0;  bus.wdata = 0;
+  reg r: bits<32> = 0;
+  logic { if bus.valid && bus.ready { r <- bus.rdata; } }
+  got = r;
+}
+module Slave(port bus: flip MemPort) {           // flip reverses every direction
+  bus.ready = 1;
+  bus.rdata = bus.addr + 4;
+}
+module Soc(in go: bit, out got: bits<32>) {
+  inst m = Master(go: go);
+  inst s = Slave();
+  m.bus <> s.bus;                                // connects every field
+  got = m.got;
+}

@@ -1,0 +1,14 @@
+// Endless ACC16 program: a linear congruential generator that keeps scrambling a table and mixes in the I/O port.
+@0
+1105 3C01 5C7F 2105 C800   // counter = (counter + 1) & 0x7F; x = counter
+1100 9CFD 3C35 2100        // seed = seed * 253 + 53
+7600 2600                  // acc ^= table[x]; table[x] = acc
+8C13 DC40                  // acc >>= 3; call mix
+1901 3102 2102             // sum += *ptr
+E000 EC01 3100 2100        // output acc; seed += input
+AC00                       // jump 0
+@40
+FC00 B001 5103             // mix: if acc != 0 { acc &= mask }
+6C01 2104 D000             // acc |= 1; last = acc; return
+@100
+1234 0104 0000 0FF0 0000 0000   // seed ptr sum mask last counter

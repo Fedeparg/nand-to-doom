@@ -123,10 +123,7 @@ fn check_driven(e: &mut Elab) {
             g
         });
         if let Some((lo, w)) = gap {
-            let mut d = Diag::error(s.span, format!("`{}{}` is never driven", s.name, s.ty.describe(lo, w)));
-            if s.name.contains('.') {
-                d = d.note(None, "names with dots are relative to the top module: an instance input may be unconnected");
-            }
+            let d = Diag::error(s.span, format!("`{}{}` is never driven", s.name, s.ty.describe(lo, w)));
             found.push(d);
         }
     }
