@@ -49,13 +49,19 @@ static uint32_t count_nodes(struct world *w)
 static int pick(struct world *w, int want_dir, int want_reg)
 {
     int i, k, best = 0;
+    /* Often the same file as last time: histories of one block matter most. */
+    if (want_reg && below(&w->rng, 3) == 0 && w->m.n[w->last].used && m_is_reg(&w->m, w->last))
+        return w->last;
     for (k = 0; k < 40; k++) {
         i = (int)below(&w->rng, (uint32_t)w->m.cap);
         while (!w->m.n[i].used)
             i = (i + 1) % w->m.cap;
         best = i;
-        if ((!want_dir || m_is_dir(&w->m, i)) && (!want_reg || m_is_reg(&w->m, i)))
+        if ((!want_dir || m_is_dir(&w->m, i)) && (!want_reg || m_is_reg(&w->m, i))) {
+            if (want_reg)
+                w->last = i;
             return i;
+        }
     }
     return want_dir ? 0 : best;
 }

@@ -145,9 +145,9 @@ void ram_poke(struct ramdev *d, uint32_t sector, const uint8_t *data)
     memcpy(at, data, 512);
 }
 
-void ram_undo(struct ramdev *d)
+void ram_undo(struct ramdev *d, size_t mark)
 {
-    while (d->nundo) {
+    while (d->nundo > mark) {
         d->nundo--;
         memcpy(d->mem + (size_t)d->undo[d->nundo].sector * 512, d->undo[d->nundo].data, 512);
     }

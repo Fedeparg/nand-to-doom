@@ -1,0 +1,311 @@
+/* Power-cut simulation.
+ *
+ * A workload runs on a device that records every sector write and flush; the
+ * reference model is cloned after every atomic step. Then, for EVERY prefix of
+ * the write log, and for random subsets of the writes issued after the last
+ * flush (dropped, reordered and torn writes; a block is 8 independent sectors):
+ *   1. fsck must find nothing wrong;
+ *   2. mount must succeed, and the recovered metadata must be exactly the
+ *      model state after some step k, last sync <= k <= step in progress;
+ *   3. every byte of every file must come from that same file, from version k
+ *      or a later one (so nothing synced is lost, and no foreign or stale block shows);
+ *   4. some of the recoveries are cut too, at every write, and must recover again.
+ *
+ * test_crash [-s seed] [-r runs] [-n ops] [-p profile] [-t seconds] [-v variants per cut] */
+#include <time.h>
+#include "driver.h"
+
+static const struct profile profiles[] = {
+    /* name    sectors inodes jrnl cache nodes write offset   sync fill */
+    { "small",  3000,   64,   68,  0,    30,   20000, 60000,   8,   0 },
+    { "batch",  5000,   128,  200, 0,    50,   30000, 100000,  3,   0 },
+    { "full",   1500,   64,   68,  0,    30,   60000, 150000,  5,   30 },
+    { "sparse", 6000,   64,   100, 0,    25,   50000, 6000000, 6,   10 },
+    { "dirs",   4000,   400,  90,  0,    300,  3000,  10000,   2,   0 },
+};
+#define NPROF ((int)(sizeof profiles / sizeof profiles[0]))
+
+struct state {
+    struct model m;
+    size_t begin;                  /* log length when the step that led here started */
+    int64_t stamp;                 /* newest ctime in the reachable tree */
+};
+
+static struct state *st;
+static int nst, capst;
+static size_t step_begin;
+static struct world w;
+static unsigned long prefixes, variants, recuts, workloads;
+
+static int64_t model_stamp(struct model *m)
+{
+    int i;
+    int64_t t = 0;
+    for (i = 0; i < m->cap; i++)
+        if (m->n[i].used && !m->n[i].orphan && m->n[i].ctime > t)
+            t = m->n[i].ctime;
+    return t;
+}
+
+static void snapshot(void *ctx)
+{
+    (void)ctx;
+    if (nst == capst) {
+        capst = capst ? capst * 2 : 256;
+        st = realloc(st, (size_t)capst * sizeof *st);
+    }
+    m_clone(&st[nst].m, &w.m);
+    st[nst].begin = step_begin;
+    st[nst].stamp = model_stamp(&w.m);
+    nst++;
+}
+
+struct dctx { int k, hi; };
+
+static int data_ok(void *ctx, int node, const uint8_t *got, uint32_t size)
+{
+    struct dctx *c = ctx;
+    const struct mdata *v[64], *d;
+    uint32_t uid = st[c->k].m.n[node].uid_, i;
+    int n = 0, j, t;
+
+    for (j = c->k; j <= c->hi; j++) {
+        const struct mnode *x = &st[j].m.n[node];
+        if (!x->used || x->uid_ != uid)
+            break;
+        d = x->data;
+        for (t = 0; t < n; t++)
+            if (v[t] == d)
+                break;
+        if (t == n) {
+            CHECK(n < 64);
+            v[n++] = d;
+        }
+    }
+    if (size == 0 || memcmp(got, v[0]->bytes, size) == 0)
+        return 1;
+    for (i = 0; i < size; i++) {
+        for (t = 0; t < n; t++)
+            if (i < v[t]->size && v[t]->bytes[i] == got[i])
+                break;
+        if (t == n)
+            return 0;
+    }
+    return 1;
+}
+
+static int64_t tree_stamp(struct n2fs *fs, uint32_t dir)
+{
+    struct n2fs_dirent e;
+    struct n2fs_attr a;
+    uint32_t cookie = 2;
+    int64_t t, s;
+    int r;
+    CHECK_EQ(n2fs_getattr(fs, dir, &a), 0);
+    t = a.ctime;
+    while ((r = n2fs_readdir(fs, dir, &cookie, &e)) == 1) {
+        if (e.type == 4) {
+            s = tree_stamp(fs, e.ino);
+        } else {
+            CHECK_EQ(n2fs_getattr(fs, e.ino, &a), 0);
+            s = a.ctime;
+        }
+        if (s > t)
+            t = s;
+    }
+    CHECK_EQ(r, 0);
+    return t;
+}
+
+/* The image in d is what a power cut left. Leaves d as it was. */
+static void verify(struct ramdev *d, int lo, int hi, int deep, struct rng *g)
+{
+    struct n2fs_port port;
+    struct n2fs_check_result res;
+    struct n2fs *fs;
+    struct dctx c;
+    const char *err = "no step has this timestamp";
+    size_t mark = d->nundo, i, j;
+    int64_t stamp;
+    int k, r;
+
+    r = check_image(d, 0, &res);
+    if (r)
+        DIE("fsck reports %d problems after the cut", r);
+    ram_port(d, &port);
+    d->nlog = 0;
+    d->recording = deep;
+    r = n2fs_mount(&port, 0, &fs);
+    d->recording = 0;
+    if (r)
+        DIE("mount failed after the cut: %d", r);
+    stamp = tree_stamp(fs, N2FS_ROOT_INO);
+    c.hi = hi;
+    for (k = hi; k >= lo; k--) {
+        if (st[k].stamp != stamp)
+            continue;
+        c.k = k;
+        err = m_compare(&st[k].m, fs, 1, data_ok, &c);
+        if (!err)
+            break;
+    }
+    if (k < lo)
+        DIE("the recovered tree matches no step in [%d, %d] (stamp %lld): %s", lo, hi, (long long)stamp, err);
+    if (deep) {
+        /* It must be fully usable, too. */
+        uint32_t ino;
+        r = n2fs_create(fs, N2FS_ROOT_INO, "after-cut", 9, 0644, 0, 0, 0, &ino);
+        CHECK(r == 0 || r == -N2D_ENOSPC);
+        if (r == 0) {
+            r = n2fs_write(fs, ino, 5000, "hello", 5);
+            CHECK(r == 5 || r == -N2D_ENOSPC);
+        }
+    }
+    CHECK_EQ(n2fs_unmount(fs), 0);
+    if (deep) {
+        r = check_image(d, 0, &res);
+        if (r || res.journal_txns || res.orphans)
+            DIE("after recovery: %d problems, %u transactions, %u orphans", r, res.journal_txns, res.orphans);
+    }
+    ram_undo(d, mark);
+    if (deep) {
+        /* Cut the recovery itself: every prefix, and a random subset of the unflushed part. */
+        struct wrec *log = d->log;
+        size_t n = d->nlog, last = 0;
+        d->log = 0;
+        d->nlog = d->caplog = 0;
+        for (i = 0; i <= n; i++) {
+            if (i && log[i - 1].sector == FLUSH_MARK)
+                last = i;
+            for (r = 0; r < 2; r++) {
+                for (j = 0; j < i; j++)
+                    if (log[j].sector != FLUSH_MARK && (r == 0 || j < last || below(g, 2)))
+                        ram_poke(d, log[j].sector, log[j].data);
+                verify(d, lo, hi, 0, g);
+                ram_undo(d, mark);
+                recuts++;
+            }
+        }
+        free(log);
+    }
+}
+
+static void run(const struct profile *p, uint64_t seed, unsigned long nops, int nvar, const char *argv0)
+{
+    struct ramdev pre, base;       /* all writes so far / writes up to the last flush */
+    struct rng g;
+    struct wrec *log;
+    size_t n, cut, i, last = 0;
+    unsigned long k;
+    int *sync_state;               /* per log position: newest synced state */
+    int lo = 0, hi = 0, v, keep, s;
+    char ctx[200];
+
+    snprintf(ctx, sizeof ctx, "%s -p %s -s %llu -r 1 -n %lu -v %d", argv0, p->name, (unsigned long long)seed, nops, nvar);
+    snprintf(die_context, sizeof die_context, "%s", ctx);
+    w_init(&w, p, seed);
+    w.m.piece = snapshot;
+    CHECK_EQ(n2fs_sync(w.fs), 0);
+    ram_init(&pre, p->sectors);
+    ram_init(&base, p->sectors);
+    memcpy(pre.mem, w.dev.mem, (size_t)p->sectors * 512);
+    memcpy(base.mem, w.dev.mem, (size_t)p->sectors * 512);
+    w.dev.recording = 1;
+    nst = 0;
+    step_begin = 0;
+    snapshot(0);
+    sync_state = calloc(1, sizeof *sync_state);
+    n = 0;
+    for (k = 1; k <= nops; k++) {
+        step_begin = w.dev.nlog;
+        if (k % 97 == 0) {         /* a clean remount is a sync as well */
+            w_release_all(&w);
+            CHECK_EQ(n2fs_unmount(w.fs), 0);
+            w_mount(&w);
+            w.synced = 1;
+        } else {
+            w_step(&w);
+        }
+        snapshot(0);
+        sync_state = realloc(sync_state, (w.dev.nlog + 1) * sizeof *sync_state);
+        for (; n < w.dev.nlog; n++)
+            sync_state[n + 1] = sync_state[n];
+        if (w.synced)
+            sync_state[n] = nst - 1;
+    }
+    w.dev.recording = 0;
+    log = w.dev.log;
+    n = w.dev.nlog;
+    g.s = seed ^ 0xC0FFEE;
+    pre.undoing = base.undoing = 1;
+    for (cut = 0; cut <= n; cut++) {
+        if (cut && log[cut - 1].sector == FLUSH_MARK) {
+            for (i = last; i < cut; i++)
+                if (log[i].sector != FLUSH_MARK)
+                    ram_poke(&base, log[i].sector, log[i].data);
+            base.nundo = 0;
+            last = cut;
+        } else if (cut) {
+            ram_poke(&pre, log[cut - 1].sector, log[cut - 1].data);
+            pre.nundo = 0;
+        }
+        lo = sync_state[cut];
+        while (hi + 1 < nst && st[hi + 1].begin < cut)
+            hi++;
+        s = hi > lo ? hi : lo;
+        snprintf(die_context, sizeof die_context, "%s (cut %lu of %lu, prefix)", ctx, (unsigned long)cut, (unsigned long)n);
+        verify(&pre, lo, s, below(&g, 60) == 0, &g);
+        prefixes++;
+        for (v = 0; v < nvar && cut > last; v++) {
+            snprintf(die_context, sizeof die_context, "%s (cut %lu of %lu, variant %d)", ctx, (unsigned long)cut,
+                     (unsigned long)n, v);
+            keep = below(&g, 3) ? (int)below(&g, 100) : below(&g, 2) ? 97 : 3;
+            for (i = last; i < cut; i++)
+                if ((int)below(&g, 100) < keep)
+                    ram_poke(&base, log[i].sector, log[i].data);
+            verify(&base, lo, s, below(&g, 60) == 0, &g);
+            ram_undo(&base, 0);
+            variants++;
+        }
+    }
+    CHECK(memcmp(pre.mem, w.dev.mem, (size_t)p->sectors * 512) == 0);
+    w_release_all(&w);
+    CHECK_EQ(n2fs_unmount(w.fs), 0);
+    for (i = 0; i < (size_t)nst; i++)
+        m_free(&st[i].m);
+    free(sync_state);
+    ram_free(&pre);
+    ram_free(&base);
+    w_free(&w);
+    workloads++;
+}
+
+int main(int argc, char **argv)
+{
+    uint64_t seed = 1;
+    unsigned long runs = 1, nops = 150, r;
+    int nvar = 1, i;
+    long secs = 0;
+    const char *prof = 0;
+    time_t start = time(0);
+
+    for (i = 1; i + 1 < argc; i += 2) {
+        switch (argv[i][0] == '-' ? argv[i][1] : 0) {
+        case 's': seed = strtoull(argv[i + 1], 0, 0); break;
+        case 'r': runs = strtoul(argv[i + 1], 0, 0); break;
+        case 'n': nops = strtoul(argv[i + 1], 0, 0); break;
+        case 'p': prof = argv[i + 1]; break;
+        case 't': secs = atol(argv[i + 1]); break;
+        case 'v': nvar = atoi(argv[i + 1]); break;
+        default: fprintf(stderr, "bad option %s\n", argv[i]); return 2;
+        }
+    }
+    for (r = 0; secs ? time(0) - start < secs : r < runs; r++)
+        for (i = 0; i < NPROF; i++)
+            if (!prof || strcmp(prof, profiles[i].name) == 0)
+                run(&profiles[i], seed + r, nops, nvar, argv[0]);
+    free(st);
+    printf("crash: %lu workloads, %lu cut points (every prefix), %lu with lost/torn writes, %lu cuts during recovery: "
+           "all recovered\n", workloads, prefixes, variants, recuts);
+    return 0;
+}

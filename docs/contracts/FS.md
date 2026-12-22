@@ -123,13 +123,17 @@ A read-only mount writes nothing: it reads logged blocks from the log.
 **Block reuse rules** (they replace revoke records):
 1. A block freed by a transaction is not reused until that transaction is durable.
 2. A block with an image in the log is not reused until the next checkpoint.
+(A write to a block that has an image in the log is itself journaled, never done in place, so replay cannot bring back old contents.)
+
 When only such blocks are left, the library commits and checkpoints to release them, so they never cause a false ENOSPC.
 
 ## 3. Guarantees
 
 After a power cut at any moment (writes since the last completed flush lost, reordered or torn at sector granularity) and a mount:
 - The metadata is exactly the state after some prefix of the operations executed, and that prefix includes everything before the last successful `sync`/`fsync`.
-  Every operation (create, unlink, rename, truncate of any size, …) is atomic. A `write` is atomic per piece: pieces are up to 16 blocks (aligned on 4096), and single blocks when the disk is nearly full.
+  Every operation (create, unlink, rename, truncate of any size, …) is atomic. A `write` is a sequence of atomic pieces:
+  up to 16 blocks each (the first one ends at a block boundary), or a single block if the whole piece does not fit in the free space.
+- File data is at least as new as the recovered metadata.
 - Data of files not touched since the last `sync`/`fsync` is intact. Data overwritten in place since then may be old, new, or a mix of sectors.
 - A file never shows a block of another file, nor stale disk content.
 - `fsync(ino)` is equal to `sync()`: it commits everything.
@@ -152,3 +156,13 @@ all further modifications and syncs return `-EIO`, and the disk keeps the last c
     source directory over non-directory → ENOTDIR; non-directory over directory → EISDIR; target not empty → ENOTEMPTY; EMLINK; ENOSPC.
 - ENOSPC is exact: an operation fails with it only if it needs more blocks (data + indirect + directory) or inodes than are free, and then changes nothing. `write` returns a short count if at least one byte fitted.
 - Link limit 65535.
+
+## 5. Embedding
+
+- Callbacks: `struct n2fs_port` in `fs/n2fs_port.h` (`read write flush alloc free now`, optional `lock unlock`), all relative to the region.
+  `flush` must be the device's durability point (MACHINE.md BLK command 3). The core also needs `memcpy memset memcmp`.
+- Compile `fs/{cache,inode,dir,ops,super,check}.c` (`check.c` only for fsck). Memory: 4 KiB per cache block (default 256) plus about 12 bytes per
+  journal block and 1 bit per disk block, all allocated at mount. Stack: below 1.5 KiB.
+- `struct n2d_stat` from `struct n2fs_attr`: `st_size = size`, `st_blocks = blocks * 8`, `st_blksize = 4096`. `off_t` is 32-bit signed: the VFS should refuse offsets above 2^31−1.
+- `getdents64`: call `n2fs_readdir` until the user buffer is full; keep the cookie of the last entry that fitted as the file offset.
+- Tools: `mkfs.n2fs`, `fsck.n2fs`, `n2fs-tool` find the region through the `N2DDISK1` header by themselves; `-o`/`-s` override it. `mkfs.n2fs` output is deterministic.

@@ -49,7 +49,7 @@ void ram_init(struct ramdev *d, uint32_t sectors);
 void ram_free(struct ramdev *d);
 void ram_port(struct ramdev *d, struct n2fs_port *port);
 void ram_poke(struct ramdev *d, uint32_t sector, const uint8_t *data);  /* with undo, not recorded */
-void ram_undo(struct ramdev *d);   /* roll back to when undoing was set */
+void ram_undo(struct ramdev *d, size_t mark);  /* roll back to when nundo was `mark` */
 
 /* n2fs_check that prints the problems; returns their number. */
 int check_image(struct ramdev *d, int quiet, struct n2fs_check_result *res);

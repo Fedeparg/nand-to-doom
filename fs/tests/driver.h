@@ -26,6 +26,7 @@ struct world {
     unsigned long count[16], failed[16];
     int *held;                     /* nodes held by the driver */
     int nheld;
+    int last;                      /* last regular file used */
     int synced;                    /* the last step was a successful sync */
     const char *hostdir;           /* mirror every step in this host directory */
     unsigned long hostops;
