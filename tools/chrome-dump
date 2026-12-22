@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Print the DOM of a page after it has loaded and run, using headless Chrome.
+#   tools/chrome-dump <url-or-file> [--wait-ms N]
+# Chrome is heavy: run through  tools/heavy timeout <secs> tools/chrome-dump ...
+set -euo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/chrome-common.sh"
+
+usage() { echo "usage: tools/chrome-dump <url-or-file> [--wait-ms N]" >&2; exit 2; }
+pos=()
+while [ $# -gt 0 ]; do
+    case $1 in
+    --wait-ms) [ $# -ge 2 ] || usage; wait_ms=$2; shift 2 ;;
+    -*) usage ;;
+    *) pos+=("$1"); shift ;;
+    esac
+done
+[ ${#pos[@]} -eq 1 ] || usage
+
+url=$(page_url "${pos[0]}")
+run_chrome --dump-dom "$url"
