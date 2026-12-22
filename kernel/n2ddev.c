@@ -18,16 +18,20 @@ static int blk_cmd(u32 cmd)
     return (mmio_r32(blk_reg(N2D_BLK_STATUS)) & N2D_BLK_STATUS_ERROR) ? -N2D_EIO : 0;
 }
 
-/* Buffers must be word aligned. */
+/* The device wants word accesses and this machine traps on misaligned ones:
+ * other buffers go through a bounce sector (the kernel is not preemptible). */
+static u32 bounce[N2D_SECTOR_SIZE / 4];
+
 int blk_read(u32 sector, void *buf)
 {
-    u32 *p = buf, i;
+    u32 *p = ((u32)buf & 3) ? bounce : buf, i;
     int r;
     if (!has(N2D_FEAT_BLK)) return -N2D_ENODEV;
     mmio_w32(blk_reg(N2D_BLK_SECTOR), sector);
     r = blk_cmd(N2D_BLK_CMD_READ);
     if (r < 0) return r;
     for (i = 0; i < N2D_SECTOR_SIZE / 4; i++) p[i] = mmio_r32(blk_reg(N2D_BLK_BUFFER + 4 * i));
+    if (p == bounce) memcpy(buf, bounce, N2D_SECTOR_SIZE);
     return 0;
 }
 
@@ -36,6 +40,10 @@ int blk_write(u32 sector, const void *buf)
     const u32 *p = buf;
     u32 i;
     if (!has(N2D_FEAT_BLK)) return -N2D_ENODEV;
+    if ((u32)buf & 3) {
+        memcpy(bounce, buf, N2D_SECTOR_SIZE);
+        p = bounce;
+    }
     for (i = 0; i < N2D_SECTOR_SIZE / 4; i++) mmio_w32(blk_reg(N2D_BLK_BUFFER + 4 * i), p[i]);
     mmio_w32(blk_reg(N2D_BLK_SECTOR), sector);
     return blk_cmd(N2D_BLK_CMD_WRITE);

@@ -6,7 +6,7 @@ CROSS ?= riscv64-unknown-elf-
 
 ifeq ($(shell command -v $(CROSS)gcc),)
 all check test clean:
-	$(TOP)/tools/dk make -C $(CURDIR) $@
+	$(TOP)/tools/dk make -C $(CURDIR) $(filter-out EMU=%,$(MAKEOVERRIDES)) $@
 else
 
 CC := $(if $(filter default,$(origin CC)),$(CROSS)gcc,$(CC))
@@ -19,7 +19,10 @@ HOUT ?= $(TOP)/build/host/bin
 ARCHFLAGS ?= -march=rv32ima_zicsr_zifencei -mabi=ilp32 -mno-relax -msmall-data-limit=0 -fno-reorder-functions
 CFLAGS := $(ARCHFLAGS) -std=c99 -pedantic -Wall -Wextra -Werror -ffreestanding -nostdlib -nostdinc -fno-builtin \
 	-fno-tree-loop-distribute-patterns -O2 -I$(TOP)/include
+# These are for GNU ld only; our own linker needs none of them.
+ifneq ($(findstring $(CROSS),$(LD)),)
 LDFLAGS ?= -m elf32lriscv -n --no-warn-rwx-segments
+endif
 
 all: $(OUT)/rom.bin
 $(ROUT) $(HOUT):

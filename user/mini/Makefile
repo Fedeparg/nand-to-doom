@@ -7,7 +7,7 @@ CROSS ?= riscv64-unknown-elf-
 
 ifeq ($(shell command -v $(CROSS)gcc),)
 all check test clean:
-	$(TOP)/tools/dk make -C $(CURDIR) $@
+	$(TOP)/tools/dk make -C $(CURDIR) $(filter-out EMU=%,$(MAKEOVERRIDES)) $@
 else
 
 CC := $(if $(filter default,$(origin CC)),$(CROSS)gcc,$(CC))
@@ -17,7 +17,10 @@ OPT ?= -O2
 OUT ?= $(TOP)/build/target/mini
 ARCHFLAGS ?= -march=rv32ima_zicsr_zifencei -mabi=ilp32 -mno-relax -msmall-data-limit=0 -fno-reorder-functions
 CFLAGS := $(ARCHFLAGS) -std=c99 -pedantic -Wall -Wextra -Werror -ffreestanding -nostdlib -nostdinc -fno-builtin $(OPT) -I$(TOP)/include
+# These are for GNU ld only; our own linker needs none of them.
+ifneq ($(findstring $(CROSS),$(LD)),)
 LDFLAGS ?= -m elf32lriscv -z separate-code
+endif
 PROGS := init sh echo cat ls hello ktest ttytest intest
 LIB := $(addprefix $(OUT)/,start.o lib.o fmt.o util.o string.o)
 

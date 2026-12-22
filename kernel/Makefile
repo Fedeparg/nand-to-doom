@@ -15,9 +15,9 @@ ifeq ($(shell command -v $(CROSS)gcc),)
 
 EMU ?= $(TOP)/target/release/n2d-emu
 all clean:
-	$(TOP)/tools/dk make -j3 -C $(CURDIR) $@
+	$(TOP)/tools/dk make -j3 -C $(CURDIR) $(filter-out EMU=%,$(MAKEOVERRIDES)) $@
 check test:
-	$(TOP)/tools/dk make -j3 -C $(CURDIR) $@
+	$(TOP)/tools/dk make -j3 -C $(CURDIR) $(filter-out EMU=%,$(MAKEOVERRIDES)) $@
 	@$(MAKE) --no-print-directory check-n2d
 # The emulator is a host binary, so this part runs outside the container.
 check-n2d:
@@ -42,8 +42,11 @@ ARCHFLAGS ?= -march=rv32ima_zicsr_zifencei -mabi=ilp32 -mno-relax -msmall-data-l
 CFLAGS := $(ARCHFLAGS) -std=c99 -pedantic -Wall -Wextra -Werror -ffreestanding -nostdlib -nostdinc -fno-builtin $(OPT) -I$(TOP)/include
 # GNU ld: -n keeps the ELF headers out of the first segment, which would start
 # below RAM; three of the boundary symbols of SOFTWARE.md section 3 are missing.
+# These are for GNU ld only; our own linker needs none of them.
+ifneq ($(findstring $(CROSS),$(LD)),)
 LDFLAGS ?= -m elf32lriscv -n --no-warn-rwx-segments '--defsym=__text_start=ADDR(.text)' \
 	'--defsym=__rodata_start=ADDR(.rodata)' '--defsym=__data_start=ADDR(.data)'
+endif
 HOSTCFLAGS := -std=c99 -pedantic -Wall -Wextra -Werror -O2 -I$(TOP)/include
 
 # entry.S must stay first: execution starts at the first byte of .text.

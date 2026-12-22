@@ -35,12 +35,15 @@ static void die(u32 code)
     machine_halt(code);
 }
 
-void vpanic(const char *fmt, const u32 *args, u32 ra, u32 sp)
+/* regs: the caller's registers as panic() found them; epc = its return address. */
+void vpanic(const char *fmt, const u32 *args, struct trapframe *regs)
 {
     static char buf[256];
     if (panicking++) machine_halt(HALT_PANIC);
     fmt_format(buf, sizeof buf, fmt, args);
-    kprintf("\nkernel panic: %s\nat %08x, sp %08x\n", buf, ra, sp);
+    kprintf("\nkernel panic: %s\n", buf);
+    regs->cause = regs->tval = regs->status = 0;
+    dump_trapframe(regs);
     die(HALT_PANIC);
 }
 

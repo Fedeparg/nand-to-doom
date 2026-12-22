@@ -9,7 +9,9 @@ typedef unsigned long long u64;
 typedef int s32;
 typedef long long s64;
 
+#ifndef NULL
 #define NULL ((void *)0)
+#endif
 
 #define PAGE_SIZE 4096u
 #define PAGE_SHIFT 12

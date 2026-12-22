@@ -175,7 +175,7 @@ def panics(out_dir):
         m.expect("$ ")
         m.send(f"echo {word} > /dev/kstat\n")
         code = m.finish()
-        check(f"panic-{word}", want in m.text() and code == codes, m, f"(exit {code})")
+        check(f"panic-{word}", want in m.text() and "sp f0" in m.text() and code == codes, m, f"(exit {code})")
 
 
 def judge_suite(name, m, extra=True):

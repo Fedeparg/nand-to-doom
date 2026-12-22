@@ -2,7 +2,8 @@
 
 static int list(const char *dir)
 {
-    char b[1024], path[512];
+    static u32 words[256];                  /* aligned for the records */
+    char *b = (char *)words, path[512];
     struct n2d_stat st;
     int n, fd = sys_open(dir, N2D_O_RDONLY | N2D_O_DIRECTORY);
 
@@ -10,7 +11,7 @@ static int list(const char *dir)
         dprint(2, "ls: %s: error %d\n", dir, -fd);
         return 1;
     }
-    while ((n = sys_getdents(fd, b, sizeof b)) > 0) {
+    while ((n = sys_getdents(fd, b, sizeof words)) > 0) {
         int at = 0;
         while (at < n) {
             struct n2d_dirent *d = (struct n2d_dirent *)(b + at);

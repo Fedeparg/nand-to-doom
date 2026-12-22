@@ -3,7 +3,7 @@
 #define K_BLK_H
 #include "kernel.h"
 u32 blk_sectors(void);                          /* 0 = no disk */
-int blk_read(u32 sector, void *buf);            /* 512 bytes, word aligned */
+int blk_read(u32 sector, void *buf);            /* 512 bytes */
 int blk_write(u32 sector, const void *buf);
 int blk_flush(void);                            /* durability point */
 #endif

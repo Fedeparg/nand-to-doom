@@ -771,7 +771,8 @@ static void t_dirs(void)
 
 static int count_entries(int fd, u32 bufsize, int remove)
 {
-    char b[600], path[64];
+    u32 words[150];                         /* aligned for the records */
+    char *b = (char *)words, path[64];
     int n, count = 0;
     while ((n = sys_getdents(fd, b, bufsize)) > 0) {
         int at = 0;
@@ -1682,10 +1683,11 @@ static void fuzz_child(void)
 
 static void remove_tree(const char *path, int depth)
 {
-    char b[512], sub[300];
+    u32 words[128];
+    char *b = (char *)words, sub[300];
     int fd = sys_open(path, N2D_O_DIRECTORY), n;
     if (fd < 0) return;
-    while ((n = sys_getdents(fd, b, sizeof b)) > 0) {
+    while ((n = sys_getdents(fd, b, sizeof words)) > 0) {
         int at;
         for (at = 0; at < n; at += ((struct n2d_dirent *)(b + at))->d_reclen) {
             struct n2d_dirent *d = (struct n2d_dirent *)(b + at);
