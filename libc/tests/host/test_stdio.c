@@ -173,8 +173,13 @@ static void session(void)
             r1 = fseek(g, off, whence);
             r2 = n2d_fseek(m, off, whence);
             CHECK(r1 == r2, "fseek %ld %d mode %s: %d/%d", off, whence, mode, r1, r2);
-            if (!r1)
+            if (!r1) {
                 known = 1;
+            } else {
+                /* glibc's position can move on a failed seek: resynchronise */
+                CHECK(fseek(g, 0, SEEK_SET) == 0 && n2d_fseek(m, 0, SEEK_SET) == 0, "resync");
+                known = 1;
+            }
             last = 0;
             break;
         }
