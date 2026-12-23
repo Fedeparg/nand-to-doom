@@ -48,7 +48,10 @@ static const struct face {
     { "sans16bi.nf", 1.0, 0, 1, 1, 1 },
     { "sans20b.nf", 1.22, 0, 1, 0, 1 },
     { "sans24b.nf", 1.5, 0, 1, 0, 1 },
-    { "sans32b.nf", 2.0, 0, 1, 0, 2 }
+    { "sans32b.nf", 2.0, 0, 1, 0, 2 },
+    { "sans20.nf", 1.22, 0, 0, 0, 1 },
+    { "sans24.nf", 1.5, 0, 0, 0, 2 },
+    { "sans32.nf", 2.0, 0, 0, 0, 3 }
 };
 static const struct face *face;
 

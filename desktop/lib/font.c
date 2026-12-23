@@ -92,7 +92,7 @@ struct font *font_get(int which)
 {
     static const char *const names[F_COUNT] = {
         "mono16", "mono16b", "sans14", "sans14b", "sans16", "sans16b", "sans16i", "sans16bi",
-        "sans20b", "sans24b", "sans32b"
+        "sans20b", "sans24b", "sans32b", "sans20", "sans24", "sans32"
     };
     static struct font *loaded[F_COUNT];
     char path[256];

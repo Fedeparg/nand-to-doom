@@ -61,7 +61,7 @@ struct font {
 
 struct font *font_load(const char *file);               /* NULL and errno */
 /* The usual ones, loaded when first asked for; never NULL (exits with a message). */
-enum { F_MONO, F_MONO_BOLD, F_SMALL, F_SMALL_BOLD, F_TEXT, F_BOLD, F_ITALIC, F_BOLD_ITALIC, F_H3, F_H2, F_H1, F_COUNT };
+enum { F_MONO, F_MONO_BOLD, F_SMALL, F_SMALL_BOLD, F_TEXT, F_BOLD, F_ITALIC, F_BOLD_ITALIC, F_H3, F_H2, F_H1, F_20, F_24, F_32, F_COUNT };
 struct font *font_get(int which);
 
 const struct glyph *font_glyph(const struct font *f, unsigned code);

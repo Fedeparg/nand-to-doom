@@ -282,7 +282,9 @@ int main(int argc, char **argv)
         if (r) strcpy(note, "New file");
     }
     raw = before;
+#ifdef ICRNL                            /* our terminals have no input flags: raw is raw */
     raw.c_iflag &= (tcflag_t)~(ICRNL | IXON);
+#endif
     raw.c_lflag &= (tcflag_t)~(ICANON | ECHO | ISIG);
     raw.c_cc[VMIN] = 1;
     raw.c_cc[VTIME] = 0;
