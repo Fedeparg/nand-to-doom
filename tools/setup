@@ -1,18 +1,24 @@
 #!/usr/bin/env bash
-# Idempotent host setup: toolchain image and wasm target, then print versions.
+# Idempotent host setup for the tests: wasm target and toolchain image, then print versions.
+# The demo needs none of this: rust-toolchain.toml makes cargo fetch the target by itself.
+# Without Docker or Chrome it says what will not run, and goes on.
 # Building the image is heavy: run as  tools/heavy timeout 1800 tools/setup
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 image=n2d-toolchain:1
+missing=()
 
-if docker image inspect "$image" >/dev/null 2>&1; then
+cd "$root"      # rust-toolchain.toml says which Rust
+rustup target add wasm32-unknown-unknown
+
+if ! docker info >/dev/null 2>&1; then
+    missing+=("docker, usable by this user: no TOOLCHAIN=gnu, and no tests that take QEMU or RISC-V GCC as a judge")
+elif docker image inspect "$image" >/dev/null 2>&1; then
     echo "image $image: present (remove it with 'docker rmi $image' to rebuild)"
 else
     docker build --memory 2g -t "$image" "$root/tools/docker"
 fi
-
-rustup target add wasm32-unknown-unknown
 
 echo "--- host"
 cargo --version
@@ -20,18 +26,23 @@ rustc --version
 rustup target list --installed
 gcc --version | head -1
 make --version | head -1
-docker --version
 python3 --version
-google-chrome --version
-echo "--- $image"
-docker run --rm --network none --memory 512m --cpus 1 "$image" bash -c '
-    riscv64-unknown-elf-gcc --version | head -1
-    riscv64-unknown-elf-ld --version | head -1
-    qemu-system-riscv32 --version | head -1
-    qemu-riscv32 --version | head -1
-    gcc --version | head -1
-    make --version | head -1
-    git --version
-    python3 --version
-    gdb-multiarch --version | head -1
-    dpkg-query -W -f="\${Package} \${Version}\n" csmith picolibc-riscv64-unknown-elf'
+if [ ${#missing[@]} -eq 0 ]; then docker --version; fi
+google-chrome --version 2>/dev/null || missing+=("google-chrome: no browser tests")
+if docker image inspect "$image" >/dev/null 2>&1; then
+    echo "--- $image"
+    docker run --rm --network none --memory 512m --cpus 1 "$image" bash -c '
+        riscv64-unknown-elf-gcc --version | head -1
+        riscv64-unknown-elf-ld --version | head -1
+        qemu-system-riscv32 --version | head -1
+        qemu-riscv32 --version | head -1
+        gcc --version | head -1
+        make --version | head -1
+        git --version
+        python3 --version
+        gdb-multiarch --version | head -1
+        dpkg-query -W -f="\${Package} \${Version}\n" csmith picolibc-riscv64-unknown-elf'
+fi
+for what in ${missing[@]+"${missing[@]}"}; do
+    echo "missing: $what"
+done

@@ -69,6 +69,9 @@ Measured at commit 8fd7c90, `n2d-emu --fast`, 128 MiB of RAM, on a shared host:
 | Making generation 1, with the seed's -O1 tools | 57.4 G instructions, 189 s on the host at 304 MIPS |
 | Making generation 2, with generation 1's -O2 tools | 37.3 G instructions, 119 s on the host at 313 MIPS |
 
+Run again at commit 6364e23: 161 files, 7 606 554 bytes, identical in generations 0, 1 and 2. (The table of
+[SUITES.md](SUITES.md) says 165: it also counts the four stages before the comparison.)
+
 So the system rebuilds itself in a little over six minutes of a 100 MHz machine that retires one instruction per cycle. By component, in
 seconds of the machine's own clock (100 M instructions each, plus the time asleep). The output is the same -O2 code in both
 columns; what differs is how the tools that make it were compiled. The second column was measured at an earlier commit,

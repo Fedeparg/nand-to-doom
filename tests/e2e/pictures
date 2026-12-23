@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""pictures [--site DIR | --url URL] [OUTDIR]: the pictures of README, taken from the demo page.
+
+Boots the demo image (default build/demo) in headless Chrome and saves in OUTDIR (default docs/img):
+shell.png, the console as it greets the user; llm.png, the language model writing a story;
+desktop-browser.png, the desktop with windows; browser-page.png, its web browser. Nothing is drawn or
+retouched: they are screenshots of the page. Doom's is made by `tests/e2e/doom --picture OUT.png`.
+
+Needs `make image`. Heavy (Chrome): tools/heavy timeout 200 tests/e2e/pictures
+"""
+import argparse
+import importlib.util
+import json
+import os
+import re
+import sys
+import tempfile
+import time
+from importlib.machinery import SourceFileLoader
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.dont_write_bytecode = True
+loader = SourceFileLoader("e2e_desktop", os.path.join(HERE, "desktop"))
+desktop = importlib.util.module_from_spec(importlib.util.spec_from_loader("e2e_desktop", loader))
+loader.exec_module(desktop)
+e2e, ROOT, CONSOLE = desktop.e2e, desktop.ROOT, desktop.CONSOLE
+
+TOTAL = 170  # seconds for the whole run
+
+
+def scenario(page, url, out):
+    def shot(name):
+        page.chrome.screenshot(os.path.join(out, name))
+        print(f"ok {name}", flush=True)
+
+    def clear():
+        page.js('document.getElementById("console-keys").focus()')
+        page.type("clear\n")
+        page.expect("an empty console", f"{CONSOLE} === {json.dumps(e2e.PROMPT)}", 10)
+
+    page.chrome.open(url)
+    page.chrome.call("Emulation.setDeviceMetricsOverride", width=1280, height=720, deviceScaleFactor=1, mobile=False)
+    e2e.boot(page)
+    shot("shell.png")
+
+    clear()
+    page.command("llm -seed 1 Once upon a time", 90)
+    page.command("llm -seed 2 -n 60 The little robot", 60)
+    shot("llm.png")
+
+    clear()
+    page.type("desktop &\n")
+    desktop.size(page, "1024x768", 20, "the desktop's screen mode")
+    hand = desktop.Hand(page)
+    hand.see("window", "Terminal")
+    page.js('document.getElementById("screen-keys").focus()')
+    hand.type("ls /; sh primes.sh\n")
+    hand.shell("wmctl run files /usr/src; sleep 1; wmctl run editor /home/primes.sh; sleep 1")
+    hand.see("line", re.compile("is_prime"))
+    d = hand.dump()
+    hand.x, hand.y = d.pointer
+    window = d.find("window", re.compile("Editor"))
+    hand.capture()
+    hand.to(window.x + 200, window.y - 10)
+    hand.button(1)
+    hand.by(170, 120, 10)       # by its title, so that the other windows are seen
+    hand.button(0)
+    page.js("document.exitPointerLock()")
+    time.sleep(0.5)
+    clear()
+    time.sleep(1)
+    shot("desktop-browser.png")
+
+    hand.shell("wmctl close 'primes.sh - Editor'; wmctl run browser; sleep 1")
+    hand.see("words", re.compile("What this browser can open"))
+    clear()
+    time.sleep(1)
+    shot("browser-page.png")
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--site", default=os.path.join(ROOT, "build/demo"))
+    p.add_argument("--url", help="a page that is already being served, instead of --site")
+    p.add_argument("out", nargs="?", default=os.path.join(ROOT, "docs/img"))
+    o = p.parse_args()
+    if not o.url and not os.path.isfile(os.path.join(o.site, "disk.img")):
+        sys.exit(f"pictures: no demo image in {o.site}: run `make image` first")
+    os.makedirs(o.out, exist_ok=True)
+    server = chrome = page = None
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
+        try:
+            url = o.url
+            if not url:
+                server, url = e2e.serve(o.site)
+            chrome = e2e.Chrome(profile, TOTAL)
+            page = e2e.Page(chrome)
+            scenario(page, url, o.out)
+        except (e2e.Failure, desktop.desk.Failure, TimeoutError, RuntimeError) as error:
+            print(f"FAIL {error}", flush=True)
+            if page and chrome.session:
+                print("---- console ----\n" + str(page.js(CONSOLE))[-2000:])
+            return 1
+        finally:
+            if chrome:
+                chrome.close()
+            if server:
+                server.kill()
+                server.wait()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

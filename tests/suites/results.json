@@ -6762,7 +6762,7 @@
  },
  "doom": {
   "command": "tools/heavy timeout 900 tests/suites/run doom",
-  "commit": "2df2ea5564300f0608b1d1ea25dcca0036e1f901",
+  "commit": "8a80d8bf62c7b29d25ed550fc51240c16a1df37e",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -6772,8 +6772,8 @@
   "layer": "Doom and browser",
   "parts": {
    "demos": {
-    "commit": "2df2ea5564300f0608b1d1ea25dcca0036e1f901",
-    "definition": "b15d0523103d",
+    "commit": "8a80d8bf62c7b29d25ed550fc51240c16a1df37e",
+    "definition": "79f879d4c5a1",
     "dirty": false,
     "exclusions": [],
     "failed": 0,
@@ -6795,7 +6795,7 @@
  },
  "e2e": {
   "command": "tools/heavy timeout 900 tests/suites/run e2e",
-  "commit": "391274379af2a589450cb156c21c93e103236445",
+  "commit": "6364e2357945a286d95c9cd0374798ec29b9dd1e",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -6805,7 +6805,7 @@
   "layer": "Doom and browser",
   "parts": {
    "e2e": {
-    "commit": "391274379af2a589450cb156c21c93e103236445",
+    "commit": "6364e2357945a286d95c9cd0374798ec29b9dd1e",
     "definition": "582e6bf315c7",
     "dirty": false,
     "exclusions": [],
@@ -6828,7 +6828,7 @@
  },
  "e2e-desktop": {
   "command": "tools/heavy timeout 900 tests/suites/run e2e-desktop",
-  "commit": "9b17dface69ac8b45e59bfbc16af4743b71f5bda",
+  "commit": "6364e2357945a286d95c9cd0374798ec29b9dd1e",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -6838,7 +6838,7 @@
   "layer": "Doom and browser",
   "parts": {
    "desktop": {
-    "commit": "9b17dface69ac8b45e59bfbc16af4743b71f5bda",
+    "commit": "6364e2357945a286d95c9cd0374798ec29b9dd1e",
     "definition": "d0607613f299",
     "dirty": false,
     "exclusions": [],
@@ -6861,7 +6861,7 @@
  },
  "e2e-doom": {
   "command": "tools/heavy timeout 900 tests/suites/run e2e-doom",
-  "commit": "391274379af2a589450cb156c21c93e103236445",
+  "commit": "6364e2357945a286d95c9cd0374798ec29b9dd1e",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -6871,7 +6871,7 @@
   "layer": "Doom and browser",
   "parts": {
    "doom": {
-    "commit": "391274379af2a589450cb156c21c93e103236445",
+    "commit": "6364e2357945a286d95c9cd0374798ec29b9dd1e",
     "definition": "42a963e3b1a0",
     "dirty": false,
     "exclusions": [],
@@ -7400,7 +7400,7 @@
  },
  "emu-web": {
   "command": "tools/heavy timeout 600 tests/suites/run emu-web",
-  "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
+  "commit": "54b5a40ab2a6db6c8def521c1c4ee18428595757",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -7410,7 +7410,7 @@
   "layer": "Emulator",
   "parts": {
    "web": {
-    "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
+    "commit": "54b5a40ab2a6db6c8def521c1c4ee18428595757",
     "definition": "ea5ef70e3c3a",
     "dirty": false,
     "exclusions": [],
@@ -7581,7 +7581,7 @@
  },
  "kernel": {
   "command": "tools/heavy timeout 1500 tests/suites/run kernel",
-  "commit": "ccedb0a7abf9f1e75ccc8cb29aae96e12b2d460d",
+  "commit": "6364e2357945a286d95c9cd0374798ec29b9dd1e",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -7591,8 +7591,8 @@
   "layer": "Operating system",
   "parts": {
    "test": {
-    "commit": "ccedb0a7abf9f1e75ccc8cb29aae96e12b2d460d",
-    "definition": "9c514a1d98f8",
+    "commit": "6364e2357945a286d95c9cd0374798ec29b9dd1e",
+    "definition": "21353a0e28ca",
     "dirty": false,
     "exclusions": [],
     "failed": 0,
@@ -7812,7 +7812,7 @@
  },
  "llm": {
   "command": "tools/heavy timeout 600 tests/suites/run llm",
-  "commit": "9b17dface69ac8b45e59bfbc16af4743b71f5bda",
+  "commit": "6364e2357945a286d95c9cd0374798ec29b9dd1e",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -7822,8 +7822,8 @@
   "layer": "Extras",
   "parts": {
    "test": {
-    "commit": "9b17dface69ac8b45e59bfbc16af4743b71f5bda",
-    "definition": "0a42ea30a3f8",
+    "commit": "6364e2357945a286d95c9cd0374798ec29b9dd1e",
+    "definition": "c0a73d9ecf04",
     "dirty": false,
     "exclusions": [],
     "failed": 0,
@@ -7834,7 +7834,7 @@
     "skips": [
      [
       "llm",
-      "perplexity on held-out text: no /home/fede/dev/nand-to-doom/.claude/worktrees/agent-a8cf032bd70eb98aa/build/llm/valid.tok (make -C user/llm weights prepares it)"
+      "perplexity on held-out text: no build/llm/valid.tok (make -C user/llm weights prepares it)"
      ]
     ],
     "status": "pass"
@@ -7845,7 +7845,7 @@
   "skips": [
    [
     "llm",
-    "perplexity on held-out text: no /home/fede/dev/nand-to-doom/.claude/worktrees/agent-a8cf032bd70eb98aa/build/llm/valid.tok (make -C user/llm weights prepares it)"
+    "perplexity on held-out text: no build/llm/valid.tok (make -C user/llm weights prepares it)"
    ]
   ],
   "status": "pass",
@@ -7888,7 +7888,7 @@
  },
  "selfhost": {
   "command": "tools/heavy timeout 3560 tests/suites/run selfhost",
-  "commit": "2df2ea5564300f0608b1d1ea25dcca0036e1f901",
+  "commit": "6364e2357945a286d95c9cd0374798ec29b9dd1e",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -7898,7 +7898,7 @@
   "layer": "Operating system",
   "parts": {
    "compare": {
-    "commit": "2df2ea5564300f0608b1d1ea25dcca0036e1f901",
+    "commit": "6364e2357945a286d95c9cd0374798ec29b9dd1e",
     "definition": "6ef2ba22160a",
     "dirty": false,
     "exclusions": [],
@@ -7911,8 +7911,8 @@
     "status": "pass"
    },
    "gen0": {
-    "commit": "9b17dface69ac8b45e59bfbc16af4743b71f5bda",
-    "definition": "c6b264201092",
+    "commit": "6364e2357945a286d95c9cd0374798ec29b9dd1e",
+    "definition": "ded904a8c11c",
     "dirty": false,
     "exclusions": [],
     "failed": 0,
@@ -7924,8 +7924,8 @@
     "status": "pass"
    },
    "gen1": {
-    "commit": "9b17dface69ac8b45e59bfbc16af4743b71f5bda",
-    "definition": "e3728693e121",
+    "commit": "6364e2357945a286d95c9cd0374798ec29b9dd1e",
+    "definition": "43496da7329b",
     "dirty": false,
     "exclusions": [],
     "failed": 0,
@@ -7937,8 +7937,8 @@
     "status": "pass"
    },
    "gen2": {
-    "commit": "2df2ea5564300f0608b1d1ea25dcca0036e1f901",
-    "definition": "e3993ad10b88",
+    "commit": "6364e2357945a286d95c9cd0374798ec29b9dd1e",
+    "definition": "40ebc2ab3caf",
     "dirty": false,
     "exclusions": [],
     "failed": 0,
@@ -7960,7 +7960,7 @@
  },
  "user": {
   "command": "tools/heavy timeout 900 tests/suites/run user",
-  "commit": "9b17dface69ac8b45e59bfbc16af4743b71f5bda",
+  "commit": "6364e2357945a286d95c9cd0374798ec29b9dd1e",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -7970,8 +7970,8 @@
   "layer": "Operating system",
   "parts": {
    "test": {
-    "commit": "9b17dface69ac8b45e59bfbc16af4743b71f5bda",
-    "definition": "f4792f989bb7",
+    "commit": "6364e2357945a286d95c9cd0374798ec29b9dd1e",
+    "definition": "d0bf2036f7e6",
     "dirty": false,
     "exclusions": [],
     "failed": 0,

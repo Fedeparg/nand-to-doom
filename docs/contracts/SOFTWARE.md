@@ -29,13 +29,24 @@ Built from `cc/` into `build/host/bin` (host, compiled by the host GCC) and late
 
 | Tool | Role |
 |---|---|
-| `ncc` | driver, GCC-like CLI: `-c -S -E -o -I -D -U -O0 -O1 -O2 -g`(accepted, ignored) `-nostdlib -nostdinc -static -Wl,… -T`ext via `-Wl,-Ttext=ADDR` |
+| `ncc` | driver, GCC-like CLI: `-c -S -E -o -I -D -U -O0 -O1 -O2 -g`(accepted, ignored) `-nostdlib -nostdinc -static -Wl,… -T`ext via `-Wl,-Ttext=ADDR`; `-fsyntax-only` compiles the C files and drops the result, to see the diagnostics. Headers and libraries come from the sysroot (below) |
 | `ncpp` | preprocessor: C text in, preprocessed text with `# line "file"` markers out. Predefines `__riscv __riscv_xlen=32 __ILP32__ __n2d__ __CHAR_UNSIGNED__` (+ `__ASSEMBLER__` for `.S`); no built-in include path (the driver passes `-isystem`); `__DATE__`/`__TIME__` from `SOURCE_DATE_EPOCH` |
 | `ncc1` | compiler proper: preprocessed C in, assembly (`.s`, the subset in §1) out |
 | `nas` | assembler: `.s` → ELF32 relocatable |
 | `nld` | static linker: `.o`/`.a` → ELF32 `ET_EXEC`. No linker scripts. Options: `-o`, `-e SYM`, `-Ttext=ADDR`, `-L`, `-l`, `-static`, `-Map=FILE`. Output order `.text .rodata .data .bss` in page-aligned `PT_LOAD` segments (RX, R, RW); The first segment starts exactly at `-Ttext` (ELF headers are not mapped below it; with GNU ld as a crutch use `-n` and `--defsym` for the symbols it lacks). Defines `__text_start _etext __rodata_start __data_start _edata __bss_start _end __global_pointer$`(=0) |
 | `nar` | `ar` archives (System V/GNU format with symbol table) |
-| `nobjdump`/`nnm` (optional) | debugging aids |
+| `nnm` | symbols of objects, executables and archives, in the default format of `nm`: `[-A] [-g] [-u] FILE...` |
+| `ndis` | disassembler: `ndis FILE`; `ndis -dr FILE...` also shows the relocations, as `objdump -dr` (this is what `TC_OBJDUMP` is with our toolchain); `-s` prints assembly that `nas` turns into the same words, `-c` a canonical dump for comparing objects |
+
+**Sysroot.** What our toolchain builds for the machine goes to `build/target-n2d` (`TDIR` in `mk/toolchain.mk`; `build/target` with
+`TOOLCHAIN=gnu`): `include/`, `lib/{crt0.o,libc.a,libm.a,librt.a}`, objects, kernel, ROM and `root/`. It is also the default sysroot of `ncc`, which looks in its
+`include/` and `lib/`; `NCC_SYSROOT` names another, and an `ncc` installed in `/bin` uses `/usr`.
+
+**What C leaves open.** Where C99 and the psABI do not decide, RISC-V GCC 14.2 (with the flags of §2 and `-funsigned-char`) is the reference, so that objects
+of both compilers can be mixed: the layout of records with bit-fields, also under `packed`, `aligned` and `#pragma pack`, the type of an expression whose
+value is a bit-field, and how long the memory from `alloca` lives (to the end of the function). `ncc` accepts these extensions for the test suites; §1
+still bans them from our sources. Known differences: a packed bit-field that touches nine bytes is refused; `sizeof (s.u = 1)` is that of the declared type;
+`alloca` after a variable length array of the same block is freed with that array (`docs/reviews/compiler.md`, findings 10 to 16).
 
 Object files are standard ELF32 little-endian `EM_RISCV` with standard relocations (`R_RISCV_32, BRANCH, JAL, CALL, CALL_PLT, PCREL_HI20, PCREL_LO12_I, PCREL_LO12_S, HI20, LO12_I, LO12_S, ADD32, SUB32, RELAX`(ignored)), so that during bootstrap any stage can be swapped for the GNU equivalent (**crutch**) — `make TOOLCHAIN=gnu|n2d`, and finer: `CC1=`, `AS=`, `LD=`. Every crutch in use is listed in `STATUS.md`.
 
