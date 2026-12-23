@@ -13,12 +13,15 @@ programs that do not depend on the data model, host GCC with ASan/UBSan.
 | 2 | high (silent miscompile) | `optssa.c` `narrowed`, `irgen.c` `gen_param` | mem2reg marked *any* parameter stored into a `char`/`short` variable as already extended by the caller. Once the value pass had dropped the cast in front of the truncating store, `int v; signed char c = (signed char)v;` read `c` back as the whole `v`. | -O2 | `regress/rv-param-narrow.c` | bfc3880 |
 | 3 | high (silent miscompile, wild loads) | `emit.c` `save_for_call` (with `post.c` `unreachable`) | The post-pass removes code nothing reaches any more *after* register allocation (the `default:` of a switch whose table covers every value of the selector). A call removed there kept its entries in the list of caller-saved registers to store/reload around calls; emission consumed that list in step with the calls it emitted, waited for the removed call forever, and **no later call in the function saved or reloaded anything**: every value kept in a caller-saved register across a later call was garbage. | -O1, -O2 | `regress/rv-switch-default.c` | 7c31a10 |
 | 4 | high (silent miscompile) | `post.c` `tail_calls` | A call followed by the return became a tail call although a value was kept in a caller-saved register across it. `void h(void); int f(int x) { if (x < 0) { h(); return x; } return x + 1; }` keeps `x` in a0 with a store before and a reload after the call (cheaper than a callee-saved register on a path that is not always taken); the move into a0 for the return is then no code, the call looked like the last thing the function does, and `tail h` returned whatever `h` left in a0 (a0/a1 for `long long`, small structs, pointers alike). Any callee without arguments that is not inlined triggers it. Before fix 3 it also left every later call of the function without its saves. | -O1, -O2 | `regress/rv-tail-saved.c` | a3a7e3a |
+| 9 | high (silent miscompile; hits `user/mini/ktest.c`) | `post.c` `branch_over_jump` | An endless loop without a body that is entered by a conditional branch was deleted: `if (c) for (;;) ;`, `if (c) { L: goto L; }`, `if (c == 3) { for (;;) ; } return c + 1;`. The jump clean-up turns "branch over a block that is just a jump" into a branch to where the jump leads and deletes the jump, taking for granted that nothing else leads to that block; the loop's own jump does. The program ran on into the code after the loop. A loop with anything in it, or one reached by fall-through, was not affected. | -O1, -O2 | `hang/rv-self-loop.c` (`run-hang`) | 98ff263 |
 | 5 | low (crash on hostile input) | front end, `irgen.c` | Recursive descent without a depth limit: input nested deeper than about 21 000 levels (parentheses, blocks, `?:`, casts, declarators, initialisers, struct bodies, … 22 kinds tried) overflowed the host stack (SIGSEGV, no diagnostic). | all | `run-errors` (`deep` cases) | 9468ba1: refused above 5000 levels with a message |
 | 6 | low (compile time) | optimiser at -O2 | Deeply nested loops cost about O(depth³): 1000 nested `for` 2.9 s, 2000 nested 22.5 s on the host. 9900 nested `?:` or `&&` at -O2 on the 16 MiB target end with "out of memory" (clean message). | -O2 | — | not fixed (optimiser author) |
 | 7 | low | `libc/rt` complex division | `ieee/cdivchk{d,f}` abort even with `libc/math` supplied: they want the extended-range complex division of libgcc, ours is the plain scaled formula (results lose accuracy or overflow near the ends of the exponent range). | all | c-torture exclusion | not fixed |
 | 8 | info | `irgen.c` | `setjmp` is recognised by name only (a call through a pointer to it, or a wrapper, gets no protection for locals). | -O1, -O2 | — | not fixed; documented |
 
 All regress tests were seen failing before their fix and their `.expect` comes from GCC (same output at -O0 and -O2).
+Finding 9 cannot be seen by a test that terminates: `cc/tests/run-hang` runs programs that must never return, one
+run per case with a time limit (GCC behaves the same: `run-hang --ref`); it is in `make check` at -O1 and -O2.
 Finding 4 was not found by a generator: it came from asking what else the list of saves around calls is not told about
 (the question finding 3 raised), then a hand-written probe. The generator's functions all had an array on the stack,
 which rules tail calls out; it now has functions without one.
@@ -31,6 +34,10 @@ Reach of each miscompile on the code we ship, measured by comparing the assembly
   unreachable in the back end, and a value saved around a later call. 4 needs a function that returns one of its
   own values unchanged right after a call without arguments on a conditional path; nothing we ship has that shape
   today, but it is ordinary C.
+- 9: one file of those 2150 changes: `user/mini/ktest.c` line 1764, `if (pid == 0) for (;;) {}` ("spinning, never
+  enters the kernel"): compiled by ncc at -O1 or -O2 the child did not spin, it went on into the code after the `if`.
+  Halt loops that follow other statements in their block (`e = 1; for (;;) ;`) or stand alone in a function were
+  compiled correctly.
 
 ## Method
 
@@ -102,6 +109,42 @@ structure members of variable size 8, overflow builtins on 64-bit or mixed types
 (`pr98304-2`: passes at every level when supplied); expectations about GCC itself 2 (`x > infinity` folded away, a
 user-defined `llabs` ignored); complex division 3 (finding 7, a real limitation). The reasons that were stale or
 imprecise ("enable when libm is merged", "needs the optimiser") were rewritten in d98e010.
+
+## After register allocation: who changes the code, and what must stay true
+
+The allocator's answers are side tables indexed by register number or by instruction number. Findings 3, 4 and 9 are
+all the same mistake: a pass that runs later changed the code and something that pointed into it was not told.
+
+Passes that change machine code once registers are (being) assigned:
+
+| Pass | What it changes |
+|---|---|
+| `regalloc.c` `remove_unused` (start of every round) | results nobody reads become `M_NOP` |
+| `regalloc.c` `split_ranges` (-O2, up to 3 times) | new registers, uses renamed, moves inserted at the end of loop entry blocks, **instructions renumbered**; everything is then allocated again from nothing |
+| `post.c` `redundant_moves` | moves and constants that are already in place become `M_NOP` |
+| `post.c` `jumps` (twice) | branch targets redirected, branches turned around, jumps deleted, a jump to a return becomes the return |
+| `post.c` `unreachable` | whole blocks become `M_NOP` |
+| `post.c` `tail_calls` | `M_CALL` + `M_RET` become `M_TAIL` + `M_NOP`; decides `has_calls` (is ra saved) |
+| `emit.c` `emit_function` | `target` of `M_JTAB` becomes the table's number |
+
+| What must stay true | Who relies on it | Kept by |
+|---|---|---|
+| `saves[].call` is the number of a call that is emitted, in order | `save_for_call` | entries of removed calls are skipped (finding 3); a call with entries is never made a tail call (finding 4); **checked at emission** (internal error) |
+| `again[r]` is the number of an instruction without operands that still says how to compute r | `src`, `compute`, `emit_mem` | `silent`, `redundant_moves`, `unreachable` leave definitions of such registers alone; **checked at emission** |
+| a register with a `copy` slot is stored at every definition | reloads after calls | `redundant_moves` only removes definitions of registers without one (`plain`); a move inside one class changes nothing |
+| instruction numbers do not move after the last allocation | `saves`, `again` | `post.c` only rewrites in place; `split_ranges` renumbers but is followed by a full allocation |
+| every block a branch or a table still leads to keeps its code and its place | all of `jumps` | jumps are redirected first; what a table or a jump still leads to is marked (`entered`) and left alone (finding 9) |
+| a block removed as unreachable is not in a table that is emitted | table emission | a reachable `M_JTAB` makes its cases reachable |
+| slots of `spill`, `copy`, `saves` are laid out | `layout_frame` | reads all three lists; a slot of a removed call costs frame space, nothing else |
+| `used_saved` covers every callee-saved register assigned | prologue, epilogue, `cheap_return` | set in `colour`, reset every round; alloca adds s0 in `layout_frame` |
+| `has_calls` is set if any `M_CALL` is left | prologue saves ra | `tail_calls` recounts; at -O0 the value of `isel` stands |
+| the two emission passes produce the same bytes up to branch forms | far branches (`block_pos`) | a conditional branch counts 8 bytes in both forms; `next_save` restarts with each pass |
+| `blocks[].succ` (the allocator's flow graph) | liveness | only valid until `post.c`: nothing after allocation reads it |
+| loop headers and entry blocks (`head`, `is_head`, `entry`) | `split_ranges` | computed in out-of-ssa, the last pass that changes blocks; an entry block must end in a jump and be the only way in |
+
+Not checked anywhere, and silent if wrong: `src` returns `zero` for a register that has no register, no slot and
+no way to be computed ("never defined": a variable read before it is written gets 0). An allocation mistake of that
+kind would read 0 instead of stopping the compiler; it cannot be made an error without rejecting valid programs.
 
 ## Exploited assumptions
 - Signed overflow is **not** exploited by the value pass: ranges are mathematical bounds clipped to the width, `add` and
