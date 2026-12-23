@@ -14,6 +14,13 @@ struct surf screen;
 static int fb = -1, input = -1;
 static unsigned int mode[2], old_mode[2];
 
+/* The kernel keeps the events that nobody has read. */
+static void drop_input(void)
+{
+    unsigned ev[64];
+    while (dev_read_input(ev, 64) > 0) {}
+}
+
 int dev_open(int w, int h)
 {
     void *p;
@@ -35,14 +42,14 @@ int dev_open(int w, int h)
         return -1;
     }
     surf_init(&screen, p, (int)mode[0], (int)mode[1], (int)mode[0]);
+    drop_input();                       /* typed and clicked before there was a desktop to see */
     return 0;
 }
 
 void dev_retake(void)
 {
-    unsigned ev[64];
     ioctl(fb, N2D_IOC_FB_SETMODE, mode);
-    while (dev_read_input(ev, 64) > 0) {}
+    drop_input();
 }
 
 void dev_close(void)

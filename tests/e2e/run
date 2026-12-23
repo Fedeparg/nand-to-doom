@@ -75,6 +75,14 @@ class Page:
         self.mouse("mouseReleased", x, y, button="left", clickCount=1)
         return x, y
 
+    def capture(self):
+        """Click the screen; return where, once the page itself knows that it has the mouse.
+        document.pointerLockElement changes earlier: a lock lost before the page is told of it is no loss to it."""
+        at = self.click_on("screen")
+        self.expect("the page to have the mouse", 'document.pointerLockElement?.id === "screen" && '
+                    'document.getElementById("focus").textContent.startsWith("mouse captured")', 5)
+        return at
+
 
 def step(name):
     print(f"ok {name}", flush=True)
@@ -91,12 +99,85 @@ def boot(page):
         raise Failure("the canvas is visible although the guest has drawn nothing")
 
 
+def escapes(page):
+    """The Esc that releases the mouse reaches the machine, once; other ways to lose the mouse send none.
+
+    A simulated Esc does not release the lock in headless Chrome. For the page, though, a lock that goes
+    away by itself while the page keeps the focus is what a user's Esc looks like: document.exitPointerLock()
+    behind the page's back does that. The order of a real browser's events is only in web/test/escape.html.
+    """
+    page.js("window.words = []; { const m = n2d.machine, input = m.input; "
+            "m.input = (w) => { words.push(w.toString(16).padStart(8, '0')); input.call(m, w); }; }")
+    keys = lambda: page.js("words.splice(0).filter((w) => /^0[12]/.test(w)).join(' ')")
+
+    def lose(how):
+        page.js(how)
+        page.expect(f"the mouse to be released by {how}", "!document.pointerLockElement", 5)
+        time.sleep(0.4)     # longer than the page takes to decide
+
+    page.js("n2d.runner.releaseMouse()")        # captured, a click on the console would go to the screen
+    page.expect("the mouse to be released", "!document.pointerLockElement", 5)
+    page.click_on("console")
+    mark = len(page.js(CONSOLE))
+    page.type("intest\n")
+    page.expect("intest to start", f"{CONSOLE}.slice({mark}).includes('intest\\n')", 5)
+    time.sleep(0.5)
+    page.capture()
+    keys()
+    lose("n2d.runner.releaseMouse()")
+    if keys():
+        raise Failure("an Esc was sent although the page itself released the mouse")
+    page.capture()
+    lose("window.dispatchEvent(new Event('blur')); document.exitPointerLock()")
+    if keys():
+        raise Failure("an Esc was sent although the window lost the focus")
+    page.js("window.dispatchEvent(new Event('focus'))")
+    time.sleep(0.2)
+    page.capture()
+    lose("document.exitPointerLock()")
+    got = keys()
+    if got != "01000029 02000029":
+        raise Failure(f"the Esc that releases the mouse: the machine got {got!r}, not one press and release "
+                      f"(page has the focus: {page.js('document.hasFocus()')})")
+    page.expect("intest to end", f"{CONSOLE}.slice({mark}).includes('intest: done') && {CONSOLE}.endsWith({json.dumps(PROMPT)})", 10)
+    page.capture()
+    page.key("Escape", "Escape", 27)    # a browser that delivers the key as well
+    lose("document.exitPointerLock()")
+    got = keys()
+    if got != "01000029 02000029":
+        raise Failure(f"an Esc that was delivered: the machine got {got!r}, not one press and release")
+    step("the Esc that releases the mouse reaches the machine, once; other releases send none")
+
+
+def introduction(page):
+    """What greets the user: fits a terminal of 80x24 with the prompt, and names only what there is."""
+    shown = page.js(CONSOLE)
+    text = page.command("help").split("\n", 1)[1][:-len(PROMPT)]
+    if not text.strip() or text not in shown:
+        raise Failure(f"help does not repeat what was shown at boot: {text!r}")
+    lines = shown[shown.index(text):].split("\n")
+    if len(lines) > 24 or max(map(len, lines)) > 80:
+        raise Failure(f"the introduction and the prompt take {len(lines)} lines of up to {max(map(len, lines))} characters")
+    there = page.command("ls /bin").split()
+    named = re.findall(r"^    (\w+)", text, re.M)
+    for name in ("desktop", "doom", "llm"):
+        if (name in named) != (name in there):
+            raise Failure(f"{name}: in the introduction {name in named}, in /bin {name in there}")
+    if not {"help", "ls"} <= set(named) <= set(there):
+        raise Failure(f"the introduction names {named}")
+    if "https://github.com/Fedeparg/nand-to-doom" not in text or "Esc releases the mouse" not in text:
+        raise Failure("the introduction does not say where to find more, or how to release the mouse")
+    step(f"the introduction: {len(lines)} lines with the prompt, names {', '.join(named)}")
+
+
 def scenario(page, url):
     page.chrome.open(url)
     boot(page)
     if page.js("document.activeElement.id") != "console":
         raise Failure("the console does not have the keyboard at boot")
     step("boot to the shell prompt")
+
+    introduction(page)
 
     got = page.command("echo hello-from-browser")
     if got != "echo hello-from-browser\nhello-from-browser\n" + PROMPT:
@@ -167,8 +248,8 @@ def scenario(page, url):
     page.expect("intest to end", f"{CONSOLE}.slice({mark}).includes('intest: done') && {CONSOLE}.endsWith({json.dumps(PROMPT)})", 10)
     step("keyboard events reach the guest from the canvas")
     page.chrome.screenshot(os.path.join(OUT, "screen.png"))
+    escapes(page)
 
-    page.js("document.exitPointerLock()")
     page.js('window.before_reset = 1')
     page.click_on("reset")
     page.expect("the reload", "window.before_reset === undefined && window.n2d !== undefined", 30)
