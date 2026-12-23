@@ -22,7 +22,7 @@ struct corpus {
     size_t dropped;
 };
 
-static char *corpus_read_file(const char *path, size_t *n)
+static inline char *corpus_read_file(const char *path, size_t *n)
 {
     FILE *f = fopen(path, "rb");
     char *buf;
@@ -48,7 +48,7 @@ static char *corpus_read_file(const char *path, size_t *n)
 
 /* Normalise src[0..n) into dst (room for 3 * n + 1 bytes); returns the length, or
  * (size_t)-1 when the story must be dropped. */
-static size_t corpus_normalise(const unsigned char *src, size_t n, char *dst)
+static inline size_t corpus_normalise(const unsigned char *src, size_t n, char *dst)
 {
     size_t i = 0, o = 0, line_start = 0;
     int space = 0; /* a space is pending inside the current line */
@@ -111,7 +111,7 @@ static size_t corpus_normalise(const unsigned char *src, size_t n, char *dst)
     return o;
 }
 
-static int corpus_load(const char *path, struct corpus *c)
+static inline int corpus_load(const char *path, struct corpus *c)
 {
     static const char sep[] = "<|endoftext|>";
     size_t n, pos = 0, cap = 1024;
