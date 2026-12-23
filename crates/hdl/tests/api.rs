@@ -170,3 +170,25 @@ fn bad_memory_files() {
     let e = n2d_hdl::compile_str("module M() { mem m: [bit; 4] = file(\"missing.hex\"); let x = m[0]; }", "M").map(|_| ()).unwrap_err();
     assert!(e.contains("input.nhdl:1:") && e.contains("missing.hex"), "{e}");
 }
+
+#[test]
+fn equal_names_in_different_scopes_stay_apart() {
+    let src = "module M(in we: bit, in a: bits<7>, in d: bits<64>, out x: bits<64>, out y: bits<64>, out reg reg_out: bit = 0) {
+        reg_out <- 1;
+        for i in 0..1 { reg r: bits<8> = 1; r <- 1; mem m: [bits<64>; 128]; x = m[a]; logic { if we { m[a] <- d; } } }
+        for i in 0..1 { reg r: bits<8> = 2; r <- 2; mem m: [bits<64>; 128]; y = m[a]; logic { if we { m[a] <- ~d; } } }
+    }";
+    let d = compile(src, "M");
+    // An `out reg` is a register and an output of the same name and value.
+    let mut names: Vec<&String> = d.signals.iter().map(|s| &s.name).filter(|n| *n != "reg_out").chain(d.mems.iter().map(|m| &m.name)).collect();
+    names.sort();
+    assert!(names.windows(2).all(|w| w[0] != w[1]), "{names:?}");
+    let mut b = Both::new(&d);
+    b.reset().step();
+    b.is("reg_out", 1).is("r[0]", 1).is("r[0]'2", 2);
+    let text = n2d_hdl::gates::lower(&d).dump(&d);
+    let mut mems: Vec<&str> = text.lines().filter_map(|l| l.strip_prefix("write ")?.split(" [").next()).collect();
+    mems.sort();
+    mems.dedup();
+    assert_eq!(mems.len(), 2, "{mems:?}");
+}

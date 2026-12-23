@@ -91,13 +91,27 @@ pub fn resolve(mut e: Elab, top: &str) -> Result<(Design, Vec<Diag>), Vec<Diag>>
         return Err(e.diags.into_iter().chain([x]).collect());
     }
     d.g = r.g;
+    // Different scopes may declare the same name: the second `x` is known as `x'2` outside, and so on.
     let mut names = HashMap::new();
-    for (i, s) in d.signals.iter().enumerate() {
-        names.entry(s.name.clone()).or_insert(NameRef::Sig(i as u32));
+    let mut add = |name: &mut String, x: NameRef| {
+        let first = name.clone();
+        let mut n = 1;
+        while names.contains_key(name) {
+            n += 1;
+            *name = format!("{first}'{n}");
+        }
+        names.insert(name.clone(), x);
+    };
+    for i in 0..d.signals.len() {
+        // An `out reg` of the top module makes two signals: a register, and an output that always equals it.
+        // The name stands for the register.
+        if d.signals[i].kind == SigKind::Output && i > 0 && e.sigs[i - 1].kind == SigKind::Reg && e.sigs[i - 1].name == e.sigs[i].name {
+            d.signals[i].name = d.signals[i - 1].name.clone();
+            continue;
+        }
+        add(&mut d.signals[i].name, NameRef::Sig(i as u32));
     }
-    for (i, m) in d.mems.iter().enumerate() {
-        names.entry(m.name.clone()).or_insert(NameRef::Mem(i as u32));
-    }
+    d.mems.iter_mut().enumerate().for_each(|(i, m)| add(&mut m.name, NameRef::Mem(i as u32)));
     d.names = names;
     Ok((d, e.diags))
 }

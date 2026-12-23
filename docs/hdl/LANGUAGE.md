@@ -295,6 +295,8 @@ module RippleAdder<W: nat = 8>(in a: bits<W>, in b: bits<W>, out s: bits<W>, out
 }
 ```
 
+Testbenches and waveforms call the `r` of iteration 3 `r[3]`. If another scope of the module declares a signal or memory that ends up with the same name, that one is called `r[3]'2`, the next `r[3]'3`.
+
 `if` at module level needs a compile-time condition (built from `nat` values only). Names declared inside its branches are local to them. Inside `logic` and expressions, when the condition is compile-time, **only the selected branch is checked and elaborated**,
 so `if i > 0 { x = y[i - 1]; }` is fine in a loop. The same holds for a `match` on a `nat`.
 
