@@ -5,7 +5,8 @@ description language, RISC-V chip, emulator, C toolchain, operating system, desk
 on top of all of it.
 
 **Today** the page boots our own kernel, from our own boot ROM, on our own emulator compiled to
-WebAssembly, to an interactive shell. Doom does not run yet.
+WebAssembly, to an interactive shell. From there Doom plays, and
+`desktop &` starts the desktop.
 
 ![The kernel's shell running in the browser tab](docs/img/shell.png)
 
@@ -19,16 +20,16 @@ What works, what is in progress and the command that proves each claim: [`STATUS
 ## Layers
 
 ```
- Doom (third-party code + our adaptation layer)                       planned
- Desktop: windows, terminal, editor, browser          desktop/        planned
- User programs, shell                                 user/           throw-away set (user/mini)
- C library, runtime                                   libc/           works (libm in progress)
+ Doom (third-party code + our adaptation layer)       ports/doom/     works
+ Desktop: windows, terminal, editor, browser          desktop/        works on the native emulator
+ User programs, shell                                 user/           works
+ C library, runtime                                   libc/           works
  Kernel: processes, virtual memory, VFS, tty          kernel/, rom/   works
- File system (journaled), network stack               fs/, net/       fs works, net in progress
- C compiler, preprocessor, assembler, linker          cc/             compiler in progress, rest works
+ File system (journaled), network stack               fs/, net/       works
+ C compiler, preprocessor, assembler, linker          cc/             works
  ------------------------------ RV32IMA + Sv32 + devices (docs/contracts/MACHINE.md) -----------
  Fast emulator, native and WebAssembly                crates/emu      works   <- what you play on
- Chip, written in our HDL                             rtl/            in progress
+ Chip, written in our HDL                             rtl/            works, about 1 MHz simulated
  HDL: elaboration to gates, simulators                crates/hdl      works
  NAND gates
 ```
@@ -48,12 +49,13 @@ is never passed off as the other.
 
 ## Run the demo
 
-Needed on the host: Rust with the `wasm32-unknown-unknown` target, Docker (RISC-V GCC lives in a
-pinned image), Python 3, make; Google Chrome for the browser tests. See
-[`docs/INFRA.md`](docs/INFRA.md).
+Needed on the host: Rust with the `wasm32-unknown-unknown` target, gcc (with the static libc), Python 3,
+make; Google Chrome for the browser tests. Everything that runs on the machine is compiled by our own
+compiler. Docker holds only the judges (QEMU, RISC-V GCC): some tests need it, and so does
+`make TOOLCHAIN=gnu`, the same system built by GCC. See [`docs/INFRA.md`](docs/INFRA.md).
 
 ```sh
-tools/setup                 # once: toolchain image and wasm target
+tools/setup                 # once: wasm target, and the image with the judges
 make demo                   # build build/demo/ and serve it on http://localhost:8000/
 make demo PORT=9000
 make demo-native            # the same system in this terminal; Ctrl-A x quits
@@ -68,6 +70,10 @@ else (`ram`, `timebase`, `deterministic=1` are also read).
 [`ports/doom/README.md`](ports/doom/README.md).
 
 ![Doom in the page](docs/img/doom-browser.png)
+
+The machine starts on the console. `desktop &` starts the desktop on the screen; `wmctl quit` ends it.
+After `touch /etc/start-desktop` it starts by itself at every boot (in the page the disk is forgotten on
+reload, so there it lasts until then). The desktop is tested on the native emulator, not yet in a browser.
 
 In the page, click the console to type into the serial port. Try `ls /bin`, `cat /etc/motd`,
 `echo hi | cat`. The screen appears when a program presents a frame (`ktest fb` does); click it to
@@ -98,12 +104,10 @@ capture, pause, reset and the error panel, and leaves screenshots in `build/e2e/
 
 ## Honest limits
 
-- No Doom, no desktop, no network in the browser yet.
+- The desktop and the network have not been tested in the browser yet.
 - The chip and the HDL are not on this path: the demo runs on the emulator only.
-- Kernel, ROM and user programs are still compiled with GNU gcc, as and ld (bootstrap crutch); our
-  compiler does not build them yet.
-- The user programs are a throw-away set (`user/mini`) with a minimal shell: no history, no
-  completion, no cursor movement inside a line.
+- Our compiler builds everything that runs on the machine. The host gcc builds the compiler itself and the
+  other tools that run on the host, and GCC, binutils and QEMU judge ours in the tests.
 - The console pane is a line-oriented terminal, not a VT100: no cursor addressing, colours ignored.
 - Disk writes in the browser are kept in memory and lost on reload.
 - The emulator runs at about 330 MIPS as WebAssembly on the development machine; a slower host simply

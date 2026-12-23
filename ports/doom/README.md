@@ -79,7 +79,7 @@ and the speed. See that file.
 
 ### Speed
 
-`-timedemo` draws every tic. On our kernel, with sound, at the nominal 50 MHz (one instruction per tick), built with GCC -O2:
+`-timedemo` draws every tic. On our kernel, with sound, at the nominal 50 MHz (one instruction per tick), built with GCC -O2 (for ncc see `cc/docs/PERF.md`):
 
 | Demo | Frames | Frames per second | Instructions per frame |
 |---|---|---|---|

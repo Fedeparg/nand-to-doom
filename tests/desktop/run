@@ -23,7 +23,7 @@ from desk import Dump, Failure, Input  # noqa: E402
 
 BUILD = os.path.join(HERE, "../../build")
 EMU = os.environ.get("N2D_EMU", os.path.join(HERE, "../../target/release/n2d-emu"))
-TDIR = os.environ.get("N2D_TDIR", BUILD + "/target")
+TDIR = os.environ.get("N2D_TDIR", BUILD + "/target-n2d")
 SHOTS = os.path.join(BUILD, "desktop-shots")
 HZ = 50_000_000
 SECOND = HZ

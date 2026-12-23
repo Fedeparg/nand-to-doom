@@ -36,16 +36,16 @@ so a rebuild may pick up a point release. Trixie was chosen for QEMU 10.
 ## Building target code
 
 `make TOOLCHAIN=n2d|gnu` chooses who compiles everything that runs on the N2D machine. It works at the
-top level and in `libc`, `libc/rt`, `libc/math`, `rom`, `kernel`, `fs` (`target`), `user`, `user/mini`
-and `ports/doom`; the choice reaches every make started from there. The definitions are in
+top level and in `libc`, `libc/rt`, `libc/math`, `rom`, `kernel`, `fs` (`target`), `user`, `user/mini`,
+`desktop` and `ports/doom`; the choice reaches every make started from there. The definitions are in
 `mk/toolchain.mk`; a new directory includes that file and uses its `TC_*` variables and `TDIR`.
 
-| | `n2d` | `gnu` (the reference) |
+| | `n2d` (default) | `gnu` (the reference) |
 |---|---|---|
 | tools | `ncc` (`ncpp`, `ncc1`), `nas`, `nld`, `nar`, `nnm`, `ndis` from `cc/`, rebuilt by the host gcc when their sources change; a new tool rebuilds the target objects | `riscv64-unknown-elf-` gcc 14.2 and binutils, in the container unless on `PATH` |
 | output | `build/target-n2d` | `build/target` |
 | container | never: `mk/no-container` stands in for `tools/dk` and fails | yes |
-| optimisation | `N2D_OPT` (`-O0`) | per directory, `-O2` or `-Os` |
+| optimisation | `N2D_OPT` (`-O2`); another level rebuilds the tree | per directory, `-O2` or `-Os` |
 | tests run on | `n2d-emu`, user mode or whole machine | QEMU, and then `n2d-emu` for what QEMU lacks |
 
 ```sh

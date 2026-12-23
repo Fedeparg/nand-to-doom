@@ -8,7 +8,7 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$root"
 out=${1:-build/demo}
-tdir=${N2D_TDIR:-build/target}        # what the toolchain in use has built
+tdir=${N2D_TDIR:-build/target-n2d}        # what the toolchain in use has built
 
 rm -rf "$out.tmp"
 mkdir -p "$out.tmp"
