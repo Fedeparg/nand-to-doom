@@ -63,3 +63,18 @@ Without a network card, or with nobody answering for 30 s, the interface is down
 
 `test/sim.c` is a link between two stacks on a virtual clock, reproducible from its seed. In the running system:
 `tests/kernel/net.py`.
+
+## The other end of the cable
+
+`n2d-emu --net` plugs the card into a gateway inside the emulator, 10.0.2.2: DHCP, DNS for its own names and a web
+server on port 80. The guest reaches nothing else unless the user opens it:
+
+| Option | What it opens |
+|---|---|
+| `--net-host PORT,...` | port PORT of 10.0.2.2 is port PORT of the host's 127.0.0.1, TCP and UDP; built-in services win |
+| `--net-lan` | other machines, on the LAN or beyond, and names resolved by the host |
+
+Both imply `--net` and are refused with `--deterministic`. Whatever is closed answers like a closed port: RST for TCP,
+ICMP port unreachable for UDP. The host's own addresses (127.0.0.0/8, but also the one it has in the LAN), link-local
+ones (169.254.0.0/16) and the metadata services of cloud providers are never reachable. In the browser there are
+only the built-in services.

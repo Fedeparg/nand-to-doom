@@ -40,7 +40,8 @@ int sys_shm_create_k(u32 bytes)
     s = kmalloc((u32)sizeof *s + (n - 1) * 4);
     if (!s) return -N2D_ENOMEM;
     for (s->n = 0; s->n < n; s->n++) {
-        s->page[s->n] = (u32)page_zalloc(0);
+        if (s->n % 64 == 63) breathe();         /* others may have taken memory meanwhile */
+        s->page[s->n] = vm_available() ? (u32)page_zalloc(0) : 0;
         if (!s->page[s->n]) {
             shm_free(s);
             return -N2D_ENOMEM;

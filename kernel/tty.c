@@ -16,9 +16,12 @@ static void readable(struct tty *t)
     poll_notify();
 }
 
+/* All of the line or, if nobody has read for long, nothing: half of it would run
+ * into the next one. */
 static void commit_line(struct tty *t)
 {
     u32 i;
+    if (TTY_RING - (t->r_tail - t->r_head) < t->line_len) t->line_len = 0;
     for (i = 0; i < t->line_len; i++) ring_put(t, (u8)t->line[i]);
     t->line_len = 0;
     readable(t);

@@ -82,6 +82,14 @@ void yield(void)
     schedule();
 }
 
+int breathe(void)
+{
+    timer_program();
+    irq_poll();
+    if (need_resched) yield();
+    return sig_deliverable(cur) && !sig_stop_only() ? -N2D_EINTR : 0;
+}
+
 /* ---- sleeping ---- */
 
 static u32 bucket(const void *chan) { return ((u32)chan >> 4) % NBUCKET; }
@@ -103,7 +111,7 @@ static int do_sleep(const void *chan, int interruptible)
 
     if (interruptible && sig_deliverable(cur)) {
         timer_stop(&cur->timer);
-        return -N2D_EINTR;
+        return sig_stop_only() ? 0 : -N2D_EINTR;
     }
     cur->chan = chan;
     cur->interruptible = interruptible;
@@ -111,6 +119,8 @@ static int do_sleep(const void *chan, int interruptible)
     cur->next = sleepers[b];
     sleepers[b] = cur;
     schedule();
+    /* Stopped and continued, perhaps both before we ran: go on. */
+    if (cur->wake_reason == -N2D_EINTR && (sig_stop_only() || !sig_deliverable(cur))) return 0;
     return cur->wake_reason;
 }
 

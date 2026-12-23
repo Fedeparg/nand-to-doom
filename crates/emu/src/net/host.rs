@@ -27,6 +27,17 @@ fn to_host((a, port): Addr) -> SocketAddr {
     SocketAddr::V4(SocketAddrV4::new(a, port))
 }
 
+/// Is it one of the host's own addresses (of its LAN, a bridge, a tunnel)? Such a connection starts
+/// and ends at the same address. Connecting a UDP socket sends nothing.
+fn is_own((a, port): Addr) -> bool {
+    let to = Ipv4Addr::from(a);
+    let from = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).and_then(|s| {
+        s.connect((to, port.max(1)))?;
+        s.local_addr()
+    });
+    from.is_ok_and(|f| f.ip() == to)
+}
+
 fn blocked(e: &std::io::Error) -> bool {
     matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted)
 }
@@ -110,8 +121,12 @@ impl Host {
         self.resolving += started.is_ok() as usize;
     }
 
-    /// False if the host cannot send it.
+    /// False if the host cannot send it, or is itself the destination by an address of its own.
     pub fn send_udp(&mut self, guest: Addr, to: Addr, data: &[u8]) -> bool {
+        let known = self.udp.get(&guest).is_some_and(|f| f.peers.contains(&to_host(to)));
+        if !known && is_own(to) {
+            return false;
+        }
         if !self.udp.contains_key(&guest) {
             if self.udp.len() >= UDP_FLOWS {
                 let oldest = self.udp.iter().min_by_key(|(_, f)| f.used).map(|(k, _)| *k);
@@ -138,8 +153,9 @@ impl Host {
         }
     }
 
+    /// None (refused) also if the host is itself the destination by an address of its own.
     pub fn connect(&mut self, addr: u32, port: u16) -> Option<Stream> {
-        if Arc::strong_count(&self.connect_threads) > CONNECT_THREADS {
+        if is_own((addr, port)) || Arc::strong_count(&self.connect_threads) > CONNECT_THREADS {
             return None; // refused
         }
         let (tx, rx) = channel();

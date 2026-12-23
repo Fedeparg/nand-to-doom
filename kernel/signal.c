@@ -29,6 +29,19 @@ int sig_deliverable(struct proc *p)
     return (p->sig_pending & ~p->sig_blocked) != 0;
 }
 
+/* If all that waits for the current process is to be stopped, stop here, in the
+ * middle of a blocking call, which goes on afterwards. Returns 1 if it did. */
+int sig_stop_only(void)
+{
+    u32 ready = cur->sig_pending & ~cur->sig_blocked;
+    if (ready == 0 || (ready & ~STOPSIGS)) return 0;
+    if ((ready & SIGBIT(N2D_SIGTSTP)) && (u32)cur->sig[N2D_SIGTSTP].handler != N2D_SIG_DFL) return 0;
+    cur->sig_pending &= ~ready;
+    cur->state = P_STOPPED;
+    schedule();
+    return 1;
+}
+
 int sig_send(struct proc *p, int sig)
 {
     if (!p || p->state == P_FREE || p->state == P_ZOMBIE) return 0;

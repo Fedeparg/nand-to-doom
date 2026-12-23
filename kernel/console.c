@@ -99,6 +99,7 @@ static int con_write(struct file *f, u32 ubuf, u32 n)
     (void)f;
     while (done < n) {
         u32 c = min_u32(n - done, sizeof b);
+        if (done && done % 1024 == 0 && breathe() < 0) break;
         if (copy_from_user(b, ubuf + done, c) < 0) return done ? (int)done : -N2D_EFAULT;
         kputs_raw(b, c);
         done += c;

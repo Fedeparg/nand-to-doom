@@ -76,7 +76,7 @@ OBJS += $(KOUT)/n2net_glue.o $(patsubst %.c,$(KOUT)/net_%.o,core.c arp.c ip.c ud
 NETINC := -I$(if $(wildcard $(TOP)/libc/include/stdint.h),$(TOP)/libc/include,compat)
 
 MINI := $(OUT)/mini
-PROGS := init sh echo cat ls hello ktest ttytest intest nettest
+PROGS := init sh echo cat ls hello ktest ttytest intest nettest fuzz
 TREE := bin/ dev/ etc/ home/ tmp/ $(foreach p,$(PROGS),bin/$(p)=$(MINI)/$(p)) \
 	etc/motd=initrd/motd etc/hello.sh=initrd/hello.sh bin/script=initrd/script.sh
 
@@ -126,10 +126,10 @@ $(OUT)/kernel-%.elf: $(OBJS) $(KOUT)/initrd-%.o
 
 RUN := python3 $(TOP)/tests/kernel/run.py
 check: all
-	$(RUN) --boot --quick --tty --shell $(OUT)
+	$(RUN) --boot --quick --tty --shell --fuzz $(OUT)
 	python3 $(TOP)/tests/kernel/net.py --local $(OUT)
 test: check
-	$(RUN) --full --panic $(OUT)
+	$(RUN) --full --panic --fuzz-long $(OUT)
 	$(MAKE) OPT=-O0 OUT=$(OUT)/o0 $(OUT)/o0/kernel.elf $(OUT)/o0/kernel-full.elf
 	$(RUN) --boot --full --tty --shell $(OUT)/o0
 clean:

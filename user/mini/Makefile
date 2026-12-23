@@ -21,7 +21,7 @@ CFLAGS := $(ARCHFLAGS) -std=c99 -pedantic -Wall -Wextra -Werror -ffreestanding -
 ifneq ($(findstring $(CROSS),$(LD)),)
 LDFLAGS ?= -m elf32lriscv -z separate-code
 endif
-PROGS := init sh echo cat ls hello ktest ttytest intest nettest
+PROGS := init sh echo cat ls hello ktest ttytest intest nettest fuzz
 LIB := $(addprefix $(OUT)/,start.o lib.o fmt.o util.o string.o)
 
 all: $(addprefix $(OUT)/,$(PROGS))
@@ -38,8 +38,8 @@ $(OUT)/%.o: $(TOP)/kernel/%.S | $(OUT)
 	$(AS) $(ARCHFLAGS) -I$(TOP)/include -c $< -o $@
 $(OUT)/%: $(OUT)/%.o $(LIB)
 	$(LD) $(LDFLAGS) -Ttext=0x10000 -e _start -o $@ $(LIB) $<
-$(OUT)/ktest: $(OUT)/ktest.o $(OUT)/kasm.o $(LIB)
-	$(LD) $(LDFLAGS) -Ttext=0x10000 -e _start -o $@ $(LIB) $(OUT)/ktest.o $(OUT)/kasm.o
+$(OUT)/ktest $(OUT)/fuzz: $(OUT)/%: $(OUT)/%.o $(OUT)/kasm.o $(LIB)
+	$(LD) $(LDFLAGS) -Ttext=0x10000 -e _start -o $@ $(LIB) $< $(OUT)/kasm.o
 .SECONDARY:
 clean:
 	rm -rf $(OUT)
