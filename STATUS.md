@@ -36,7 +36,7 @@ As of 2026-12-23 10:15. Each agent works on its own worktree branch under `.clau
 - chip follow-up `a533f54befb2ec7e1` (Opus medium): `pte_ok` parity fix, emu-diff + page-table + interrupt coverage in lock-step, full kernel in lock-step, simulation speed.
 - desktop `a7ac783aec8af3a15` (Opus high): `desktop/`, `tests/desktop`, kernel shm/IPC/pty.
 - suites table + CI `a093b5bcaa792e32b` (Sonnet): `tests/suites`, `docs/SUITES.md`, `.github/workflows`.
-- wave 3 (launched 10:15): self-hosting inside the machine + fixed point; small language model (`user/llm`); adversarial reviews of the compiler, of HDL + chip, and of fs + net + userland → `docs/reviews/`.
+- wave 3 (launched 10:15): self-hosting inside the machine + fixed point `a28fe67c36b07297f` (Opus high, `tests/selfhost`, `docs/SELFHOST.md`); small language model `a58b2f33142c3c5ca` (Opus high, `user/llm`, `tools/llm`, `docs/LLM.md`); adversarial reviews → `docs/reviews/`: compiler `a1b2fea73535a2377` (Fable high), HDL + simulators `a24e3c4b1b7c0c58d` (Opus high), fs + net + shell `a27ee71407367c4c2` (Opus high).
 
 ## Pacing note
 The 5-hour usage window was exhausted at ~02:00 on 2026-12-23 with 12 agents in parallel; all agents were resumed at 04:40 (their transcripts survive: resume with SendMessage to the agent id, do not respawn). The three reviewers (kernel, emulator, libc+toolchain; branches with no commits yet) are held back until the producing teams report, to keep the window for the demo path.
