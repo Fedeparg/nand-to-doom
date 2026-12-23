@@ -91,11 +91,12 @@ else (`ram`, `timebase`, `deterministic=1` are also read).
 
 The machine starts on the console. `desktop &` starts the desktop on the screen; `wmctl quit` ends it.
 After `touch /etc/start-desktop` it starts by itself at every boot (in the page the disk is forgotten on
-reload, so there it lasts until then). The desktop is tested on the native emulator, not yet in a browser.
+reload, so there it lasts until then).
 
-In the page, click the console to type into the serial port. Try `ls /bin`, `cat /etc/motd`,
-`echo hi | cat`. The screen appears when a program presents a frame (`ktest fb` does); click it to
-give it the keyboard and capture the mouse (`intest` prints the events, Escape ends it).
+In the page, click the console to type into the serial port. `help` repeats the introduction that is shown at
+boot; try `ls /bin`, `echo hi | cat`. The screen appears when a program presents a frame (`ktest fb` does); click it to
+give it the keyboard and capture the mouse (`intest` prints the events, Escape ends it). Esc releases the mouse and
+reaches the machine as well.
 
 `tools/heavy` is for the shared development machine: it queues for one of three slots and caps memory and CPU
 through `systemd-run --user`. On a machine of your own, leave out `tools/heavy timeout N` from any command in
@@ -117,6 +118,7 @@ tools/heavy timeout 900 make image                      # build the demo, then
 tools/heavy timeout 300 tests/e2e/run                   # drive it in headless Chrome
 tools/heavy timeout 900 make -C ports/doom all          # Doom's reference build for the host, then
 tools/heavy timeout 400 tests/e2e/doom                  # play Doom in the page (SKIP without the reference)
+tools/heavy timeout 300 tests/e2e/desktop               # use the desktop in the page
 tools/heavy timeout 300 make -C web test                # page tests with a bare-metal guest
 tools/heavy timeout 2000 make -C tests test             # image, e2e, Doom, riscv-tests, QEMU, kernel tests
 ```
@@ -131,8 +133,7 @@ capture, pause, reset and the error panel, and leaves screenshots in `build/e2e/
 
 ## Honest limits
 
-- The desktop has only been tested on the native emulator, and the page has no network: what the guest sends is
-  dropped.
+- The page has no network: what the guest sends is dropped.
 - The chip and the HDL are not on this path: the demo runs on the emulator only.
 - The host gcc builds our compiler and the other tools that run on the host; GCC, binutils and QEMU judge ours in
   the tests.

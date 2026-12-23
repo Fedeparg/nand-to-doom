@@ -37,6 +37,13 @@ tools/demo/srclist | tar -cf - -T - | tar -xf - -C "$tree/usr/src"
 # `make -C ports/doom install` put them. The console is what boots; to start the desktop, type
 # `desktop &`, or `touch /etc/start-desktop` for every later start (user/etc/rc).
 
+# The introduction: /etc/rc prints /etc/motd at boot, `help` prints it again. Only in this image:
+# the system that user/ and mk/world.mk build keeps its own short motd, and has no `help`.
+tools/demo/intro "$tree" >"$tree/etc/motd"
+[ ! -e "$tree/bin/help" ] || { echo "mkimage: there is a /bin/help already" >&2; exit 1; }
+printf '#!/bin/sh\nexec cat /etc/motd\n' >"$tree/bin/help"
+chmod 755 "$tree/bin/help"
+
 # In MiB: the tree and a quarter more, plus room for a `make world` (13) and the user's files.
 mib=$(du -sm --apparent-size "$tree" | cut -f1)
 build/host/bin/mkdisk -k "$tdir/kernel.elf" -s $((mib + mib / 4 + 30)) -o "$out.tmp/disk.img"

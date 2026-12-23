@@ -147,12 +147,35 @@ def escapes(page):
     step("the Esc that releases the mouse reaches the machine, once; other releases send none")
 
 
+def introduction(page):
+    """What greets the user: fits a terminal of 80x24 with the prompt, and names only what there is."""
+    shown = page.js(CONSOLE)
+    text = page.command("help").split("\n", 1)[1][:-len(PROMPT)]
+    if not text.strip() or text not in shown:
+        raise Failure(f"help does not repeat what was shown at boot: {text!r}")
+    lines = shown[shown.index(text):].split("\n")
+    if len(lines) > 24 or max(map(len, lines)) > 80:
+        raise Failure(f"the introduction and the prompt take {len(lines)} lines of up to {max(map(len, lines))} characters")
+    there = page.command("ls /bin").split()
+    named = re.findall(r"^    (\w+)", text, re.M)
+    for name in ("desktop", "doom", "llm"):
+        if (name in named) != (name in there):
+            raise Failure(f"{name}: in the introduction {name in named}, in /bin {name in there}")
+    if not {"help", "ls"} <= set(named) <= set(there):
+        raise Failure(f"the introduction names {named}")
+    if "https://github.com/Fedeparg/nand-to-doom" not in text or "Esc releases the mouse" not in text:
+        raise Failure("the introduction does not say where to find more, or how to release the mouse")
+    step(f"the introduction: {len(lines)} lines with the prompt, names {', '.join(named)}")
+
+
 def scenario(page, url):
     page.chrome.open(url)
     boot(page)
     if page.js("document.activeElement.id") != "console":
         raise Failure("the console does not have the keyboard at boot")
     step("boot to the shell prompt")
+
+    introduction(page)
 
     got = page.command("echo hello-from-browser")
     if got != "echo hello-from-browser\nhello-from-browser\n" + PROMPT:
