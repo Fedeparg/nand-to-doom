@@ -61,7 +61,7 @@ page tables, and PTE edits followed by `sfence.vma` with and without an address.
 self-modifying code (all store kinds, through an alias), `satp` switches, remapped code and execution that
 runs from one page into the next.
 
-RESULT_LINE
+Result with the fixes: `run 1 400` gives 401 equal, 0 different.
 
 Differences where QEMU is the one that departs from the spec, or the spec leaves a choice; the generator
 avoids them: several interrupts pending for one mode are taken in numerical order; writing `stimecmp` with
