@@ -221,8 +221,4 @@ module Machine<RAM_SIZE: nat = 0x0800_0000, TIMEBASE_HZ: nat = 50000000, RAM_LAT
   net_tx_len = net.tx_len;
   net_tx_data = net.tx_data;
   attention = halted || ev_ready || uart_tx_valid || blk.busy || fb_present || audio_valid || net_tx_valid;
-  // Not used by anything: a flip-flop makes `attention` part of what the fast simulator evaluates anyway, and
-  // reading it in every cycle free.
-  reg attention_before: bit = 0;
-  attention_before <- attention;
 }

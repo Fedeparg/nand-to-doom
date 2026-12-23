@@ -42,7 +42,7 @@ That is a choice for a simulated machine; a physical one would need a pipeline.
 | `RAM_SIZE`, `TIMEBASE_HZ` | what SYSINFO reports and the time model uses |
 | `RAM_LATENCY` (0) | above 0, RAM needs that many cycles per write and `RAM_LATENCY` + 8 per 8-word line, and an instruction and a data cache (direct mapped, write-through) hide part of it. Only cycle counts change: time counts instructions, so programs cannot tell |
 | `CACHE_LINES` (128) | lines of 32 bytes in each cache |
-| `TRACE` (1) | the retirement port. It is registered: a record appears one cycle after the instruction. 0 ties it to zero, which simulates faster |
+| `TRACE` (1) | the retirement port. It is registered: a record appears one cycle after the instruction. 0 leaves it out (ports tied to zero); no measurable effect on simulation speed |
 
 There is no write buffer: every store waits for a slow RAM, which dominates the CPI when `RAM_LATENCY` > 0.
 
