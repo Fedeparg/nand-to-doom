@@ -167,7 +167,8 @@ static int ram_rename(struct inode *odir, const char *oname, u32 olen,
         nd->mtime = time_unix();
         drop_link(nd, victim);
     } else {
-        r = add_entry(nd, nname, nlen, n);
+        /* The new name may be longer than the old one: memory, as in ram_create. */
+        r = vm_available() ? add_entry(nd, nname, nlen, n) : -N2D_ENOSPC;
         if (r < 0) return r;
     }
     remove_entry(od, find(od, oname, olen));

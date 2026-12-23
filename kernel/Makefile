@@ -95,6 +95,8 @@ $(KOUT)/%_s.o: %.S layout.h | $(KOUT)
 	$(AS) $(ARCHFLAGS) -I$(TOP)/include -c $< -o $@
 $(KOUT)/%.o: %.c $(HDRS) | $(KOUT)
 	$(CC) $(CFLAGS) -c $< -o $@
+$(KOUT)/crash.o: crash/crash.c $(HDRS) | $(KOUT)
+	$(CC) $(CFLAGS) -c $< -o $@
 $(KOUT)/n2fs_glue.o: n2fs_glue.c $(HDRS) $(wildcard $(FSDIR)/*.h) | $(KOUT)
 	$(CC) $(CFLAGS) $(FSINC) -c $< -o $@
 $(KOUT)/fs_%.o: $(FSDIR)/%.c $(wildcard $(FSDIR)/*.h) | $(KOUT)
