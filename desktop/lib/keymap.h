@@ -25,5 +25,10 @@ const char *keymap_name(int layout);
 /* Follows the modifiers and dead keys. Returns the character typed, with '\n', '\t', 8 and 27 for
  * their keys, or 0. With Ctrl or Alt held it is the character of the bare key. */
 unsigned keymap_key(struct keymap *k, int usage, int down);
+/* The machine's host knows the user's own layout and says that the key just pressed types `text`
+ * (N2D_EV_KEY_TEXT; 0: nothing), whatever keymap_key returned. Returns the modifiers that remain:
+ * those that only chose the character (AltGr, which some hosts report as Ctrl+Alt, or the Mac's
+ * Option) are used up. Ctrl alone makes a shortcut and stays. */
+int keymap_told(struct keymap *k, unsigned text);
 
 #endif

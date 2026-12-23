@@ -78,6 +78,16 @@ static void print_long(const struct entry *e)
            (unsigned long)e->st.st_size, when, e->name, suffix(m));
 }
 
+/* The columns that a name takes: its characters, not the bytes of their UTF-8. */
+static int columns(const char *s)
+{
+    int n = 0;
+
+    for (; *s; s++)
+        n += ((unsigned char)*s & 0xc0) != 0x80;
+    return n;
+}
+
 static void print_entries(struct entry *v, int n)
 {
     int i, cols = 80, width = 0, rows, per, r, c;
@@ -100,7 +110,7 @@ static void print_entries(struct entry *v, int n)
     if (ioctl(1, TIOCGWINSZ, &ws) == 0 && ws.ws_col)
         cols = ws.ws_col;
     for (i = 0; i < n; i++) {
-        int w = (int)strlen(v[i].name) + (int)strlen(suffix((unsigned)v[i].st.st_mode));
+        int w = columns(v[i].name) + (int)strlen(suffix((unsigned)v[i].st.st_mode));
         if (w > width)
             width = w;
     }
@@ -111,7 +121,7 @@ static void print_entries(struct entry *v, int n)
         for (c = 0; (i = c * rows + r) < n; c++) {
             const char *s = suffix((unsigned)v[i].st.st_mode);
             if (i + rows < n)
-                printf("%s%-*s", v[i].name, width - (int)strlen(v[i].name), s);
+                printf("%s%-*s", v[i].name, width - columns(v[i].name), s);
             else
                 printf("%s%s", v[i].name, s);
         }

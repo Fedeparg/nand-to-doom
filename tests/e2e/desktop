@@ -64,18 +64,18 @@ class Hand:
 
     def dump(self):
         """What is on the machine's screen, asked for on the serial console."""
-        self.page.js('document.getElementById("console").focus()')
+        self.page.js('document.getElementById("console-keys").focus()')
         d = desk.Dump(self.page.command("wmctl dump"))
-        self.page.js('document.getElementById("screen").focus()')
+        self.page.js('document.getElementById("screen-keys").focus()')
         if not d.pointer:
             raise Failure("no answer to wmctl dump:\n" + d.text)
         return d
 
     def shell(self, line):
         """A command on the serial console; what it printed."""
-        self.page.js('document.getElementById("console").focus()')
+        self.page.js('document.getElementById("console-keys").focus()')
         got = self.page.command(line)
-        self.page.js('document.getElementById("screen").focus()')
+        self.page.js('document.getElementById("screen-keys").focus()')
         return got.split("\n", 1)[1][:-len(e2e.PROMPT)]
 
     def see(self, kind, text=None, timeout=15):
@@ -218,6 +218,66 @@ def scenario(page, url, picture):
     hand.see("line", "pastedpasted", 5)
     step("left button selects, right button opens the menu, middle button pastes")
 
+    # A Spanish keyboard: what the browser says that the keys type, at the places where that keyboard has them.
+    spanish = {"ñ": ("Semicolon", 0), "ç": ("Backslash", 0), "¿": ("Equal", 8), "¡": ("Equal", 0), "@": ("Digit2", "AltGr"),
+               "#": ("Digit3", "AltGr"), "[": ("BracketLeft", "AltGr"), "]": ("BracketRight", "AltGr"), "\\": ("Backquote", "AltGr"),
+               "|": ("Digit1", "AltGr"), "€": ("KeyE", "AltGr"), "/": ("Digit7", 8), "-": ("Slash", 0), ">": ("IntlBackslash", 8)}
+
+    def write(text):
+        for c in text:
+            if c in spanish:
+                code, mods = spanish[c]
+                alt = mods == "AltGr"           # CDP has no AltGraph; the page's tests have it. Ctrl+Alt must not matter
+                for kind in "rawKeyDown", "keyUp":
+                    hand.raw(kind, c, code, 0, 0 if alt else mods)
+            elif c in "áéíóúü":
+                page.compose("´", c)
+            else:
+                hand.type(c)
+
+    write("echo 'ñandú")
+    hand.press("Backspace", 8)
+    write("ú ¿¡ ç€ @#[]\\|' >/tmp/es")
+    hand.type("\n")
+    want = "ñandú ¿¡ ç€ @#[]\\|\n"
+    hand.type("cat /tmp/es\n")
+    hand.see("line", want[:-1], 5)
+    equal(hand.shell("cat /tmp/es"), want, "what the terminal's shell got from a Spanish keyboard")
+    hand.shell("wmctl run editor /tmp/es.txt")
+    hand.see("window", re.compile("es.txt"))
+    write("El pingüino")
+    hand.press("Backspace", 8)
+    write("ó, año ¡ñ!")
+    hand.raw("rawKeyDown", "Control", "ControlLeft", 17, 2)
+    for kind in "rawKeyDown", "keyUp":
+        hand.raw(kind, "s", "KeyS", 83, 2)
+    hand.raw("keyUp", "Control", "ControlLeft", 17)
+    hand.see("status", re.compile("Saved"), 5)
+    equal(hand.shell("cat /tmp/es.txt; echo; wmctl close 'es.txt - Editor'"), "El pingüinó, año ¡ñ!\nok\n", "what the editor saved")
+    end = time.monotonic() + 5
+    while len(hand.dump().all("window")) > 1:
+        if time.monotonic() > end:
+            raise Failure("the editor does not close")
+        time.sleep(0.2)
+    step("a Spanish keyboard types the same characters in the terminal and in the editor")
+
+    hand.shell("wmctl run browser")
+    hand.see("words", re.compile("What this browser can open"))
+    began = time.monotonic()
+    for site in "1.1.1.1", "google.es":         # by number, by name
+        hand.shell("wmctl run browser " + site)
+        hand.see("words", re.compile("has no network, so " + re.escape(site)), 40)
+    print(f"   told that there is no network after {time.monotonic() - began:.1f} s")
+    page.chrome.screenshot(os.path.join(OUT, "desktop-network.png"))
+    for title in (w.text for w in hand.dump().all("window") if w.text != "Terminal"):
+        hand.shell(f"wmctl close '{title}'")
+    end = time.monotonic() + 5
+    while len(hand.dump().all("window")) > 1:
+        if time.monotonic() > end:
+            raise Failure("the browser does not close")
+        time.sleep(0.2)
+    step("the web browser starts with a page of its own, and says that there is no network")
+
     window = hand.dump().find("window", "Terminal")
     hand.to(window.x + 100, window.y - 10)
     hand.button(1)
@@ -227,11 +287,6 @@ def scenario(page, url, picture):
     equal((moved.x, moved.y), (window.x + 120, window.y + 70), "place of the window after dragging its title")
     step("dragging the title moves the window")
     page.chrome.screenshot(os.path.join(OUT, "desktop.png"))
-    if picture:
-        page.chrome.call("Emulation.clearDeviceMetricsOverride")
-        time.sleep(0.5)
-        page.chrome.screenshot(picture)
-        page.chrome.call("Emulation.setDeviceMetricsOverride", width=VIEW[0], height=VIEW[1], deviceScaleFactor=1, mobile=False)
 
     if "doom" in programs:
         hand.click(hand.dump().find("button", "N2D"))
@@ -282,6 +337,16 @@ def scenario(page, url, picture):
     hand.see("window", "Terminal")
     equal(hand.dump().pointer, (512, 384), "the pointer of a new desktop")
     step("it starts a second time, and what was typed and clicked in between does not reach it")
+
+    if picture:
+        page.chrome.call("Emulation.setDeviceMetricsOverride", width=1280, height=720, deviceScaleFactor=1, mobile=False)
+        hand.shell("wmctl run about; sleep 1; wmctl run editor /home/primes.sh")
+        hand.see("line", re.compile("primes"))
+        page.js('document.getElementById("console-keys").focus()')
+        page.type("clear; help\n")
+        time.sleep(1)
+        page.js('document.getElementById("screen-keys").focus()')
+        page.chrome.screenshot(picture)
 
 
 def main():

@@ -576,12 +576,17 @@ static void next_window(void)
     focus_top();
 }
 
-static void key(int usage, int down)
+/* text: what the host says that the key types, or -1 */
+static void key(int usage, int down, long text)
 {
     unsigned c = keymap_key(&keymap, usage, down);
     int mods = keymap.mods;
 
     if (usage > 255 || (down && held[usage])) return;   /* the host may repeat keys: we do that */
+    if (down && text >= 0) {
+        c = (unsigned)text;
+        mods = keymap_told(&keymap, c);
+    }
     held[usage] = (unsigned char)down;
     repeat.usage = 0;
     if (down) {
@@ -613,6 +618,7 @@ static int signed12(unsigned v) { return (int)((v & 0xfff) ^ 0x800) - 0x800; }
 /* Everything there is; movements are joined, so a slow repaint never lags behind the hand. */
 static void input(void)
 {
+    static long text = -1;              /* of the key to come */
     unsigned ev[64];
     int n, i, x = pointer_x, y = pointer_y, moved = 0;
 
@@ -625,6 +631,7 @@ static void input(void)
                 x = x < 0 ? 0 : x >= screen.w ? screen.w - 1 : x;
                 y = y < 0 ? 0 : y >= screen.h ? screen.h - 1 : y;
                 moved = 1;
+                text = -1;
                 continue;
             }
             if (moved) {
@@ -632,12 +639,18 @@ static void input(void)
                 motion();
                 moved = 0;
             }
-            if (type == 1 || type == 2) key((int)(v & 0xffff), type == 1);
+            if (type == 1 || type == 2) key((int)(v & 0xffff), type == 1, text);
             else if (type == 4 && (v & 0xff) < 3) button((int)(v & 0xff), (v & 0x100) != 0);
             else if (type == 5) {
                 int what;
                 struct win *w = hit_test(pointer_x, pointer_y, &what);
                 if (what == HIT_CONTENT) mouse_to(w, M_WHEEL, (int)((v & 0xff) ^ 0x80) - 0x80);
+            }
+            if (i == n) continue;                           /* that was no event */
+            text = -1;
+            if (type == 6) {                                /* N2D_EV_KEY_TEXT */
+                unsigned c = v & 0x1fffff;
+                if (c == 0 || (c >= ' ' && c != 127 && c < 0xd800) || (c >= 0xe000 && c < 0x110000)) text = (long)c;
             }
         }
     if (grab.what > HIT_EDGE) {

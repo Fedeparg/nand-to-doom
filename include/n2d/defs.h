@@ -82,6 +82,7 @@
 #define N2D_EV_MOUSE_MOVE 3
 #define N2D_EV_MOUSE_BTN 4
 #define N2D_EV_MOUSE_WHEEL 5
+#define N2D_EV_KEY_TEXT 6
 #define N2D_NET_MAC_LO 0x00
 #define N2D_NET_MAC_HI 0x04
 #define N2D_NET_TX_LEN 0x08

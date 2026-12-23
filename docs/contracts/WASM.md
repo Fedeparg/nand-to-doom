@@ -48,7 +48,7 @@ Rules:
 - All functions are `#[no_mangle] extern "C"`; pointers are offsets into the module's linear memory.
 - The page drives the machine from `requestAnimationFrame`: run a time slice of `TIMEBASE_HZ/60` instructions (or less if the
   host is slower — the guest then simply runs slower than real time), blit the framebuffer if `fb_seq` changed, pump audio into an
-  `AudioWorklet`/`ScriptProcessor`, forward keyboard/mouse events (`KeyboardEvent.code` → USB HID usage) and UART text.
+  `AudioWorklet`/`ScriptProcessor`, forward keyboard/mouse events (`KeyboardEvent.code` → USB HID usage, preceded by `KEY_TEXT` with what the key types) and UART text.
 - The page is static files only (`web/`): `index.html`, plain ES modules, the `.wasm`, a ROM and a disk image fetched at start. No framework, no bundler, no node.
 - Disk persistence in the browser: optional, via IndexedDB snapshots of dirty images.
 - With no `kernel`, `rom` or `disk` query parameter the page boots `rom.bin` + `disk.img` found next to it.

@@ -126,6 +126,8 @@ install: $(PROGS:%=$(BIN)/%) fonts
 	mkdir -p $(ROOTFS)/bin $(ROOTFS)/etc $(ROOTFS)/usr/share/fonts
 	cp $(PROGS:%=$(BIN)/%) $(ROOTFS)/bin/
 	cp etc/desktop.conf $(ROOTFS)/etc/
+	mkdir -p $(ROOTFS)/usr/share/desktop
+	cp etc/start.html $(ROOTFS)/usr/share/desktop/
 	cp $(FONTDIR)/*.nf $(ROOTFS)/usr/share/fonts/
 endif
 

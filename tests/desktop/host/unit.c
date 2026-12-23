@@ -410,6 +410,15 @@ static void test_keymap(void)
     keymap_key(&k, 0xe6, 0);
     keymap_key(&k, 0xe0, 1);
     CHECK(keymap_key(&k, 0x06, 1) == 'c');
+    /* What the host says about the key wins; an accent waiting here is forgotten. */
+    CHECK(keymap_told(&k, 'c') == MOD_CTRL);
+    keymap_key(&k, 0xe2, 1);
+    CHECK(keymap_told(&k, '@') == 0 && keymap_told(&k, 0) == (MOD_CTRL | MOD_ALT));
+    keymap_key(&k, 0xe0, 0);
+    keymap_key(&k, 0xe2, 0);
+    keymap_key(&k, 0x34, 1);
+    keymap_told(&k, 0);
+    CHECK(k.dead == 0 && keymap_key(&k, 0x08, 1) == 'e');
 }
 
 /* ---- the browser's parts, on data from host.py ---- */
