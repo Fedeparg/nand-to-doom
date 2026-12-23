@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Random differential testing: Csmith programs compiled by ncc1 and by the RISC-V GCC
 must print the same checksum. usage: run-csmith [count [first-seed]]
-Programs on which the reference itself times out are skipped."""
+Programs on which the reference itself times out are skipped.
+With --float (every fourth seed) Csmith may convert an out-of-range constant to a small
+integer type, which C leaves undefined: GCC saturates constants but truncates at run time,
+ncc1 truncates in both cases. Seed 1043 fails for that reason."""
 import os
 import shutil
 import subprocess

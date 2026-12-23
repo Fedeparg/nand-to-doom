@@ -1,4 +1,5 @@
 /* Lexer: preprocessed C text to tokens. Understands "# line" markers. */
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -114,6 +115,70 @@ static loc_t here(void)
     return MKLOC(cur_file, cur_line);
 }
 
+/* #pragma pack: () (N) (push) (push, N) (pop), with an optional name after push or pop. */
+int pack_align;                 /* most alignment a member gets, 0: no limit */
+
+static const unsigned char *blanks(const unsigned char *p)
+{
+    while (*p == ' ' || *p == '\t')
+        p++;
+    return p;
+}
+
+static void pragma_pack(const unsigned char *p)
+{
+    static struct { int align; char name[32]; } stack[64];
+    static int depth;
+    char word[2][32];
+    int nwords = 0, value = -1, bad = 0, k;
+
+    p = blanks(p);
+    if (*p++ != '(')
+        bad = 1;
+    for (p = blanks(p); !bad && *p != ')'; p = blanks(p)) {
+        if (*p >= '0' && *p <= '9' && value < 0) {
+            for (value = 0; *p >= '0' && *p <= '9'; p++)
+                value = value < 1000 ? value * 10 + (*p - '0') : value;
+        } else if ((isalpha(*p) || *p == '_') && nwords < 2 && value < 0) {
+            for (k = 0; isalnum(*p) || *p == '_'; p++)
+                if (k < 31)
+                    word[nwords][k++] = (char)*p;
+            word[nwords++][k] = 0;
+        } else {
+            bad = 1;
+        }
+        p = blanks(p);
+        if (*p == ',')
+            p++;
+        else if (*p != ')')
+            bad = 1;
+    }
+    if (bad || (value > 0 && (value > 16 || (value & (value - 1))))) {
+        warn_at(here(), "malformed #pragma pack ignored");
+    } else if (nwords == 0) {
+        pack_align = value < 0 ? 0 : value;
+    } else if (strcmp(word[0], "push") == 0) {
+        if (depth == 64)
+            fatal_at(here(), "too many nested #pragma pack(push)");
+        stack[depth].align = pack_align;
+        strcpy(stack[depth++].name, nwords > 1 ? word[1] : "");
+        if (value >= 0)
+            pack_align = value;
+    } else if (strcmp(word[0], "pop") == 0 && value < 0) {
+        k = depth - 1;
+        while (nwords > 1 && k >= 0 && strcmp(stack[k].name, word[1]) != 0)
+            k--;
+        if (k < 0) {
+            warn_at(here(), "#pragma pack(pop) without a matching push");
+        } else {
+            depth = k;
+            pack_align = stack[k].align;
+        }
+    } else {
+        warn_at(here(), "malformed #pragma pack ignored");
+    }
+}
+
 /* At a '#' that starts a line: # 12 "file" ..., #line, #pragma. */
 static void directive(void)
 {
@@ -123,6 +188,11 @@ static void directive(void)
 
     while (*p == ' ' || *p == '\t')
         p++;
+    if (strncmp((const char *)p, "pragma", 6) == 0) {
+        p = blanks(p + 6);
+        if (strncmp((const char *)p, "pack", 4) == 0 && !isalnum(p[4]) && p[4] != '_')
+            pragma_pack(p + 4);
+    }
     if (strncmp((const char *)p, "line", 4) == 0) {
         p += 4;
         while (*p == ' ' || *p == '\t')

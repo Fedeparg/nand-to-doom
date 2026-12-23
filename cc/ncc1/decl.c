@@ -366,7 +366,7 @@ static uint64_t round_up64(uint64_t v, uint32_t a)
 
 /* Positions are kept in bits. */
 static void layout_member(struct type *t, struct member *m, uint64_t *bits, int packed,
-                          uint32_t align_attr, loc_t loc)
+                          uint32_t pack, uint32_t align_attr, loc_t loc)
 {
     struct record *r = t->rec;
     uint32_t align = type_align(m->type), size = type_size(m->type);
@@ -374,6 +374,12 @@ static void layout_member(struct type *t, struct member *m, uint64_t *bits, int 
 
     if (packed)
         align = 1;
+    if (pack && align > pack)
+        align = pack;
+    if (pack && align_attr > pack)
+        align_attr = pack;              /* it even limits the aligned attribute, as in GCC */
+    if (pack && m->is_bf)
+        packed = 1;                     /* #pragma pack(N): bit-fields leave no gaps */
     if (align_attr > align)
         align = align_attr;
     if (m->is_bf) {
@@ -430,6 +436,7 @@ static void layout_member(struct type *t, struct member *m, uint64_t *bits, int 
 
 static void record_body(struct type *t, struct attrs *ra)
 {
+    uint32_t pack;
     struct record *r = t->rec;
     struct member **tail = &r->members, *m;
     uint64_t bits = 0;
@@ -532,11 +539,12 @@ static void record_body(struct type *t, struct attrs *ra)
         if (tok.kind != '}')
             expect(';', "';'");
     }
+    pack = (uint32_t)pack_align;        /* the one in force at the closing brace */
     next();
     skip_attributes();
     take_attrs(ra);
     for (it = items; it; it = it->next)
-        layout_member(t, it->m, &bits, ra->packed || it->packed, it->align, it->loc);
+        layout_member(t, it->m, &bits, ra->packed || it->packed, pack, it->align, it->loc);
     if (ra->align > r->align)
         r->align = ra->align;
     r->size = (uint32_t)round_up64(round_up64(bits, 8) / 8, r->align);

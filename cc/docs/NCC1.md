@@ -40,6 +40,7 @@ GNU extensions accepted, because external code and the test suites use them:
 - `__extension__`, `__restrict`, `__inline`, `__volatile__`, `__signed__`, `__alignof__`, `typeof`
 - `__attribute__`: `packed`, `aligned`, `noreturn`, `weak`, `alias`, `mode`; others are ignored, except those
   that would change data layout (`vector_size`, `scalar_storage_order`), which are errors
+- `#pragma pack` with `()`, `(N)`, `(push)`, `(push, N)`, `(pop)`; other pragmas are ignored
 - `asm("name")` on declarations; `asm("" : ... )` with an empty template (moves operands only)
 - statement expressions, `a ?: b`, case ranges, zero-length arrays, empty structs and initialisers,
   binary constants, arithmetic on `void *`, implicit function declarations (with a warning)

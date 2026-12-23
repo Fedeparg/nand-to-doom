@@ -102,6 +102,7 @@ struct token {
     int imag;                   /* constants: with the GNU suffix i */
 };
 extern struct token tok;        /* current token */
+extern int pack_align;          /* #pragma pack in force, 0: none */
 void lex_open(const char *path);
 void next(void);
 struct token *peek(void);       /* token after the current one */
