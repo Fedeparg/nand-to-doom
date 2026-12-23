@@ -1,0 +1,3 @@
+// Stand-in for the boot ROM until the testbench loads one: jump to RAM.
+800002b7   // lui  t0, 0x80000
+00028067   // jr   t0

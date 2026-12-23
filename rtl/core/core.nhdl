@@ -1,0 +1,394 @@
+import "../defs.nhdl";
+import "decode.nhdl";
+import "alu.nhdl";
+import "muldiv.nhdl";
+import "csr.nhdl";
+import "mmu.nhdl";
+
+// The hart: RV32IMA_Zicsr_Zifencei, M/S/U, Sv32, Sstc. A multi-cycle machine in which the fetch of the next
+// instruction overlaps the last cycle of the current one, so that simple instructions take one cycle.
+//
+//   Fetch    present `pc` to the memory (after a jump in privilege, a trap, a TLB miss, ...)
+//   Exec     the instruction word is on `bus.rdata`: decode, execute, and issue the data access if any
+//   DataReq  issue the data access of the instruction in `ir` (again, after a TLB miss)
+//   Mem      wait for the data access;  AmoWrite  issue the second half of an AMO
+//   Mul      wait for the multiplier / divider
+//   WalkReq, WalkWait   page-table walk, then back to Fetch or DataReq
+//   Trap     enter the handler;  Wfi  idle
+//
+// Commit rule: an instruction changes architectural state only in the cycle in which `retire` = 1, and then
+// completely. (Two exceptions that nothing can observe: stores leave for the bus after their last possible
+// fault, and LR/SC touch the reservation when they are issued.) mtime advances at the end of that cycle, so
+// the next boundary state (Fetch or Exec) sees the updated time, devices and interrupt lines.
+
+enum State: bits<4> { Init, Fetch, Exec, DataReq, Mem, AmoWrite, Mul, WalkReq, WalkWait, Trap, Wfi }
+
+// Retirement port (MACHINE.md §6). `valid` with `trap` = 0: an instruction retired; `rd` = 0 and `st_size` = 0
+// mean no register write and no store. `valid` with `trap` = 1: a trap was taken, `prv` is the mode entered.
+bundle TracePort {
+  out valid: bit,
+  out trap: bit,
+  out prv: bits<2>,
+  out pc: bits<32>,          // epc for a trap
+  out insn: bits<32>,
+  out rd: bits<5>,
+  out rd_val: bits<32>,
+  out st_size: bits<3>,      // 0, 1, 2 or 4 bytes
+  out st_addr: bits<32>,     // virtual
+  out st_val: bits<32>,      // zero-extended
+  out cause: bits<32>,
+  out tval: bits<32>,
+}
+
+fn load_value(funct3: bits<3>, lane: bits<2>, w: bits<32>) -> bits<32> {
+  let half = if lane[1] { w[31:16] } else { w[15:0] };
+  let byte = if lane[0] { half[15:8] } else { half[7:0] };
+  match funct3 {
+    0b000 => sext(byte),
+    0b001 => sext(half),
+    0b100 => zext(byte),
+    0b101 => zext(half),
+    _     => w,
+  }
+}
+
+module Core<RAM_SIZE: nat = 0x0800_0000>(
+  port bus: MemBus,
+  port trace: TracePort,
+  in mtime: bits<64>,
+  out tick: bit,             // mtime advances at the end of this cycle
+  in hold: bit,              // do not start another instruction, do not let idle time pass
+  in msip: bit, in mtip: bit, in meip: bit, in seip: bit,
+) {
+  reg state: State = State.Init;
+  reg pc: bits<32> = N2D_ROM_BASE;
+  reg ir: bits<32> = 0;
+  reg init_count: bits<5> = 0;
+
+  // ================================================================ decode and operands
+  let in_exec = state == State.Exec;
+  let insn = if in_exec { bus.rdata } else { ir };
+  inst dec = Decoder(insn: insn);
+  let d = dec.d;
+  let funct3 = insn[14:12];
+  let rd = insn[11:7];
+
+  mem x: [bits<32>; 32];                       // x0 is never written, and Init clears everything
+  let rs1 = x[insn[19:15]];
+  let rs2 = x[insn[24:20]];
+
+  inst alu = Alu(op: d.alu,
+    a: if d.a_pc { pc } else if d.a_zero { 0 } else { rs1 },
+    b: if d.b_imm { d.imm } else { rs2 });
+  inst br = BranchUnit(funct3: funct3, a: rs1, b: rs2);
+
+  let pc4 = pc + 4;
+  let address = rs1 + (if d.kind == Kind.Amo { 0 } else { d.imm });       // loads, stores, AMO, JALR
+  let target = if d.kind == Kind.Jalr { address[31:1] ++ 0b0 } else { pc + d.imm };
+  let taken = d.kind == Kind.Jal || d.kind == Kind.Jalr || (d.kind == Kind.Branch && br.taken);
+  let next_pc = if in_exec && taken { target } else { pc4 };
+
+  let is_amo = d.kind == Kind.Amo;
+  let is_lr = is_amo && insn[31:27] == 0b00010;
+  let is_sc = is_amo && insn[31:27] == 0b00011;
+  let is_data = is_amo || d.kind == Kind.Load || d.kind == Kind.Store;
+  let size = funct3[1:0];
+  let access = if d.kind == Kind.Load || is_lr { Access.Load } else { Access.Store };
+  let misaligned = (size == 1 && address[0]) || (size == 2 && address[1:0] != 0);
+
+  // ================================================================ privileged state
+  inst csr = CsrFile(
+    addr: insn[31:20], op: funct3[1:0],
+    src: if funct3[2] { zext(insn[19:15]) } else { rs1 },
+    writes: funct3[1:0] == 0b01 || insn[19:15] != 0,
+    mtime: mtime, msip: msip, mtip: mtip, meip: meip, seip: seip);
+  let prv = csr.priv;
+  let status = csr.status;
+
+  // ================================================================ step conditions
+  let boundary = (state == State.Fetch || in_exec) && bus.ready && !hold;
+  let interrupt = boundary && csr.irq;
+  let fetching = boundary && !csr.irq && state == State.Fetch;
+  let executing = boundary && !csr.irq && in_exec;
+
+  // Exceptions recognised in Exec, before anything is issued.
+  wire fault: bit;
+  wire fault_cause: bits<32>;
+  wire fault_tval: bits<32>;
+  logic {
+    fault = 0;
+    fault_cause = EXC_ILLEGAL;
+    fault_tval = insn;
+    match d.kind {
+      Kind.Illegal => { fault = 1; }
+      Kind.Csr  => { fault = !csr.legal; }
+      Kind.Mret => { fault = prv != PRV_M; }
+      Kind.Sret => { fault = prv == PRV_U || (prv == PRV_S && status.tsr); }
+      Kind.Wfi  => { fault = prv == PRV_U || (prv == PRV_S && status.tw); }
+      Kind.Fence => { fault = d.sfence && (prv == PRV_U || (prv == PRV_S && status.tvm)); }
+      Kind.Ecall  => { fault = 1; fault_cause = EXC_ECALL_U + zext(prv); fault_tval = 0; }
+      Kind.Ebreak => { fault = 1; fault_cause = EXC_BREAKPOINT; fault_tval = 0; }
+      Kind.Jal | Kind.Jalr | Kind.Branch => {
+        fault = taken && target[1];
+        fault_cause = EXC_FETCH_MISALIGNED;
+        fault_tval = target;
+      }
+      Kind.Load | Kind.Store | Kind.Amo => {
+        fault = misaligned;
+        fault_cause = if access == Access.Load { EXC_LOAD_MISALIGNED } else { EXC_STORE_MISALIGNED };
+        fault_tval = address;
+      }
+      _ => {}
+    }
+  }
+
+  // ================================================================ address translation
+  // One translation per cycle: the data address if this cycle issues a data access, else the next fetch.
+  let for_data = (in_exec && is_data) || state == State.DataReq;
+  let va = if for_data { address } else if state == State.Fetch { pc } else { next_pc };
+  let va_access = if for_data { access } else { Access.Fetch };
+  let va_prv = if for_data && status.mprv { status.mpp } else { prv };
+  let translated = csr.paging && va_prv != PRV_M;
+
+  inst tlb = Tlb(va: va, fetch: !for_data);
+  let mapped = !translated || (tlb.hit && leaf_permits(tlb.leaf, va_access, va_prv == PRV_U, status.sum, status.mxr));
+  let pa: bits<34> = if translated { tlb.leaf.ppn ++ va[11:0] } else { 0b00 ++ va };
+  let attr = pma(pa, va_access, if for_data { size } else { 2 }, is_amo, RAM_SIZE);
+  let reachable = mapped && attr.ok;
+
+  // ================================================================ data access
+  let data_go = (executing && is_data && !fault) || (state == State.DataReq && bus.ready);
+  reg reserved: bit = 0;
+  reg reserved_addr: bits<30> = 0;
+  let sc_ok = reserved && reserved_addr == pa[31:2];
+  let data_issue = data_go && reachable && !(is_sc && !sc_ok);
+  let sc_fail = data_go && reachable && is_sc && !sc_ok;
+  let data_write = d.kind == Kind.Store || is_sc;
+
+  reg amo_addr: bits<32> = 0;
+  reg amo_old: bits<32> = 0;
+  reg amo_second: bit = 0;                     // Mem waits for the write of an AMO
+  inst amo = AmoAlu(op: insn[31:27], old: amo_old, reg_value: rs2);
+
+  let mem_done = state == State.Mem && bus.ready;
+  let amo_first = is_amo && !is_lr && !is_sc && !amo_second;
+
+  // ================================================================ multiply and divide
+  let mul_start = executing && d.kind == Kind.MulDiv;
+  inst md = MulDiv(start: mul_start, op: funct3, a: rs1, b: rs2);
+  let mul_done = state == State.Mul && md.done;
+
+  // ================================================================ retirement
+  // `chain`: the fetch of the next instruction may overlap this last cycle. Instructions that can change
+  // the mode or the translation go through Fetch instead.
+  let exec_ok = executing && !fault;
+  let simple = d.kind == Kind.Alu || d.kind == Kind.Jal || d.kind == Kind.Jalr || d.kind == Kind.Branch
+    || (d.kind == Kind.Fence && !d.sfence);
+  let serial = d.kind == Kind.Csr || d.kind == Kind.Mret || d.kind == Kind.Sret || d.kind == Kind.Wfi
+    || (d.kind == Kind.Fence && d.sfence);
+  let access_done = mem_done && !amo_first;
+  let may_chain = (exec_ok && simple) || access_done || mul_done;
+  let retire = may_chain || (exec_ok && serial) || sc_fail;
+  let chain = may_chain && reachable;
+
+  let result = match d.kind {
+    Kind.Jal | Kind.Jalr => pc4,
+    Kind.Csr => csr.rdata,
+    Kind.Load => load_value(funct3, address[1:0], bus.rdata),
+    Kind.Amo => if is_lr { bus.rdata } else if is_sc { zext(sc_fail) } else { amo_old },
+    Kind.MulDiv => md.result,
+    _ => alu.y,
+  };
+  let write_rd = retire && d.writes_rd && rd != 0;
+
+  let clearing = state == State.Init;
+  logic {
+    if clearing { x[init_count] <- 0; }
+    else if write_rd { x[rd] <- result; }
+  }
+
+  csr.commit = exec_ok && d.kind == Kind.Csr;
+  csr.mret = exec_ok && d.kind == Kind.Mret;
+  csr.sret = exec_ok && d.kind == Kind.Sret;
+  csr.retire = retire;
+
+  // ================================================================ page-table walk
+  reg walk_va: bits<32> = 0;
+  reg walk_access: Access = Access.Fetch;
+  reg walk_table: bits<22> = 0;
+  reg walk_leaf_level: bit = 0;                // 0: reading the root table
+  let walk_index = if walk_leaf_level { walk_va[21:12] } else { walk_va[31:22] };
+  let pte_addr: bits<34> = walk_table ++ walk_index ++ 0b00;
+  let pte_attr = pma(pte_addr, Access.Load, 2, 1, RAM_SIZE);
+
+  let pte = bus.rdata;
+  let pte_leaf = pte[1] || pte[3];
+  // A superpage is entered in the TLB as the 4 KiB page containing the address.
+  let leaf = Leaf(
+    ppn: if walk_leaf_level { pte[31:10] } else { pte[31:20] ++ walk_va[21:12] },
+    d: pte[7], u: pte[4], x: pte[3], w: pte[2], r: pte[1]);
+  let walk_data = walk_access != Access.Fetch;
+  let walk_prv = if walk_data && status.mprv { status.mpp } else { prv };
+  let leaf_ok = pte[6] && (walk_leaf_level || pte[19:10] == 0)
+    && leaf_permits(leaf, walk_access, walk_prv == PRV_U, status.sum, status.mxr);
+  let pte_ok = pte[0] && !(pte[2] && !pte[1]) && (if pte_leaf { leaf_ok } else { !walk_leaf_level });
+  let pte_ready = state == State.WalkWait && bus.ready;
+
+  tlb.fill = pte_ready && pte_ok && pte_leaf;
+  tlb.fill_va = walk_va;
+  tlb.fill_fetch = !walk_data;
+  tlb.fill_leaf = leaf;
+  tlb.flush = exec_ok && ((d.kind == Kind.Fence && d.sfence) || (d.kind == Kind.Csr && insn[31:20] == 0x180));
+
+  // ================================================================ bus
+  logic {
+    bus.valid = 0;
+    bus.fetch = 0;
+    bus.addr = pa[31:0];
+    bus.write = 0;
+    bus.be = 0b1111;
+    bus.wdata = match size { 0 => rep(rs2[7:0], 4), 1 => rep(rs2[15:0], 2), _ => rs2 };
+    if state == State.WalkReq {
+      bus.valid = pte_attr.ok;
+      bus.addr = pte_addr[31:0];
+    } else if state == State.AmoWrite {
+      bus.valid = 1;
+      bus.addr = amo_addr;
+      bus.write = 1;
+      bus.wdata = amo.y;
+    } else if for_data {
+      bus.valid = data_issue;
+      bus.write = data_write;
+      bus.be = match size { 0 => 0b0001 << address[1:0], 1 => 0b0011 << address[1:0], _ => 0b1111 };
+    } else {
+      bus.valid = chain || (fetching && reachable);
+      bus.fetch = 1;
+    }
+  }
+
+  // ================================================================ traps
+  reg trap_cause: bits<32> = 0;
+  reg trap_tval: bits<32> = 0;
+  csr.trap = state == State.Trap;
+  csr.cause = trap_cause;
+  csr.tval = trap_tval;
+  csr.epc = pc;
+
+  let walk_page_cause = match walk_access {
+    Access.Fetch => EXC_FETCH_PAGE, Access.Load => EXC_LOAD_PAGE, Access.Store => EXC_STORE_PAGE,
+  };
+  let walk_access_cause = match walk_access {
+    Access.Fetch => EXC_FETCH_ACCESS, Access.Load => EXC_LOAD_ACCESS, Access.Store => EXC_STORE_ACCESS,
+  };
+
+  // ================================================================ next state
+  let idle = state == State.Wfi && !hold && !csr.wake;
+  tick = retire || idle;
+  logic {
+    if interrupt {
+      trap_cause <- csr.irq_cause;
+      trap_tval <- 0;
+      state <- State.Trap;
+    } else if executing && fault {
+      trap_cause <- fault_cause;
+      trap_tval <- fault_tval;
+      state <- State.Trap;
+    } else if fetching || data_go {
+      if !mapped {
+        walk_va <- va;
+        walk_access <- va_access;
+        walk_table <- csr.root_ppn;
+        walk_leaf_level <- 0;
+        state <- State.WalkReq;
+      } else if !attr.ok {
+        trap_cause <- match va_access {
+          Access.Fetch => EXC_FETCH_ACCESS, Access.Load => EXC_LOAD_ACCESS, Access.Store => EXC_STORE_ACCESS,
+        };
+        trap_tval <- va;
+        state <- State.Trap;
+      } else if fetching {
+        state <- State.Exec;
+      } else if sc_fail {
+        state <- State.Fetch;
+      } else {
+        amo_addr <- pa[31:0];
+        amo_second <- 0;
+        state <- State.Mem;
+      }
+      if data_go && reachable {
+        if is_lr { reserved <- 1; reserved_addr <- pa[31:2]; }
+        if is_sc { reserved <- 0; }
+      }
+    } else if mul_start {
+      state <- State.Mul;
+    } else if may_chain {
+      state <- if chain { State.Exec } else { State.Fetch };
+    } else if exec_ok {
+      state <- if d.kind == Kind.Wfi { State.Wfi } else { State.Fetch };
+      if d.kind == Kind.Mret || d.kind == Kind.Sret { reserved <- 0; }
+    } else {
+      match state {
+        State.Init => {
+          init_count <- init_count + 1;
+          if all(init_count) { state <- State.Fetch; }
+        }
+        State.Mem => {                         // first half of an AMO
+          if bus.ready { amo_old <- bus.rdata; state <- State.AmoWrite; }
+        }
+        State.AmoWrite => { amo_second <- 1; state <- State.Mem; }
+        State.WalkReq => {
+          if pte_attr.ok {
+            state <- State.WalkWait;
+          } else {
+            trap_cause <- walk_access_cause;
+            trap_tval <- walk_va;
+            state <- State.Trap;
+          }
+        }
+        State.WalkWait => {
+          if bus.ready {
+            if !pte_ok {
+              trap_cause <- walk_page_cause;
+              trap_tval <- walk_va;
+              state <- State.Trap;
+            } else if pte_leaf {
+              state <- if walk_data { State.DataReq } else { State.Fetch };
+            } else {
+              walk_table <- pte[31:10];
+              walk_leaf_level <- 1;
+              state <- State.WalkReq;
+            }
+          }
+        }
+        State.Trap => { reserved <- 0; state <- State.Fetch; }
+        State.Wfi => { if !hold && csr.wake { state <- State.Fetch; } }
+        _ => {}
+      }
+    }
+
+    if executing { ir <- insn; }
+
+    if state == State.Trap { pc <- csr.trap_pc; }
+    else if csr.mret { pc <- csr.mepc_out; }
+    else if csr.sret { pc <- csr.sepc_out; }
+    else if retire { pc <- next_pc; }
+  }
+
+  // ================================================================ trace
+  let stores = retire && (d.kind == Kind.Store || (is_amo && !is_lr && !sc_fail));
+  let entering = state == State.Trap;
+  trace.valid = retire || entering;
+  trace.trap = entering;
+  trace.prv = if entering { csr.trap_priv } else { prv };
+  trace.pc = pc;
+  trace.insn = insn;
+  trace.rd = if write_rd { rd } else { 0 };
+  trace.rd_val = if write_rd { result } else { 0 };
+  trace.st_size = if stores { 0b001 << size } else { 0 };
+  trace.st_addr = address;
+  trace.st_val = if is_amo && !is_sc { amo.y } else {
+    match size { 0 => zext(rs2[7:0]), 1 => zext(rs2[15:0]), _ => rs2 }
+  };
+  trace.cause = trap_cause;
+  trace.tval = trap_tval;
+}

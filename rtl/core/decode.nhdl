@@ -1,0 +1,100 @@
+import "../defs.nhdl";
+
+// Instruction decoder: RV32IMA + Zicsr + Zifencei + the privileged instructions.
+// Everything that does not match a line here is an illegal instruction.
+
+enum Kind: bits<4> {
+  Illegal, Alu, Jal, Jalr, Branch, Load, Store, Amo, MulDiv, Fence, Csr, Ecall, Ebreak, Mret, Sret, Wfi,
+}
+// Encodings: funct3, with bit 3 = the "alternate" bit 30 of the instruction.
+enum AluOp: bits<4> { Add = 0, Sll, Slt, Sltu, Xor, Srl, Or, And, Sub, Sra = 13 }
+
+struct Decoded {
+  kind:      Kind,
+  sfence:    bit,        // Kind.Fence that must also flush the TLB
+  alu:       AluOp,
+  a_pc:      bit,        // first ALU operand: pc instead of rs1
+  a_zero:    bit,        // first ALU operand: 0 instead of rs1
+  b_imm:     bit,        // second ALU operand: immediate instead of rs2
+  imm:       bits<32>,
+  writes_rd: bit,
+}
+
+fn imm_i(i: bits<32>) -> bits<32> { sext(i[31:20]) }
+fn imm_s(i: bits<32>) -> bits<32> { sext(i[31:25] ++ i[11:7]) }
+fn imm_b(i: bits<32>) -> bits<32> { sext(i[31] ++ i[7] ++ i[30:25] ++ i[11:8] ++ 0b0) }
+fn imm_u(i: bits<32>) -> bits<32> { i[31:12] ++ 0u12 }
+fn imm_j(i: bits<32>) -> bits<32> { sext(i[31] ++ i[19:12] ++ i[20] ++ i[30:21] ++ 0b0) }
+
+module Decoder(in insn: bits<32>, out d: Decoded) {
+  logic {
+    var r: Decoded = zero();                       // Kind.Illegal, no write
+    r.imm = imm_i(insn);
+    match insn[6:0] {
+      0b0110111 => {                               // LUI
+        r.kind = Kind.Alu; r.a_zero = 1; r.b_imm = 1; r.imm = imm_u(insn); r.writes_rd = 1;
+      }
+      0b0010111 => {                               // AUIPC
+        r.kind = Kind.Alu; r.a_pc = 1; r.b_imm = 1; r.imm = imm_u(insn); r.writes_rd = 1;
+      }
+      0b1101111 => { r.kind = Kind.Jal; r.imm = imm_j(insn); r.writes_rd = 1; }
+      0b1100111 => { if insn[14:12] == 0 { r.kind = Kind.Jalr; r.writes_rd = 1; } }
+      0b1100011 => { if insn[14:13] != 0b01 { r.kind = Kind.Branch; r.imm = imm_b(insn); } }
+      0b0000011 => {
+        match insn[14:12] { 0 | 1 | 2 | 4 | 5 => { r.kind = Kind.Load; r.writes_rd = 1; } _ => {} }
+      }
+      0b0100011 => {
+        r.imm = imm_s(insn);
+        if insn[14:12] <= 2 { r.kind = Kind.Store; }
+      }
+      0b0010011 => {                               // OP-IMM
+        r.b_imm = 1;
+        match (insn[14:12], insn[31:25]) {
+          (0b001, 0b0000000) | (0b101, 0b0000000) | (0b101, 0b0100000) => {
+            r.kind = Kind.Alu; r.writes_rd = 1; r.alu = (insn[30] ++ insn[14:12]) as AluOp;
+          }
+          (0b001, _) | (0b101, _) => {}
+          _ => { r.kind = Kind.Alu; r.writes_rd = 1; r.alu = (0b0 ++ insn[14:12]) as AluOp; }
+        }
+      }
+      0b0110011 => {                               // OP
+        match (insn[31:25], insn[14:12]) {
+          (0b0000000, _) | (0b0100000, 0b000) | (0b0100000, 0b101) => {
+            r.kind = Kind.Alu; r.writes_rd = 1; r.alu = (insn[30] ++ insn[14:12]) as AluOp;
+          }
+          (0b0000001, _) => { r.kind = Kind.MulDiv; r.writes_rd = 1; }
+          _ => {}
+        }
+      }
+      0b0001111 => { if insn[14:13] == 0 { r.kind = Kind.Fence; } }    // FENCE, FENCE.I
+      0b0101111 => {
+        if insn[14:12] == 0b010 {
+          match insn[31:27] {
+            0b00010 => { if insn[24:20] == 0 { r.kind = Kind.Amo; r.writes_rd = 1; } }           // LR.W
+            0b00000 | 0b00001 | 0b00011 | 0b00100 | 0b01000 | 0b01100 | 0b10000 | 0b10100 | 0b11000 | 0b11100 => {
+              r.kind = Kind.Amo; r.writes_rd = 1;
+            }
+            _ => {}
+          }
+        }
+      }
+      0b1110011 => {                               // SYSTEM
+        if insn[14:12] == 0 {
+          match insn {
+            0x0000_0073 => { r.kind = Kind.Ecall; }
+            0x0010_0073 => { r.kind = Kind.Ebreak; }
+            0x1020_0073 => { r.kind = Kind.Sret; }
+            0x3020_0073 => { r.kind = Kind.Mret; }
+            0x1050_0073 => { r.kind = Kind.Wfi; }
+            0b0001001_?????_?????_000_00000_1110011 => { r.kind = Kind.Fence; r.sfence = 1; }
+            _ => {}
+          }
+        } else if insn[14:12] != 0b100 {
+          r.kind = Kind.Csr; r.writes_rd = 1;
+        }
+      }
+      _ => {}
+    }
+    d = r;
+  }
+}

@@ -1,0 +1,79 @@
+// Constants and types shared by the whole chip.
+// The N2D_* names repeat contracts/n2d.def; `cargo test -p chip-tb` checks that the values agree.
+
+// ---- physical memory map ----
+const N2D_ROM_BASE:     bits<32> = 0x0000_1000;
+const N2D_ROM_SIZE:     bits<32> = 0x0001_0000;
+const N2D_TEST_BASE:    bits<32> = 0x0010_0000;
+const N2D_CLINT_BASE:   bits<32> = 0x0200_0000;
+const N2D_PLIC_BASE:    bits<32> = 0x0c00_0000;
+const N2D_UART_BASE:    bits<32> = 0x1000_0000;
+const N2D_SYSINFO_BASE: bits<32> = 0x1001_0000;
+const N2D_BLK_BASE:     bits<32> = 0x1001_1000;
+const N2D_FB_BASE:      bits<32> = 0x1001_2000;
+const N2D_AUDIO_BASE:   bits<32> = 0x1001_3000;
+const N2D_INPUT_BASE:   bits<32> = 0x1001_4000;
+const N2D_NET_BASE:     bits<32> = 0x1001_5000;
+const N2D_NET_RX_BASE:  bits<32> = 0x1001_6000;
+const N2D_FBMEM_BASE:   bits<32> = 0x5000_0000;
+const N2D_FBMEM_SIZE:   bits<32> = 0x0040_0000;
+const N2D_RAM_BASE:     bits<32> = 0x8000_0000;
+
+// ---- finisher commands ----
+const N2D_TEST_PASS:  bits<32> = 0x5555;
+const N2D_TEST_FAIL:  bits<32> = 0x3333;
+const N2D_TEST_RESET: bits<32> = 0x7777;
+
+// ---- interrupt sources ----
+const N2D_IRQ_NET:   nat = 2;
+const N2D_IRQ_INPUT: nat = 3;
+const N2D_IRQ_AUDIO: nat = 4;
+const N2D_IRQ_FB:    nat = 5;
+const N2D_IRQ_UART:  nat = 10;
+
+// ---- privilege modes ----
+const PRV_U: bits<2> = 0;
+const PRV_S: bits<2> = 1;
+const PRV_M: bits<2> = 3;
+
+// ---- exception causes ----
+const EXC_FETCH_MISALIGNED: bits<32> = 0;
+const EXC_FETCH_ACCESS:     bits<32> = 1;
+const EXC_ILLEGAL:          bits<32> = 2;
+const EXC_BREAKPOINT:       bits<32> = 3;
+const EXC_LOAD_MISALIGNED:  bits<32> = 4;
+const EXC_LOAD_ACCESS:      bits<32> = 5;
+const EXC_STORE_MISALIGNED: bits<32> = 6;
+const EXC_STORE_ACCESS:     bits<32> = 7;
+const EXC_ECALL_U:          bits<32> = 8;
+const EXC_FETCH_PAGE:       bits<32> = 12;
+const EXC_LOAD_PAGE:        bits<32> = 13;
+const EXC_STORE_PAGE:       bits<32> = 15;
+
+// What an access is for; selects the permission checked and the exception raised.
+enum Access: bits<2> { Fetch, Load, Store }
+
+// Core to memory system. A request is a single cycle with `valid` = 1 and is always accepted, but may only
+// be made while `ready` = 1. `ready` = 1 also means that the previous request has completed; its read data
+// then stays on `rdata` until the next request. `ready` and `rdata` never depend on this cycle's request.
+// Requests are pre-checked (unmapped addresses, widths, ROM writes) with `pma`, so there is no error response.
+bundle MemBus {
+  out valid: bit,
+  out fetch: bit,          // an instruction fetch (a hint for caches)
+  out addr:  bits<32>,
+  out write: bit,
+  out be:    bits<4>,
+  out wdata: bits<32>,
+  in  ready: bit,
+  in  rdata: bits<32>,
+}
+
+// Register access to a device: word address inside the device window. `read`/`write` are one-cycle strobes;
+// `rdata` is combinational and sampled at the end of the cycle.
+bundle RegPort<AW: nat = 12> {
+  out read:  bit,
+  out write: bit,
+  out addr:  bits<AW>,
+  out wdata: bits<32>,
+  in  rdata: bits<32>,
+}

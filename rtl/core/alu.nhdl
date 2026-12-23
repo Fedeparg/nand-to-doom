@@ -1,0 +1,42 @@
+import "decode.nhdl";
+
+module Alu(in op: AluOp, in a: bits<32>, in b: bits<32>, out y: bits<32>) {
+  let sh = b[4:0];
+  y = match op {
+    AluOp.Add  => a + b,
+    AluOp.Sub  => a - b,
+    AluOp.Sll  => a << sh,
+    AluOp.Slt  => zext(slt(a, b)),
+    AluOp.Sltu => zext(a < b),
+    AluOp.Xor  => a ^ b,
+    AluOp.Srl  => a >> sh,
+    AluOp.Sra  => a >>> sh,
+    AluOp.Or   => a | b,
+    AluOp.And  => a & b,
+  };
+}
+
+// Condition of a conditional branch; funct3 = 010 and 011 do not reach this.
+module BranchUnit(in funct3: bits<3>, in a: bits<32>, in b: bits<32>, out taken: bit) {
+  let base = match funct3[2:1] {
+    0b00 => a == b,
+    0b10 => slt(a, b),
+    _    => a < b,
+  };
+  taken = base ^ funct3[0];
+}
+
+// The arithmetic of AMO*.W; `op` is instruction bits 31:27.
+module AmoAlu(in op: bits<5>, in old: bits<32>, in reg_value: bits<32>, out y: bits<32>) {
+  let less = if op[3] { old < reg_value } else { slt(old, reg_value) };
+  y = match op {
+    0b00001 => reg_value,
+    0b00000 => old + reg_value,
+    0b00100 => old ^ reg_value,
+    0b01100 => old & reg_value,
+    0b01000 => old | reg_value,
+    0b10000 | 0b11000 => if less { old } else { reg_value },    // MIN, MINU
+    0b10100 | 0b11100 => if less { reg_value } else { old },    // MAX, MAXU
+    _ => reg_value,                                             // SC
+  };
+}

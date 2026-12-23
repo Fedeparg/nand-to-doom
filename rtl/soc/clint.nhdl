@@ -1,0 +1,32 @@
+import "../defs.nhdl";
+
+// Time and the machine-level timer and software interrupts. `tick` comes from the core: once per retired
+// instruction, and once per clock cycle while it idles in WFI.
+module Clint(port regs: flip RegPort<16>, in tick: bit, out mtime: bits<64>, out msip: bit, out mtip: bit) {
+  reg time: bits<64> = 0;
+  reg timecmp: bits<64> = 0xffff_ffff_ffff_ffff;
+  reg soft: bit = 0;
+
+  logic {
+    if tick { time <- time + 1; }
+    if regs.write {
+      match regs.addr {
+        0x0000 => { soft <- regs.wdata[0]; }
+        0x4000 => { timecmp[31:0] <- regs.wdata; }
+        0x4004 => { timecmp[63:32] <- regs.wdata; }
+        _ => {}                                    // mtime is read-only
+      }
+    }
+  }
+  regs.rdata = match regs.addr {
+    0x0000 => zext(soft),
+    0x4000 => timecmp[31:0],
+    0x4004 => timecmp[63:32],
+    0xbff8 => time[31:0],
+    0xbffc => time[63:32],
+    _ => 0,
+  };
+  mtime = time;
+  msip = soft;
+  mtip = time >= timecmp;
+}

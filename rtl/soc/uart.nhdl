@@ -1,0 +1,47 @@
+import "../defs.nhdl";
+import "fifo.nhdl";
+
+// NS16550A subset with byte registers. Transmission is instantaneous: `tx_valid` pulses with the byte.
+module Uart(
+  port regs: flip RegPort<3>, out irq: bit,
+  out reg tx_valid: bit = 0, out reg tx_data: bits<8> = 0,
+  in rx_valid: bit, in rx_data: bits<8>,
+) {
+  reg ier: bits<4> = 0;
+  reg lcr: bits<8> = 0;
+  reg mcr: bits<8> = 0;
+  reg scr: bits<8> = 0;
+  reg divisor: [bits<8>; 2] = zero();
+  let dlab = lcr[7];
+  let data = regs.wdata[7:0];
+
+  inst rx = Queue<8, 256>(push: rx_valid, din: rx_data, pop: regs.read && regs.addr == 0 && !dlab);
+  let ready = rx.count != 0;
+  irq = ier[0] && ready;
+
+  let value: bits<8> = match regs.addr {
+    0 => if dlab { divisor[0] } else { rx.dout },
+    1 => if dlab { divisor[1] } else { zext(ier) },
+    2 => if irq { 0xc4 } else { 0xc1 },
+    3 => lcr,
+    4 => mcr,
+    5 => 0b0110000 ++ ready,
+    6 => 0,
+    7 => scr,
+  };
+  regs.rdata = rep(value, 4);                      // any byte lane
+
+  logic {
+    tx_valid <- 0;
+    if regs.write {
+      match regs.addr {
+        0 => { if dlab { divisor[0] <- data; } else { tx_valid <- 1; tx_data <- data; } }
+        1 => { if dlab { divisor[1] <- data; } else { ier <- data[3:0]; } }
+        3 => { lcr <- data; }
+        4 => { mcr <- data; }
+        7 => { scr <- data; }
+        _ => {}
+      }
+    }
+  }
+}

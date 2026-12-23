@@ -1,0 +1,70 @@
+import "../defs.nhdl";
+
+// Address translation and protection: physical memory attributes, Sv32 permissions, TLB.
+
+// ---- physical memory attributes ----
+// `size` is funct3[1:0]: 0 byte, 1 halfword, 2 word. Physical addresses have 34 bits; everything lies below 4 GiB.
+struct Pma { is_mem: bit, ok: bit }
+
+fn in_window(a: bits<32>, base: bits<32>, bits_: nat) -> bit { (a ^ base) >> bits_ == 0 }
+
+fn pma(pa: bits<34>, access: Access, size: bits<2>, atomic: bit, ram_size: bits<32>) -> Pma {
+  let a = pa[31:0];
+  let low = pa[33:32] == 0;
+  let rom = a - N2D_ROM_BASE < N2D_ROM_SIZE;
+  let ram = a[31] && a - N2D_RAM_BASE < ram_size;
+  let fb = in_window(a, N2D_FBMEM_BASE, 22);
+  let uart = in_window(a, N2D_UART_BASE, 3);
+  let regs = in_window(a, N2D_TEST_BASE, 12)
+    || in_window(a, N2D_CLINT_BASE, 16)
+    || in_window(a, N2D_PLIC_BASE, 26)
+    || (in_window(a, N2D_SYSINFO_BASE, 15) && a[14:12] != 7);      // seven 4 KiB device pages
+  let is_mem = low && (rom || ram || fb);
+  let dev = low && ((uart && size == 0) || (regs && size == 2));
+  let ok = match access {
+    Access.Fetch => is_mem,
+    Access.Load  => is_mem || (dev && !atomic),
+    Access.Store => (is_mem && !rom) || (dev && !atomic),
+  };
+  Pma(is_mem: is_mem, ok: ok)
+}
+
+// ---- page permissions ----
+struct Leaf { ppn: bits<22>, d: bit, u: bit, x: bit, w: bit, r: bit }
+
+fn leaf_permits(l: Leaf, access: Access, user: bit, sum: bit, mxr: bit) -> bit {
+  match access {
+    Access.Fetch => l.x && l.u == user,
+    Access.Load  => (l.r || (mxr && l.x)) && (l.u == user || (l.u && sum)),
+    Access.Store => l.w && l.d && (l.u == user || (l.u && sum)),
+  }
+}
+
+// ---- TLB ----
+// Direct mapped, half for instruction fetches and half for data, 4 KiB granularity (superpages are entered
+// one page at a time). Only usable leaves are entered, and permissions are checked at every lookup.
+struct TlbEntry { tag: bits<16>, leaf: Leaf }
+
+module Tlb(
+  in va: bits<32>, in fetch: bit, out hit: bit, out leaf: Leaf,
+  in fill: bit, in fill_va: bits<32>, in fill_fetch: bit, in fill_leaf: Leaf,
+  in flush: bit,
+) {
+  mem entries: [TlbEntry; 32];
+  reg valid: bits<32> = 0;
+
+  let index = fetch ++ va[15:12];
+  let e = entries[index];
+  hit = valid[index] && e.tag == va[31:16];
+  leaf = e.leaf;
+
+  let fill_index = fill_fetch ++ fill_va[15:12];
+  logic {
+    if flush {
+      valid <- 0;
+    } else if fill {
+      entries[fill_index] <- TlbEntry(tag: fill_va[31:16], leaf: fill_leaf);
+      valid[fill_index] <- 1;
+    }
+  }
+}

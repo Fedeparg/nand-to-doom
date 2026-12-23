@@ -1,0 +1,20 @@
+[package]
+name = "chip-tb"
+version = "0.1.0"
+edition = "2021"
+description = "Testbench for the chip in rtl/: the world outside its pins, and test runners"
+
+[lib]
+name = "chip_tb"
+
+[[bin]]
+name = "n2d-chip"
+path = "src/main.rs"
+
+[dependencies]
+n2d-hdl = { path = "../hdl" }
+n2d-cosim = { path = "../cosim" }
+n2d-emu = { path = "../emu" }
+
+[dev-dependencies]
+n2d-defs = { path = "../n2d-defs" }
