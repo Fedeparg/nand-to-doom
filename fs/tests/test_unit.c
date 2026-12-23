@@ -1,6 +1,7 @@
 /* Edge cases. test_unit [long] */
 #include "../n2fs_int.h"
 #include "testlib.h"
+#include "icheck.h"
 
 static struct ramdev d;
 static struct n2fs_port port;
@@ -613,6 +614,21 @@ static void test_damaged(void)
     CHECK_EQ(n2fs_lookup(fs, ROOT, NAME("b"), &b), -N2D_ENOENT);
     CHECK_EQ(lookup(a, "f"), x);
     finish();
+
+    /* inode 0 does not exist: nothing ever writes it, not even its generation, so any
+     * byte that is not zero is damage, for fsck as for icheck (test_fuzz -s 1000, image 11196) */
+    start(3000, 64, 68);
+    CHECK_EQ(n2fs_unmount(fs), 0);
+    itab = d.mem + (size_t)get32(d.mem + 40) * 4096;
+    for (x = 0; x < 128; x++) {
+        itab[x] = 1;
+        CHECK_EQ(icheck(d.mem, d.sectors, 0, 0) > 0, 1);
+        if (check_image(&d, 1, 0) != 1)
+            DIE("byte %u of inode 0 is set and fsck does not say so", x);
+        itab[x] = 0;
+    }
+    clean();
+    ram_free(&d);
 
     /* names that would lead out of the directory */
     start(3000, 64, 68);
