@@ -202,7 +202,7 @@ def suite(id, layer, what, judge, paths, parts, quick=False, unit="tests"):
 
 
 # Seconds a part is expected to take (measured on this machine), for `--budget`; default: a third of its limit.
-EXPECTED = {"cc-c-torture": 150, "cc-c-torture-n2d": 150, "cc-csmith": 250, "kernel": 500, "chip-kernel": 800,
+EXPECTED = {"cc-c-torture": 150, "cc-c-torture-n2d": 150, "cc-csmith": 250, "kernel": 560, "chip-kernel": 800,
             "libc-math": 60, "libc-rt": 60, "chip-arch-test": 60, "hdl-tests": 120,
             "fs-long": 300, "doom": 350, "e2e": 120, "e2e-doom": 150, "desktop": 300, "emu-web": 60}
 
@@ -391,4 +391,4 @@ def e2e_doom(out):
 
 suite("e2e-doom", L_DOOM, "Doom played in the demo page: canvas against the reference build", "x86-64 reference build",
       SW + ["web", "tools", "tests/e2e", "ports", "desktop"],
-      [("doom", "make image && python3 -I tests/e2e/doom", 900, e2e_doom)], unit="checks")
+      [("doom", "make image && make -C ports/doom host && python3 -I tests/e2e/doom", 900, e2e_doom)], unit="checks")
