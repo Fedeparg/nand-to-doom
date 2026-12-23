@@ -422,6 +422,68 @@ static void test_sync(void)
     finish();
 }
 
+/* A commit that finds the log full empties it first, while its own transaction is open. That
+ * checkpoint may write home only what earlier transactions committed: the open one is not in
+ * the log yet, and once the header says that the log is empty nothing would complete or undo
+ * a part of it. Checked for three such commits, at every sector written. */
+static void test_checkpoint(void)
+{
+    struct ramdev cut, old;        /* the disk after a power cut / before the commit, log replayed */
+    struct n2fs_port cp, op;
+    struct n2fs *cfs;
+    uint32_t hdr, home, dir, x, k, seen = 0;
+    size_t bytes = (size_t)3000 * 512, i;
+    char n[20];
+
+    start(3000, 200, 100);
+    ram_init(&cut, 3000);
+    ram_init(&old, 3000);
+    ram_port(&cut, &cp);
+    ram_port(&old, &op);
+    cut.undoing = 1;
+    hdr = get32(d.mem + 16) * 8;
+    home = get32(d.mem + 24) * 4096;   /* everything from the bitmaps on */
+    for (k = 0; seen < 3; k++) {
+        CHECK(k < 90);
+        memcpy(cut.mem, d.mem, bytes);
+        memcpy(old.mem, d.mem, bytes);
+        CHECK_EQ(n2fs_mount(&op, 0, &cfs), 0);
+        CHECK_EQ(n2fs_unmount(cfs), 0);
+        d.nlog = 0;
+        d.recording = 1;
+        sprintf(n, "d%u", k);      /* no file data, so nothing else is written in place; the */
+        dir = mkd(ROOT, n);        /* directory's block is new, the others are in the log */
+        mk(dir, "in");
+        CHECK_EQ(d.nlog, 0);       /* one transaction */
+        CHECK_EQ(n2fs_sync(fs), 0);
+        d.recording = 0;
+        for (i = 0; i < d.nlog && d.log[i].sector != hdr; i++)
+            ;
+        if (i == d.nlog)
+            continue;              /* there was room */
+        seen++;
+        for (i = 0; i <= d.nlog; i++) {
+            if (i && d.log[i - 1].sector != FLUSH_MARK)
+                ram_poke(&cut, d.log[i - 1].sector, d.log[i - 1].data);
+            cut.nundo = 0;
+            if (i && d.log[i - 1].sector == hdr && memcmp(cut.mem + home, old.mem + home, bytes - home) != 0)
+                DIE("commit %u: the checkpoint wrote something that is not committed", k);
+            if (check_image(&cut, 0, 0))
+                DIE("commit %u: damaged by a cut after sector %u", k, (unsigned)i);
+            CHECK_EQ(n2fs_mount(&cp, 0, &cfs), 0);
+            if (n2fs_lookup(cfs, ROOT, NAME(n), &x) == 0)
+                CHECK_EQ(n2fs_lookup(cfs, x, NAME("in"), &x), 0);
+            else
+                CHECK(i < d.nlog);
+            CHECK_EQ(n2fs_unmount(cfs), 0);
+            ram_undo(&cut, 0);
+        }
+    }
+    ram_free(&cut);
+    ram_free(&old);
+    finish();
+}
+
 static void test_readonly(void)
 {
     struct n2fs_mount_opts mo;
@@ -690,6 +752,7 @@ int main(int argc, char **argv)
     test_open_unlinked();
     test_readdir();
     test_sync();
+    test_checkpoint();
     test_readonly();
     test_io_errors();
     test_damaged();
