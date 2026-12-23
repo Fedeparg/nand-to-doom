@@ -113,6 +113,69 @@ fn queue_against_a_model() {
     }
 }
 
+/// A hit must give the last leaf entered for that page and half since the last flush; a page just entered must hit;
+/// and each half holds 64 consecutive pages at once, wherever they start.
+#[test]
+fn tlb_against_a_model() {
+    let mut s = sim("core/mmu.nhdl", "Tlb");
+    let mut model = std::collections::HashMap::new(); // (fetch, page) -> leaf
+    let mut r = Rng(0x7ab1_e5eb_1234_5677);
+    let fill = |s: &mut FastSim, fetch: bool, page: u32, leaf: u64| {
+        s.poke("fill", 1);
+        s.poke("fill_fetch", fetch as u64);
+        s.poke("fill_va", (page as u64) << 12);
+        s.poke("fill_leaf", leaf);
+        s.step();
+        s.poke("fill", 0);
+    };
+    let look = |s: &mut FastSim, fetch: bool, page: u32| {
+        s.poke("fetch", fetch as u64);
+        s.poke("va", (page as u64) << 12);
+        (s.peek("hit") == 1).then(|| s.peek("leaf"))
+    };
+    let (mut hits, mut other_page) = (0, 0);
+    for i in 0..60_000u32 {
+        // Pages that differ from a common one in one or two bits, so that every bit of the tag and the index counts.
+        let mut near = || 0x9_5a3c ^ 1 << (r.next() % 20) ^ (r.next() % 2) << (r.next() % 20);
+        let (page, asked) = (near(), near());
+        let (fetch, ask_fetch) = (r.next() % 2 == 1, r.next() % 2 == 1);
+        match r.next() % 64 {
+            0 if i % 8 == 0 => {
+                s.poke("flush", 1);
+                fill(&mut s, fetch, page, 1); // a flush goes before a fill in the same cycle
+                s.poke("flush", 0);
+                model.clear();
+                assert_eq!(look(&mut s, fetch, page), None);
+            }
+            0..=20 => {
+                let leaf = r.next() as u64 & 0x7ff_ffff;
+                fill(&mut s, fetch, page, leaf);
+                model.insert((fetch, page), leaf);
+                assert_eq!(look(&mut s, fetch, page), Some(leaf), "{page:#x} was just entered");
+            }
+            _ => {}
+        }
+        let found = look(&mut s, ask_fetch, asked);
+        if let Some(leaf) = found {
+            assert_eq!(Some(&leaf), model.get(&(ask_fetch, asked)), "page {asked:#x}, fetch {ask_fetch}");
+            hits += 1;
+        } else {
+            other_page += model.contains_key(&(ask_fetch, asked)) as u32;
+        }
+    }
+    assert!(hits > 1000 && other_page > 1000, "{hits} hits, {other_page} displaced");
+    for base in [0u32, 0xc_0013, 0xf_ffc0] {
+        for page in base..base + 64 {
+            fill(&mut s, false, page, page as u64);
+            fill(&mut s, true, page, 0x400_0000 | page as u64);
+        }
+        for page in base..base + 64 {
+            assert_eq!(look(&mut s, false, page), Some(page as u64));
+            assert_eq!(look(&mut s, true, page), Some(0x400_0000 | page as u64));
+        }
+    }
+}
+
 #[test]
 fn plic_claims_by_priority() {
     let mut s = sim("soc/plic.nhdl", "Plic");

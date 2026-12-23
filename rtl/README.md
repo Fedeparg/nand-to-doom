@@ -27,7 +27,7 @@ exactly between instructions. With one instruction in flight that is a single co
 - **Bus.** One outstanding request; `ready` = the last one has completed and its data is on `rdata`. Requests
   are checked against the physical memory attributes (`pma`) before they are made, so the bus has no error
   response and device side effects never belong to an instruction that traps.
-- **TLB.** 32 entries, direct mapped, half for fetches and half for data. Permissions are checked on every
+- **TLB.** 128 entries (`TLB_BITS` in `core/mmu.nhdl`), direct mapped, half for fetches and half for data. Permissions are checked on every
   lookup; an access the TLB would refuse is walked again, so a fault always reflects the tables in memory.
 - **Devices** answer in one cycle, except BLK commands, NET transmission and frame hand-over, which hold
   `ready` low. No instruction retires meanwhile, so no time passes.
@@ -75,6 +75,7 @@ catch each one does.
 `--stats` prints cycles, instructions and CPI. While the core sleeps in WFI every tick of `mtime` is a clock cycle in
 which nothing retires; these are counted apart and are not in the CPI. (Until December 2026 they were, so older CPIs of
 runs that sleep are too high.) The kHz include them, and they are cheap: to compare speeds, use instructions per second.
+`--max-time N` stops at that `mtime`, which does not depend on the design: with it two designs run the same stretch.
 `--vcd FILE` dumps waveforms; `--trace FILE` writes the canonical trace.
 `--save` and `--resume` cut a long run into bounded ones: the checkpoint holds every register and memory word of
 the circuit, and the emulator runs again, untraced, to the same instruction. `--equiv` runs both simulators side by
@@ -86,7 +87,7 @@ how often they change.
 `tests/torture` changes PTEs all the time, at both levels: reserved bits in pointers, pointers at the last level,
 W without R, misaligned superpages, tables and pages outside memory or beyond 4 GiB, devices. Each edit is fenced
 in one of the ways the specification allows, because the size of a TLB is not specified: without a fence the
-emulator (1024 + 256 entries) and the chip (16 + 16) may both be right and differ. An event script raises UART, INPUT
+emulator (1024 + 256 entries) and the chip (64 + 64) may both be right and differ. An event script raises UART, INPUT
 and NET interrupts at random times; vblank and audio come from the timebase, set to 1 MHz so that they happen. Priorities,
 thresholds, enables, `mideleg` and the M and S timers change at random. `--tally` prints how often each trap
 was compared and each PLIC source claimed: look at it after changing the generator.
