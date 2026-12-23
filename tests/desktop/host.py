@@ -182,6 +182,9 @@ def images(tmp):
     gif = (b"GIF89a" + struct.pack("<HHBBB", 2, 4, 0x81, 0, 0) + b"".join(map(bytes, pal)) + b"," + struct.pack("<HHHHB", 0, 0, 2, 4, 0) + b"\2" +
            bytes([len(data)]) + data + b"\0;")
     check(gif, (2, 4, b"".join(bytes(pal[y % 4]) + bytes(pal[(y + 1) % 4]) for y in range(4))), "gif")
+    # a picture of no width at the right edge: its pixels would lie outside
+    open(tmp + "/in", "wb").write(gif.replace(struct.pack("<HHHH", 0, 0, 2, 4), struct.pack("<HHHH", 2, 0, 0, 4)))
+    unit("image", tmp + "/in", tmp + "/out", status=3)
     open(tmp + "/in", "wb").write(png(w, h, 8, 2, filtered([b"".join(map(bytes, r)) for r in rgb], 3, rng)))
     unit("damage", tmp + "/in", 3000)
     open(tmp + "/in", "wb").write(gif)

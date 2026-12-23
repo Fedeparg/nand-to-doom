@@ -238,7 +238,7 @@ static int gif(const unsigned char *in, long n, color bg, struct image *out)
             npal = 2 << (flags & 7);
             p += 3 * npal;
         }
-        if (end - p < 2 || !pal || x0 + iw > w || y0 + ih > h || !(out->px = pixels(w, h))) return -1;
+        if (end - p < 2 || !pal || iw < 1 || x0 + iw > w || y0 + ih > h || !(out->px = pixels(w, h))) return -1;
         out->w = w;
         out->h = h;
         for (i = 0; i < w * h; i++) out->px[i] = bg;
