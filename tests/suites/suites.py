@@ -166,7 +166,8 @@ def checks(*patterns, names=r"^\s*FAIL (.*)$"):
 def rtl_modules():
     """How many modules `make -C rtl equiv` checks: the MODULES list of its Makefile."""
     with open(os.path.join(ROOT, "rtl/Makefile")) as f:
-        return len(re.search(r"^MODULES := (.*(?:\\\n.*)*)", f.read(), re.M)[1].replace("\\", " ").split())
+        text = f.read().replace("\\\n", " ")
+    return len(re.search(r"^MODULES := (.*)$", text, re.M)[1].split())
 
 
 def chip_kernel(out):
