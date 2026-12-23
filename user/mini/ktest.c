@@ -314,6 +314,27 @@ static void t_cow(void)
     for (i = 0; i < n; i++) CHECK(p[i] == (i % 8192 == 4096 ? 2 : pattern(i, 10)));
 }
 
+/* The parent writes right after fork, with no switch of address space between:
+ * the TLB must have forgotten that the pages were writable. */
+static void t_cow_parent_first(void)
+{
+    u32 n = 8 * 4096, i;
+    volatile u8 *p = map_anon(n);
+    int round, pid, st;
+    for (round = 0; round < 10; round++) {
+        for (i = 0; i < n; i += 4096) p[i] = 1;
+        pid = sys_fork();
+        if (pid != 0)
+            for (i = 0; i < n; i += 4096) p[i] = 2;
+        else {
+            for (i = 0; i < n; i += 4096) CHECK(p[i] == 1);
+            sys_exit(0);
+        }
+        EQ(sys_wait4(pid, &st, 0), pid);
+        EQ(st, 0);
+    }
+}
+
 /* The kernel writes into a shared page on behalf of the process. */
 static void t_cow_kernel_write(void)
 {
@@ -1996,7 +2017,7 @@ struct test { const char *name; void (*fn)(void); };
 static const struct test tests[] = {
     T(ids), T(uname), T(unknown_syscall), T(sockets_absent), T(syscall_regs),
     T(bss_data), T(brk), T(faults), T(misaligned), T(mmap), T(mmap_file), T(mmap_shared),
-    T(stack_growth), T(cow), T(cow_kernel_write), T(overcommit),
+    T(stack_growth), T(cow), T(cow_parent_first), T(cow_kernel_write), T(overcommit),
     T(commit_readonly), T(commit_pipes), T(commit_files), T(commit_datagrams), T(commit_tables), T(prot_none), T(stop_blocked), T(long_calls),
     T(exit_status), T(wait), T(orphan), T(fork_storm), T(fork_exit_loop),
     T(exec_args), T(exec_errors), T(exec_mutated), T(shebang), T(exec_fds), T(exec_storm),

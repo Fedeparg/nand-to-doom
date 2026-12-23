@@ -52,8 +52,10 @@ to `/dev/kstat`, or opens `/dev/disk0`.
 the files on n2fs and `fsck` afterwards (40 rounds); `make -C kernel test` adds
 250 rounds on QEMU. @LONG@
 
-It found no kernel bug; all findings above come from reading. The calls are the
-same for a seed, but their interleaving depends on the machine's timing.
+It found no kernel bug; all findings above come from reading. To see that it can,
+two bugs were put in on purpose: `copy_to_user` without its range check panics,
+and `accept` losing a file on `EFAULT` shows as lost pages. The choices follow from the seed, but how the processes interleave
+depends on the machine's timing.
 
 ## Checked and found sound
 
@@ -67,7 +69,10 @@ same for a seed, but their interleaving depends on the machine's timing.
   structures are copied once before they are checked; nothing uninitialised is
   copied out.
 - Copy-on-write counts and TLB flushes in `fork` (its failure path too), `munmap`
-  in the middle of an area, `brk` shrinking and growing, stack growth.
+  in the middle of an area, `brk` shrinking and growing, stack growth. New test
+  `cow_parent_first`: no test had the parent write before another process ran. (It
+  passes without the flush in `vm_fork` as well, since `kstack_alloc` has just
+  flushed everything; the flush is still right to have.)
 - Lost wake-ups: the kernel is not preemptible and every sleeper re-tests its
   condition.
 - ELF loader: ranges, wrap-around, overlaps, `memsz < filesz`, huge `memsz`,
