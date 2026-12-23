@@ -287,7 +287,7 @@ int vm_map(struct vm *vm, u32 start, u32 len, u32 prot, u32 flags, u32 phys)
     KASSERT(!(start & PAGE_MASK) && !(len & PAGE_MASK));
     if (len == 0 || start < USER_BASE || end <= start || end > USER_TOP) return -N2D_EINVAL;
     if (!vm_range_free(vm, start, end)) return -N2D_EEXIST;
-    a = kzalloc(sizeof *a);
+    a = vm_available() ? kzalloc(sizeof *a) : NULL;
     if (!a) return -N2D_ENOMEM;
     a->start = start;
     a->end = end;
