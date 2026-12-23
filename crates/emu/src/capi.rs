@@ -214,6 +214,13 @@ pub unsafe extern "C" fn n2d_net_rx_write(ptr: *const u8, len: u32) -> i32 {
     with(-1, |m| if m.net_receive(input(ptr, len).to_vec()) { 0 } else { -1 })
 }
 
+/// Plug in the built-in gateway (LAN 10.0.2.0/24 with DHCP, DNS and a web server): from then on
+/// the two functions above are not needed. Survives `n2d_reset`.
+#[no_mangle]
+pub extern "C" fn n2d_net_gateway() {
+    with((), |m| m.plug_gateway(false))
+}
+
 // ---- tracing and debugging
 
 #[no_mangle]
