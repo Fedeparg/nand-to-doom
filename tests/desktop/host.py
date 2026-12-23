@@ -207,6 +207,8 @@ def urls(tmp):
     equal(unit("url", base, "//g").strip(), "http://g/", "//g")
     equal(unit("url", base, "HTTP://Host:81/x y").strip(), "http://host:81/x%20y", "absolute")
     equal(unit("url", "file:///home/a.html", "b.png").strip(), "file:///home/b.png", "file")
+    for link in "http://a\r\nX-Header: b/", "http://a b/", "http://a\tb/", "//a\x7f/", "http://" + "a" * 128 + "/", "http://a:99999/":
+        equal(unit("url", base, link).strip(), "bad", link)     # no computer has such a name
 
 
 @test
