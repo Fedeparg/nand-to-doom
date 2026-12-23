@@ -10,7 +10,7 @@ runs (`stories.q8`) is made from it at build time by `tools/llm/quant.c`.
   of the corpus is stored here or anywhere in the repository. The repository is
   private.
 * **Model**: run `m160` of docs/LLM.md §7: V = 2048, d = 160, L = 6, H = 5,
-  F = 448, T = 256; 2,278,560 parameters. Held-out loss 1.314 nats/token
+  F = 448, T = 256; 2,275,360 parameters. Held-out loss 1.314 nats/token
   (TinyStories-valid, 1024 sequences, at the end of training).
 * **Data**: TinyStories V2 (GPT-4), `roneneldan/TinyStories` at commit
   `f54c09fd23315a6f9c86f9dc80f725de7d8f9c64`. Vocabulary: `bpe -v 2048` on bytes
