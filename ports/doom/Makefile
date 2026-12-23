@@ -12,7 +12,7 @@
 # Nothing here calls tools/heavy: wrap the whole make in it.
 TOP := $(abspath ../..)
 .DEFAULT_GOAL := all
-.PHONY: all check test clean install target host src libc
+.PHONY: all check test clean install target host src libc objects link
 
 GITDIR := $(shell git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
 THIRD_PARTY ?= $(or $(N2D_THIRD_PARTY),$(patsubst %/,%,$(dir $(GITDIR)))/third_party)
@@ -99,18 +99,21 @@ else
 LINK = $(DK) $(CROSS)ld -m elf32lriscv -z separate-code -Ttext=0x10000 -e _start -Map=$@.map -o $@
 endif
 
-ifneq ($(DK),)
-# One container for the whole build of the objects instead of one per file
+# One container for the whole build of the objects instead of one per file; the
+# second make then finds them up to date and links.
 target: $(SRC)/.stamp $(LINKER)
-	$(DK) $(MAKE) --no-print-directory -C $(CURDIR) THIRD_PARTY=$(THIRD_PARTY) OPT='$(OPT)' libc objects
-	$(MAKE) --no-print-directory link DK=
+ifneq ($(DK),)
+	$(DK) $(MAKE) --no-print-directory -C $(CURDIR) THIRD_PARTY=$(THIRD_PARTY) OPT='$(OPT)' objects
+else
+	$(MAKE) --no-print-directory objects
+endif
+	$(MAKE) --no-print-directory link
 link: $(TOBJ)/doom
 $(TOBJ)/doom: $(LIBS) $(TARGETOBJS)
-	$(LINK) $(LIBS:%/librt.a=) $(TARGETOBJS) $(TDIR)/lib/librt.a
-else
-target: $(TOBJ)/doom
-endif
-objects: $(TARGETOBJS)
+	@echo link $@
+	@$(LINK) $(TDIR)/lib/crt0.o $(TARGETOBJS) $(TDIR)/lib/libc.a $(TDIR)/lib/librt.a
+	@chmod 755 $@
+objects: libc $(TARGETOBJS)
 libc:
 	$(MAKE) -C $(TOP)/libc all
 $(GAME:%=$(TOBJ)/%.o): $(TOBJ)/%.o: $(SRC)/.stamp $(HDRS) | $(TOBJ)

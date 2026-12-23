@@ -68,6 +68,7 @@ int main(int argc, char **argv)
 {
     int p;
 
+    setvbuf(stdout, NULL, _IOLBF, BUFSIZ);
     atexit(check_end);
     doomgeneric_Create(argc, argv);
     while (!check_tic()) doomgeneric_Tick();

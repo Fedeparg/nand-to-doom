@@ -6,6 +6,7 @@
  * device is not an error: the game runs without it. */
 #include <errno.h>
 #include <fcntl.h>
+#include <math.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -276,6 +277,10 @@ void DG_SleepMs(uint32_t ms)
     nanosleep(&t, NULL);
 }
 
+/* The game's only need of the mathematics library, in the mouse speed test
+ * screen. Remove when libm is part of libc.a. */
+double fabs(double x) { return x < 0 ? -x : x; }
+
 /* ---- start and end ---- */
 
 static void on_interrupt(int sig)
@@ -309,6 +314,7 @@ int main(int argc, char **argv)
     int i, n = 0;
 
     if (!args) return 1;
+    setvbuf(stdout, NULL, _IOLBF, BUFSIZ);
     for (i = 0; i < argc; i++) args[n++] = argv[i];
     if (!has_arg(argc, argv, iwad)) {
         args[n++] = iwad;
