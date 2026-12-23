@@ -20,7 +20,9 @@ Independent, adversarial. Judges: the text of the RISC-V specifications, and QEM
    fault. The walk ignored them. QEMU faults: with the fix removed, 21 of the first 40 random programs
    differ from QEMU; with it, none. Test: `reserved_bits_in_a_page_table_pointer_fault`. The chip had
    (and has) the same hole. In `rtl/core/core.nhdl`, `pte_ok`, the non-leaf arm has to become
-   `!walk_leaf_level && (pte & 0xd0) == 0`. CHIP_RESULT
+   `!walk_leaf_level && (pte & 0xd0) == 0`. In lock-step with the
+   fixed emulator on random programs 1–25, the chip as merged differs in 14; with that line changed (in
+   a scratch copy, `N2D_RTL`), in none.
 2. **Unbounded reply queue** (`net/mod.rs`, `Link::frame`). Every guest frame can cause a reply; those that
    do not fit in the 64-frame device queue waited in a list without limit: 20 000 pings held 28 MB. A
    guest needs a handful of instructions per ping. Now at most 1024 frames wait and the rest are lost, as
