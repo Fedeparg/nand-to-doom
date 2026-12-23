@@ -1,0 +1,11 @@
+// 32 x 32 register file: two asynchronous reads, one synchronous write.
+
+module RegFile(
+  in ra1: bits<5>, in ra2: bits<5>, out rd1: bits<32>, out rd2: bits<32>,
+  in we: bit, in wa: bits<5>, in wd: bits<32>,
+) {
+  mem x: [bits<32>; 32];
+  rd1 = if ra1 == 0 { 0 } else { x[ra1] };
+  rd2 = if ra2 == 0 { 0 } else { x[ra2] };
+  logic { if we { x[wa] <- wd; } }
+}

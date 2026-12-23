@@ -17,3 +17,7 @@ dependencies = [
  "n2d-cosim",
  "n2d-defs",
 ]
+
+[[package]]
+name = "n2d-hdl"
+version = "0.1.0"

@@ -1,0 +1,13 @@
+[package]
+name = "n2d-hdl"
+version = "0.1.0"
+edition = "2021"
+description = "NHDL: hardware description language, NAND-level elaboration and two simulators"
+
+[lib]
+name = "n2d_hdl"
+path = "src/lib.rs"
+
+[[bin]]
+name = "nhdl"
+path = "src/main.rs"
