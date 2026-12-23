@@ -23,3 +23,4 @@ Newest last. Each entry: what, why.
 19. **Two heavy slots** (Fede, 23 Dec): `tools/heavy` runs two jobs at once, 1.8 GB / 2 threads each, instead of one at 2.5 GB / 3 threads; the single queue had hours of backlog. Revert if jobs die of memory or the sister project suffers.
 20. **File attributes and process listing** (contract addition): `linkat`, `fchmodat`, `utimensat`, `statfs` with Linux numbers, and `procinfo` (1028), which stands in for /proc. See SOFTWARE.md §5.
     Update 23 Dec 10:00: the VM got 4 GB more; slots are now 2.5 GB / 250% CPU each (budget 5 GB, 5 threads). Fall back to 1.8 GB if available memory drops under 1 GB.
+    Update 23 Dec after the VM grew to 10 cores / ~10 GB: three slots of 1.8 GB / 2 threads (budget 5.5 GB, 6 threads).

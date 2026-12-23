@@ -7,6 +7,7 @@
 struct vm;
 struct file;
 struct inode;
+struct tty;
 
 struct trapframe {
     u32 x[32];          /* x[2] = user sp, x[10] = a0, x[17] = a7 */
@@ -47,7 +48,7 @@ struct proc {
     int in_sigreturn;           /* do not overwrite a0 */
 
     int exit_status;            /* wait4 encoding */
-    int has_tty;                /* receives ^C from the console */
+    struct tty *tty;            /* controlling terminal: receives its ^C; may be NULL */
     struct inode *cwd;
     struct fdent fd[NOFILE];
 };
@@ -89,7 +90,7 @@ int sig_stop_only(void);                 /* stops the current process if that is
 void sig_handle(struct trapframe *tf);  /* on the way back to user mode */
 void sig_exec_reset(struct proc *p);
 void sig_force(int sig);                /* synchronous fault in cur */
-void sig_tty(int sig);                  /* to every process attached to the console */
+void sig_tty(struct tty *t, int sig);   /* to every process whose terminal it is */
 int sys_sigaction_k(u32 sig, u32 act, u32 old);
 int sys_sigprocmask_k(u32 how, u32 set, u32 old);
 int sys_sigreturn_k(struct trapframe *tf);

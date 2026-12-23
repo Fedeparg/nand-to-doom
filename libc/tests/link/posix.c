@@ -22,6 +22,9 @@
 #include <sys/ioctl.h>
 #include <sys/utsname.h>
 #include <sys/random.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <pty.h>
 
 static int failures;
 #define CHECK(c) do { \
@@ -37,6 +40,55 @@ static volatile sig_atomic_t got;
 static void handler(int sig)
 {
     got = sig;
+}
+
+/* what the window system uses */
+static void windowing(void)
+{
+    static const unsigned int size[2] = { 90, 20 };
+    struct sockaddr_un a;
+    struct winsize ws;
+    int l, c, s, fd, got, p[2];
+    char *m, *n, b[16];
+
+    memset(&a, 0, sizeof a);
+    a.sun_family = AF_LOCAL;
+    strcpy(a.sun_path, "posix");
+    l = socket(AF_LOCAL, SOCK_STREAM, 0);
+    CHECK(bind(l, (const struct sockaddr *)&a, sizeof a) == 0 && listen(l, 4) == 0);
+    c = socket(AF_LOCAL, SOCK_STREAM, 0);
+    CHECK(connect(c, (const struct sockaddr *)&a, sizeof a) == 0);
+    s = accept(l, NULL, NULL);
+    CHECK(s >= 0);
+    fd = shm_create(5000);
+    CHECK(fd >= 0 && sendfd(c, fd) == 0);
+    got = recvfd(s);
+    CHECK(got >= 0);
+    CHECK(recvfd(s) == -1 && errno == EAGAIN);
+    m = mmap(NULL, 5000, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    n = mmap(NULL, 5000, PROT_READ | PROT_WRITE, MAP_SHARED, got, 0);
+    CHECK(m != MAP_FAILED && n != MAP_FAILED);
+    strcpy(m + 4990, "shared");
+    CHECK(!strcmp(n + 4990, "shared"));
+    munmap(m, 5000);
+    munmap(n, 5000);
+    close(fd);
+    close(got);
+    close(c);
+    CHECK(read(s, b, 1) == 0);
+    close(s);
+    close(l);
+
+    CHECK(openpty_n2d(p, size) == 0 && isatty(p[1]));
+    CHECK(ioctl(p[1], TIOCGWINSZ, &ws) == 0 && ws.ws_col == 90 && ws.ws_row == 20);
+    ws.ws_col = 100;
+    CHECK(ioctl(p[0], TIOCSWINSZ, &ws) == 0);
+    ws.ws_col = 0;
+    CHECK(ioctl(p[1], TIOCGWINSZ, &ws) == 0 && ws.ws_col == 100);
+    CHECK(tty_control(p[0], 1) == -1);
+    CHECK(write(p[1], "a\n", 2) == 2 && read(p[0], b, sizeof b) == 3 && !memcmp(b, "a\r\n", 3));
+    close(p[0]);
+    close(p[1]);
 }
 
 static void processes(void)
@@ -209,6 +261,7 @@ int main(int argc, char **argv)
     if (getenv("PATH") == NULL)
         setenv("PATH", "/bin", 1);
     processes();
+    windowing();
     files();
     system_calls();
     puts(failures ? "posix FAILED" : "posix ok");

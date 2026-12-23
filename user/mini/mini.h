@@ -57,6 +57,8 @@ static inline int sys_clock(int c, struct n2d_timespec *t) { return SC2(SYS_cloc
 static inline int sys_nanosleep(const struct n2d_timespec *t, struct n2d_timespec *r) { return SC2(SYS_nanosleep, t, r); }
 static inline int sys_sigaction(int s, const struct n2d_sigaction *a, struct n2d_sigaction *o) { return SC3(SYS_sigaction, s, a, o); }
 static inline int sys_sigprocmask(int h, const u32 *s, u32 *o) { return SC3(SYS_sigprocmask, h, s, o); }
+static inline int sys_shm(u32 n) { return SC1(SYS_shm_create, n); }
+static inline int sys_openpty(int *fds, const u32 *size) { return SC2(SYS_openpty, fds, size); }
 void sys_exit(int code);
 
 int msleep(u32 ms);

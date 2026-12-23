@@ -48,6 +48,8 @@ struct vm *vm_create(void);
 void vm_destroy(struct vm *vm);         /* must not be the active one */
 struct vm *vm_fork(struct vm *src);     /* copy on write; src must be active */
 int vm_map(struct vm *vm, u32 start, u32 len, u32 prot, u32 flags, u32 phys);
+/* Shared mapping of n existing pages; takes a reference to each. */
+int vm_map_pages(struct vm *vm, u32 start, const u32 *pages, u32 n, u32 prot);
 int vm_unmap(struct vm *vm, u32 start, u32 len);
 u32 vm_find_gap(struct vm *vm, u32 len); /* 0 if none */
 int vm_range_free(struct vm *vm, u32 start, u32 end);

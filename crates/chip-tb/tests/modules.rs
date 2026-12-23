@@ -153,3 +153,72 @@ fn plic_claims_by_priority() {
     assert_eq!(s.peek("seip"), 0); // no latch
     assert_eq!(read(&mut s, 0x20_1004), 0);
 }
+
+/// The numbers a program reads, from a machine built with the parameters written in the sources.
+#[test]
+fn sysinfo_reports_the_contract() {
+    use n2d_defs::*;
+    let design = chip_tb::compile("machine.nhdl", "Machine", &[]).unwrap_or_else(|e| panic!("{e}"));
+    let mut tb = chip_tb::Tb::new(FastSim::new(design));
+    // lui x1, 0x10010; lw x2, 0x0c(x1); lw x3, 0x08(x1); lw x4, 0(x1); lw x5, 0x10(x1); jal x0, 0
+    let program: [u32; 6] = [0x1001_00b7, 0x00c0_a103, 0x0080_a183, 0x0000_a203, 0x0100_a283, 0x0000_006f];
+    tb.load(N2D_RAM_BASE, &program.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<_>>()).unwrap();
+    tb.run(200);
+    let x = |tb: &mut chip_tb::Tb<FastSim>, i| tb.sim.mem_read("core.x", i) as u32;
+    assert_eq!(x(&mut tb, 2), N2D_TIMEBASE_HZ_DEFAULT);
+    assert_eq!(x(&mut tb, 2), 100_000_000);
+    assert_eq!(x(&mut tb, 3), N2D_RAM_SIZE_DEFAULT);
+    assert_eq!(x(&mut tb, 4), N2D_SYSINFO_MAGIC_VALUE);
+    assert_eq!(x(&mut tb, 5), N2D_FEAT_BLK | N2D_FEAT_FB | N2D_FEAT_AUDIO | N2D_FEAT_INPUT | N2D_FEAT_NET);
+}
+
+/// A run cut in two by a checkpoint does what the whole run does, clock cycle by clock cycle.
+#[test]
+fn a_checkpoint_continues_the_same_run() {
+    use chip_tb::checkpoint::{Reader, Writer};
+    let config = chip_tb::Config { ram_bytes: 1 << 20, ram_latency: 3, cache_lines: 16, ..Default::default() };
+    let design = chip_tb::compile_machine(config).unwrap_or_else(|e| panic!("{e}"));
+    // x5 = LFSR-like mix stored over 64 KiB, console output, an input event in the middle:
+    // auipc x1,0; lui x2,0x10; add x1,x1,x2; lui x7,0x10000; li x3,0; L: addi x5,x5,1; mul x5,x5,x5; addi x5,x5,3;
+    // sw x5,0(x1); lw x6,0(x1); addi x1,x1,4; sb x6,0(x7); wfi-free loop back to L
+    let program: [u32; 13] = [
+        0x0000_0097, 0x0001_0137, 0x0020_80b3, 0x1000_03b7, 0x0000_0193, 0x0012_8293, 0x0252_82b3, 0x0032_8293,
+        0x0050_a023, 0x0000_a303, 0x0040_8093, 0x0063_8023, 0xfe5f_f06f,
+    ];
+    let image: Vec<u8> = program.iter().flat_map(|w| w.to_le_bytes()).collect();
+    let events = [
+        chip_tb::Event { time: 300, kind: chip_tb::events::INPUT, data: 7 },
+        chip_tb::Event { time: 2500, kind: chip_tb::events::INPUT, data: 9 },
+    ];
+    let fresh = || {
+        let mut tb = chip_tb::Tb::new(FastSim::new(design.clone()));
+        tb.load_image(&image).unwrap();
+        tb.schedule(events);
+        let mut g = chip_tb::Golden::new(config.ram_bytes, config.timebase_hz);
+        g.load(None, Some(&image), None).unwrap();
+        g.schedule(&events);
+        tb.follow(g);
+        tb.attach_disk(vec![1; 1024]);
+        tb
+    };
+    let dump = |tb: &mut chip_tb::Tb<FastSim>| {
+        let mut state = vec![];
+        chip_tb::checkpoint::save(&mut tb.sim, &mut Writer(&mut state)).unwrap();
+        state
+    };
+    let mut whole = fresh();
+    // The model says the disk is absent, but nothing looks at it.
+    assert_eq!(whole.run(30_000), chip_tb::Status::Budget, "{}", whole.mismatch);
+    for cut in [1, 1234, 1235, 1236, 7777] {
+        let mut first = fresh();
+        first.run(cut);
+        let mut file = vec![];
+        first.save(&mut Writer(&mut file)).unwrap();
+        let mut second = fresh();
+        second.restore(&mut Reader(&file[..])).unwrap();
+        assert_eq!(second.run(30_000 - cut), chip_tb::Status::Budget, "cut at {cut}: {}", second.mismatch);
+        assert!(dump(&mut second) == dump(&mut whole), "cut at {cut}: another state");
+        assert_eq!(second.golden().unwrap().compared, whole.golden().unwrap().compared);
+        assert_eq!([first.uart, second.uart].concat(), whole.uart);
+    }
+}

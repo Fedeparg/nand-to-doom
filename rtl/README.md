@@ -8,7 +8,8 @@ defs.nhdl             memory map, bundles (MemBus, RegPort); checked against con
 core/core.nhdl        the hart: control FSM, translation, page-table walker, traps, retirement port
 core/decode alu muldiv csr mmu
 soc/                  memory (RAM, ROM, caches) clint plic uart sysregs (finisher, SYSINFO) blk fbctl audio input net fifo
-tests/                bare-metal programs; tests/torture: random programs for lock-step comparison
+tests/                bare-metal programs; tests/torture: random programs for lock-step comparison;
+                      tests/long: kernel suite and Doom, in several bounded runs
 ```
 
 ## Core
@@ -51,6 +52,9 @@ There is no write buffer: every store waits for a slow RAM, which dominates the 
 ```sh
 tools/heavy timeout 900 make -C rtl check         # equivalence of every module, programs in lock-step
 tools/heavy timeout 3000 make -C rtl test         # + riscv-tests, random programs
+tools/heavy timeout 600 make -C rtl emu-diff SEEDS=100   # the programs also compared with QEMU, on the chip
+tools/heavy timeout 600 make -C rtl torture SEEDS=100    # our own: damaged page tables, external interrupts
+tools/heavy timeout 900 rtl/tests/long kernel 800  # the full kernel suite in lock-step; repeat until it ends
 target/release/n2d-chip --help                    # run an image on the circuit (--gate: on the NAND netlist)
 ```
 
@@ -59,3 +63,23 @@ target/release/n2d-chip --help                    # run an image on the circuit 
 
 `--lockstep` compares every retired instruction and trap with `crates/emu` and stops at the first difference.
 `--vcd FILE` dumps waveforms; `--trace FILE` writes the canonical trace.
+`--save` and `--resume` cut a long run into bounded ones: the checkpoint holds every register and memory word of
+the circuit, and the emulator runs again, untraced, to the same instruction. `--equiv` runs both simulators side by
+side from reset or from a checkpoint and compares all registers in every cycle. `--activity N` lists the signals by
+how often they change.
+
+### What the random programs cover
+
+`tests/torture` changes PTEs all the time, at both levels: reserved bits in pointers, pointers at the last level,
+W without R, misaligned superpages, tables and pages outside memory or beyond 4 GiB, devices. Each edit is fenced
+in one of the ways the specification allows, because the size of a TLB is not specified: without a fence the
+emulator (1024 + 256 entries) and the chip (16 + 16) may both be right and differ. An event script raises UART, INPUT
+and NET interrupts at random times; vblank and audio come from the timebase, set to 1 MHz so that they happen. Priorities,
+thresholds, enables, `mideleg` and the M and S timers change at random. `--tally` prints how often each trap
+was compared and each PLIC source claimed: look at it after changing the generator.
+
+## Speed
+
+The `fast` simulator only evaluates what changes, so units that few instructions use (device bus, CSR file, multiplier,
+AMO unit, page-table walker) are fed zeros when idle, and what follows from `mtime` is not counted a second time:
+`mcycle` and `minstret` are kept as distances from it, vblank and audio as the time of the next pulse.
