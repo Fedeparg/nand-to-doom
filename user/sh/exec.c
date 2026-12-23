@@ -362,7 +362,13 @@ static int heredoc_fd(const char *body)
     fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
     if (fd < 0)
         return -1;
-    write_all(fd, body, strlen(body));
+    if (write_all(fd, body, strlen(body))) {
+        int e = errno;
+        close(fd);
+        unlink(path);
+        errno = e;
+        return -1;
+    }
     close(fd);
     fd = open(path, O_RDONLY);
     unlink(path);
