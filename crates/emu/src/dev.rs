@@ -461,6 +461,10 @@ impl Net {
             self.rx_len = f.len() as u32;
         }
     }
+    /// Would another frame fit?
+    pub fn has_room(&self) -> bool {
+        self.rx_queue.len() < NET_RX_QUEUE
+    }
     pub fn irq(&self) -> bool {
         self.irq_enable && self.rx_len > 0
     }

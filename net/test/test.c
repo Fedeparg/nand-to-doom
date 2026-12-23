@@ -1,0 +1,1578 @@
+/* Host tests of n2net.
+ *   test              everything, with fixed seeds
+ *   test quick        the same with smaller transfers
+ *   test random SEED COUNT    randomised transfers and closes over random links
+ * Prints "not ok" lines for failures; exit status 0 = none. */
+#include "sim.h"
+#include <string.h>
+
+static int quick;
+
+/* ================================================================ applications */
+
+struct app {
+    struct n2net_sock *s;
+    uint32_t tx_total, tx, rx, rx_total;
+    uint32_t key_tx, key_rx;
+    int shut_after_tx;          /* half-close when everything is sent */
+    int fin_sent, eof, closed, bad, err;
+};
+
+static uint8_t pattern(uint32_t key, uint32_t pos) { return (uint8_t)((pos * 2654435761u + key) >> 23); }
+
+/* Move data; returns 1 if anything happened. */
+static int app_pump(struct sim *sim, struct app *a)
+{
+    static uint8_t b[70000];
+    int r, any = 0;
+    uint32_t i, want;
+
+    if (!a->s || a->closed) return 0;
+    while (a->tx < a->tx_total) {
+        want = min32(1 + rnd(sim) % 9000, a->tx_total - a->tx);
+        for (i = 0; i < want; i++) b[i] = pattern(a->key_tx, a->tx + i);
+        r = n2net_send(a->s, b, want);
+        if (r == N2NET_EAGAIN || r == N2NET_ENOBUFS) break;
+        if (r <= 0) {
+            a->err = r;
+            return any;
+        }
+        a->tx += (uint32_t)r;
+        any = 1;
+    }
+    if (a->tx == a->tx_total && a->shut_after_tx && !a->fin_sent) {
+        a->fin_sent = 1;
+        any = 1;
+        r = n2net_shutdown(a->s, N2NET_SHUT_WR);
+        if (r < 0) a->err = r;
+    }
+    while (!a->eof) {
+        r = n2net_recvfrom(a->s, b, 1 + rnd(sim) % 20000, NULL, NULL);
+        if (r == N2NET_EAGAIN) break;
+        if (r < 0) {
+            a->err = r;
+            return any;
+        }
+        any = 1;
+        if (r == 0) a->eof = 1;
+        for (i = 0; i < (uint32_t)r; i++) a->bad |= b[i] != pattern(a->key_rx, a->rx + i);
+        a->rx += (uint32_t)r;
+    }
+    return any;
+}
+
+static int half_open;          /* times that make_pair ended with only the client connected */
+
+/* A connected pair: a on host 0 (client), b on host 1 (server). */
+static int make_pair(struct sim *s, uint16_t port, struct n2net_sock **a, struct n2net_sock **b, uint32_t limit)
+{
+    int tries = 0;
+    struct n2net_sock *l;
+    uint32_t end = s->now + limit;
+    int ra = N2NET_EAGAIN, rb = N2NET_EAGAIN;
+
+    *a = *b = NULL;
+    if (n2net_open(s->h[1].n, N2NET_STREAM, &l) < 0) return 0;
+    n2net_setopt(l, N2NET_SOL_SOCKET, N2NET_SO_REUSEADDR, 1);
+    EQ(n2net_bind(l, 0, port), 0);
+    EQ(n2net_listen(l, 4), 0);
+    EQ(n2net_open(s->h[0].n, N2NET_STREAM, a), 0);
+    do {
+        if (ra == N2NET_EAGAIN) ra = n2net_connect(*a, IP_B, port);
+        /* four ARP requests in a row can get lost: try again, as people do */
+        if (ra == N2NET_EHOSTUNREACH && s->link.loss && tries++ < 5) ra = n2net_connect(*a, IP_B, port);
+        if (rb == N2NET_EAGAIN) rb = n2net_accept(l, b, NULL, NULL);
+        if (ra != N2NET_EAGAIN && rb != N2NET_EAGAIN) break;
+    } while (sim_step(s, end));
+    n2net_close(l);
+    if (ra != 0 || rb != 0) {
+        printf("  connect %d, accept %d\n", ra, rb);
+        if (ra == 0 && rb == N2NET_EAGAIN) half_open++;
+        if (*a) n2net_close(*a);
+        if (!rb) n2net_close(*b);
+        return 0;
+    }
+    return 1;
+}
+
+static int transfer(uint64_t seed, const struct link_cfg *l, const struct n2net_config *c,
+                    uint32_t ab, uint32_t ba, unsigned alloc_fail, struct n2net_stats *st)
+{
+    struct sim s;
+    struct app a, b;
+    uint32_t start, end;
+    int ok = 0, was, up;
+
+    sim_two(&s, seed, l, c);
+    memset(&a, 0, sizeof a);
+    memset(&b, 0, sizeof b);
+    start = s.now;
+    was = half_open;
+    up = make_pair(&s, 5001, &a.s, &b.s, 600000);
+    /* The server gives up when seven SYN-ACKs, or the client's answers to them, get lost
+     * in a row: correct, and about 1 in 2000 at the worst rates. Only then, one more try. */
+    if (!up && l->loss && half_open != was) {
+        printf("  seed %lu: half open, trying again\n", (unsigned long)seed);
+        up = make_pair(&s, 5002, &a.s, &b.s, 600000);
+    }
+    if (up) {
+        s.h[0].alloc_fail = s.h[1].alloc_fail = alloc_fail;
+        a.tx_total = b.rx_total = ab;
+        b.tx_total = a.rx_total = ba;
+        a.key_tx = b.key_rx = rnd(&s);
+        b.key_tx = a.key_rx = rnd(&s);
+        a.shut_after_tx = b.shut_after_tx = 1;
+        end = s.now + 1800000000u;
+        do {
+            while (app_pump(&s, &a) | app_pump(&s, &b)) {}
+        } while (!(a.eof && b.eof) && !a.err && !b.err && sim_step(&s, end));
+        s.h[0].alloc_fail = s.h[1].alloc_fail = 0;
+        ok = a.eof && b.eof && !a.err && !b.err && !a.bad && !b.bad && a.rx == ba && b.rx == ab;
+        if (!ok)
+            printf("  seed %lu: a rx %u/%u eof %d err %d bad %d st %d; b rx %u/%u eof %d err %d bad %d st %d\n",
+                   (unsigned long)seed, a.rx, ba, a.eof, a.err, a.bad, n2net_tcp_state(a.s), b.rx, ab, b.eof,
+                   b.err, b.bad, n2net_tcp_state(b.s));
+        n2net_close(a.s);
+        n2net_close(b.s);
+        sim_run(&s, 1500000);
+        EQ(n2net_tcp_count(s.h[0].n), 0);
+        EQ(n2net_tcp_count(s.h[1].n), 0);
+    } else {
+        printf("  seed %lu: no connection\n", (unsigned long)seed);
+    }
+    if (st) *st = *n2net_get_stats(s.h[0].n);
+    if (st && ok)
+        printf("  loss %4.1f%% dup %4.1f%% reorder %4.1f%% corrupt %4.1f%%: %8u + %8u bytes in %7.1f s of simulated time,"
+               " %u retransmits (%u fast), %u timeouts\n",
+               l->loss / 10.0, l->dup / 10.0, l->reorder / 10.0, l->corrupt / 10.0, ab, ba, (s.now - start - 1500000) / 1000.0,
+               st->tcp_retransmits, st->tcp_fast_retransmits, st->tcp_timeouts);
+    sim_free(&s);
+    return ok;
+}
+
+/* ================================================================ bulk */
+
+static void t_bulk(void)
+{
+    static const unsigned loss[] = { 0, 1, 10, 30, 50, 100, 200 };
+    struct n2net_stats st;
+    unsigned i;
+    for (i = 0; i < sizeof loss / sizeof *loss; i++) {
+        uint32_t size = quick ? 1u << 20 : 4u << 20;
+        struct link_cfg l = { 0 };
+        l.loss = loss[i];
+        l.delay_ms = 5;
+        CHECK(transfer(100 + i, &l, NULL, size, size, 0, &st));
+        if (!loss[i]) EQ(st.tcp_retransmits, 0);
+        l.dup = 50;
+        l.reorder = 200;
+        l.jitter_ms = 30;
+        l.corrupt = loss[i] / 2;
+        CHECK(transfer(200 + i, &l, NULL, size / 2, size / 2, 0, &st));
+    }
+}
+
+static void t_bulk_one_way(void)
+{
+    struct link_cfg l = { 0 };
+    struct n2net_stats st;
+    l.delay_ms = 20;
+    CHECK(transfer(1, &l, NULL, 8u << 20, 0, 0, &st));
+    CHECK(transfer(2, &l, NULL, 0, 8u << 20, 0, &st));
+    l.kbps = 10000;             /* a bottleneck with a short queue: real congestion */
+    l.queue = 12;
+    CHECK(transfer(3, &l, NULL, 4u << 20, 0, 0, &st));
+    CHECK(st.tcp_fast_retransmits > 0);
+    CHECK(transfer(4, &l, NULL, 2u << 20, 2u << 20, 0, &st));
+}
+
+static void t_bulk_configs(void)
+{
+    struct link_cfg l = { 0 };
+    struct n2net_config c;
+    struct n2net_stats st;
+    int i;
+    l.loss = 20;
+    l.delay_ms = 10;
+    l.jitter_ms = 40;
+    l.reorder = 50;
+    for (i = 0; i < 4; i++) {
+        n2net_default_config(&c);
+        if (i == 0) c.tcp_rcvbuf = 2048;
+        if (i == 1) c.tcp_sndbuf = 2048;
+        if (i == 2) c.tcp_rcvbuf = c.tcp_sndbuf = 65535;
+        if (i == 3) c.tcp_delack_ms = 0;
+        CHECK(transfer(300 + (unsigned)i, &l, &c, 500000, 300000, 0, &st));
+    }
+}
+
+static void t_bulk_no_memory(void)
+{
+    struct link_cfg l = { 0 };
+    struct n2net_stats st;
+    l.delay_ms = 5;
+    l.loss = 10;
+    CHECK(transfer(7, &l, NULL, 500000, 500000, 200, &st));
+}
+
+/* ================================================================ closing */
+
+/* Every way for two applications to end a connection, in both orders. */
+enum { C_CLOSE, C_SHUT_CLOSE, C_WAIT_EOF, C_KINDS };
+
+static void prime_arp(struct sim *s)
+{
+    int id = n2net_ping_start(s->h[0].n, IP_B, 0, 5000);
+    sim_run(s, 5001);
+    EQ(n2net_ping_result(s->h[0].n, id, NULL), 0);
+}
+
+static int end_app(struct app *a, int kind)
+{
+    static uint8_t b[4096];
+    int r;
+    if (a->closed) return 0;
+    if (kind == C_CLOSE) {
+        n2net_close(a->s);
+        a->closed = 1;
+        return 1;
+    }
+    if (kind == C_SHUT_CLOSE && !a->fin_sent) {
+        a->fin_sent = 1;
+        if (n2net_shutdown(a->s, N2NET_SHUT_WR) < 0) a->err = 1;
+    }
+    while ((r = n2net_recvfrom(a->s, b, sizeof b, NULL, NULL)) > 0) a->rx += (uint32_t)r;
+    if (r == N2NET_EAGAIN) return 0;
+    if (r < 0) a->err = r;
+    n2net_close(a->s);
+    a->closed = 1;
+    return 1;
+}
+
+static void close_case(uint64_t seed, unsigned loss, int ka, int kb, uint32_t gap_a, uint32_t gap_b, int data)
+{
+    struct sim s;
+    struct app a, b;
+    struct link_cfg l = { 0 };
+    uint32_t t0, i;
+    char msg[600];
+
+    l.loss = loss;
+    l.reorder = loss;
+    l.dup = loss;
+    l.jitter_ms = 25;
+    l.delay_ms = 10;
+    sim_two(&s, seed, &l, NULL);
+    memset(&a, 0, sizeof a);
+    memset(&b, 0, sizeof b);
+    memset(msg, 'x', sizeof msg);
+    if (!make_pair(&s, 80, &a.s, &b.s, 600000)) {
+        CHECK(loss >= 200);     /* seven SYNs can get lost, though hardly below this */
+        sim_run(&s, 600000);
+        sim_free(&s);
+        return;
+    }
+    if (data) {
+        EQ(n2net_send(a.s, msg, sizeof msg), sizeof msg);
+        EQ(n2net_send(b.s, msg, 100), 100);
+    }
+    t0 = s.now;
+    for (i = 0; i < 1500000 && !(a.closed && b.closed && n2net_tcp_count(s.h[0].n) + n2net_tcp_count(s.h[1].n) == 0);) {
+        uint32_t left;
+        if (s.now - t0 >= gap_a) end_app(&a, ka);
+        if (s.now - t0 >= gap_b) end_app(&b, kb);
+        left = s.now + 10;
+        while (sim_step(&s, left)) {}
+        i += 10;
+        /* A single RST that gets lost leaves the other side half-open. TCP only
+         * finds out by sending something; an application that has already sent its
+         * FIN needs a timeout of its own. */
+        if (loss && data && i % 100000 == 0) {
+            if (!a.closed && kb == C_CLOSE && n2net_send(a.s, "?", 1) == N2NET_EPIPE) end_app(&a, C_CLOSE);
+            if (!b.closed && ka == C_CLOSE && n2net_send(b.s, "?", 1) == N2NET_EPIPE) end_app(&b, C_CLOSE);
+        }
+    }
+    if (!a.closed || !b.closed)
+        printf("  close case seed %lu loss %u kinds %d %d gaps %u %u data %d: states %d %d\n", (unsigned long)seed, loss,
+               ka, kb, gap_a, gap_b, data, a.closed ? -1 : n2net_tcp_state(a.s), b.closed ? -1 : n2net_tcp_state(b.s));
+    CHECK(a.closed && b.closed);
+    EQ(n2net_tcp_count(s.h[0].n), 0);
+    EQ(n2net_tcp_count(s.h[1].n), 0);
+    if (ka != C_CLOSE && kb != C_CLOSE && data) {        /* nobody aborted: nothing may be lost */
+        EQ(a.err, 0);
+        EQ(b.err, 0);
+        EQ(a.rx, 100);
+        EQ(b.rx, sizeof msg);
+    }
+    sim_free(&s);
+}
+
+static void t_close_orders(void)
+{
+    static const uint32_t gaps[] = { 0, 5, 15, 300 };
+    static const unsigned loss[] = { 0, 50, 200 };
+    unsigned i, j, k, ka, kb, d, seed = 0;
+    for (i = 0; i < 3; i++)
+        for (j = 0; j < 4; j++)
+            for (k = 0; k < 4; k++)
+                for (ka = 0; ka < C_KINDS; ka++)
+                    for (kb = 0; kb < C_KINDS; kb++)
+                        for (d = 0; d < 2; d++) {
+                            if (ka == C_WAIT_EOF && kb == C_WAIT_EOF) continue; /* nobody would start */
+                            close_case(1000 + seed++, loss[i], (int)ka, (int)kb, gaps[j], gaps[k], (int)d);
+                        }
+}
+
+/* ================================================================ socket semantics */
+
+static void t_refused_and_errors(void)
+{
+    struct sim s;
+    struct n2net_sock *a, *u, *b;
+    struct n2net_ifinfo inf;
+    uint8_t buf[2000];
+    uint32_t ip;
+    uint16_t port;
+    int v;
+
+    memset(buf, 0, sizeof buf);
+    sim_two(&s, 1, NULL, NULL);
+    EQ(n2net_open(s.h[0].n, 3, &a), N2NET_EINVAL);
+    EQ(n2net_open(s.h[0].n, N2NET_STREAM, &a), 0);
+    EQ(n2net_send(a, buf, 1), N2NET_ENOTCONN);
+    EQ(n2net_recvfrom(a, buf, 1, NULL, NULL), N2NET_ENOTCONN);
+    EQ(n2net_shutdown(a, N2NET_SHUT_WR), N2NET_ENOTCONN);
+    EQ(n2net_getpeername(a, &ip, &port), N2NET_ENOTCONN);
+    EQ(n2net_connect(a, IP_B, 9), N2NET_EAGAIN);
+    EQ(n2net_send(a, buf, 1), N2NET_EAGAIN);
+    EQ(n2net_pollbits(a), 0);
+    sim_run(&s, 100);
+    CHECK(n2net_pollbits(a) & N2NET_POLLERR);
+    EQ(n2net_connect(a, IP_B, 9), N2NET_ECONNREFUSED);
+    /* the same socket may try again; this time the error comes through SO_ERROR */
+    EQ(n2net_connect(a, IP_B, 9), N2NET_EAGAIN);
+    sim_run(&s, 100);
+    EQ(n2net_getopt(a, N2NET_SOL_SOCKET, N2NET_SO_ERROR, &v), 0);
+    EQ(v, 111);
+    EQ(n2net_getopt(a, N2NET_SOL_SOCKET, N2NET_SO_ERROR, &v), 0);
+    EQ(v, 0);
+    /* nobody there: ARP gives up; not on our network and no gateway; no such port */
+    EQ(n2net_connect(a, N2NET_IP(10, 0, 0, 77), 9), N2NET_EAGAIN);
+    sim_run(&s, 10000);
+    EQ(n2net_connect(a, N2NET_IP(10, 0, 0, 77), 9), N2NET_EHOSTUNREACH);
+    EQ(n2net_connect(a, N2NET_IP(8, 8, 8, 8), 9), N2NET_ENETUNREACH);
+    EQ(n2net_connect(a, IP_A | 255, 9), N2NET_ENETUNREACH);
+    EQ(n2net_bind(a, IP_B, 1), N2NET_EINVAL);           /* already bound by connect */
+    EQ(n2net_setopt(a, 77, 1, 1), N2NET_ENOPROTOOPT);
+    n2net_close(a);
+
+    EQ(n2net_open(s.h[0].n, N2NET_DGRAM, &u), 0);
+    EQ(n2net_listen(u, 1), N2NET_EOPNOTSUPP);
+    EQ(n2net_send(u, buf, 1), N2NET_EDESTADDRREQ);
+    EQ(n2net_bind(u, IP_B, 5), N2NET_EADDRNOTAVAIL);
+    EQ(n2net_bind(u, 0, 5), 0);
+    EQ(n2net_open(s.h[0].n, N2NET_DGRAM, &b), 0);
+    EQ(n2net_bind(b, IP_A, 5), N2NET_EADDRINUSE);
+    EQ(n2net_bind(b, IP_A, 6), 0);
+    n2net_close(b);
+    EQ(n2net_sendto(u, buf, 1473, IP_B, 7), N2NET_EMSGSIZE);
+    EQ(n2net_sendto(u, buf, 1472, IP_B, 7), 1472);
+    sim_run(&s, 100);
+    EQ(n2net_recvfrom(u, buf, 1, NULL, NULL), N2NET_EAGAIN);    /* not connected: no ICMP errors */
+    EQ(n2net_connect(u, IP_B, 7), 0);
+    EQ(n2net_send(u, buf, 3), 3);
+    sim_run(&s, 100);
+    EQ(n2net_recvfrom(u, buf, 1, NULL, NULL), N2NET_ECONNREFUSED);
+    EQ(n2net_recvfrom(u, buf, 1, NULL, NULL), N2NET_EAGAIN);
+    n2net_close(u);
+    n2net_get_ifinfo(s.h[0].n, &inf);
+    EQ(inf.state, N2NET_UP);
+    sim_free(&s);
+}
+
+static void t_listen_accept(void)
+{
+    struct sim s;
+    struct n2net_sock *l, *l2, *c[6], *k[6];
+    uint32_t ip;
+    uint16_t port, p2;
+    int i, up = 0;
+
+    sim_two(&s, 1, NULL, NULL);
+    EQ(n2net_open(s.h[1].n, N2NET_STREAM, &l), 0);
+    EQ(n2net_accept(l, &k[0], NULL, NULL), N2NET_EINVAL);
+    EQ(n2net_bind(l, 0, 80), 0);
+    EQ(n2net_listen(l, 3), 0);
+    EQ(n2net_connect(l, IP_A, 1), N2NET_EOPNOTSUPP);
+    EQ(n2net_accept(l, &k[0], NULL, NULL), N2NET_EAGAIN);
+    EQ(n2net_open(s.h[1].n, N2NET_STREAM, &l2), 0);
+    EQ(n2net_bind(l2, IP_B, 80), N2NET_EADDRINUSE);
+    n2net_setopt(l2, N2NET_SOL_SOCKET, N2NET_SO_REUSEADDR, 1);
+    EQ(n2net_bind(l2, IP_B, 80), N2NET_EADDRINUSE);     /* somebody listens */
+    n2net_close(l2);
+    prime_arp(&s);
+    /* 3 fit in the queue; the others keep trying until there is room */
+    for (i = 0; i < 6; i++) {
+        EQ(n2net_open(s.h[0].n, N2NET_STREAM, &c[i]), 0);
+        EQ(n2net_connect(c[i], IP_B, 80), N2NET_EAGAIN);
+    }
+    sim_run(&s, 500);
+    for (i = 0; i < 6; i++) up += n2net_connect(c[i], IP_B, 80) == 0;
+    EQ(up, 3);
+    EQ(n2net_pollbits(l), N2NET_POLLIN);
+    for (i = 0; i < 3; i++) {
+        EQ(n2net_accept(l, &k[i], &ip, &port), 0);
+        EQ(ip, IP_A);
+        n2net_getsockname(c[i], &ip, &p2);
+        EQ(p2, port);
+        EQ(ip, IP_A);
+        EQ(n2net_getpeername(k[i], &ip, &p2), 0);
+        EQ(p2, port);
+    }
+    EQ(n2net_accept(l, &k[3], NULL, NULL), N2NET_EAGAIN);
+    sim_run(&s, 10000);
+    EQ(n2net_connect(c[0], IP_B, 80), N2NET_EISCONN);
+    for (i = 3; i < 6; i++) {
+        EQ(n2net_connect(c[i], IP_B, 80), 0);
+        if (i < 5) EQ(n2net_accept(l, &k[i], NULL, NULL), 0);
+    }
+    /* closing the listener resets the one it still holds, not the accepted ones */
+    n2net_close(l);
+    sim_run(&s, 100);
+    for (i = up = 0; i < 6; i++) {
+        if (n2net_recvfrom(c[i], &ip, 1, NULL, NULL) == N2NET_EAGAIN) continue;
+        up++;
+        EQ(n2net_recvfrom(c[i], &ip, 1, NULL, NULL), 0);
+        EQ(n2net_send(c[i], &ip, 1), N2NET_EPIPE);
+    }
+    EQ(up, 1);
+    /* the port is still in use by the accepted ones: only with SO_REUSEADDR */
+    EQ(n2net_open(s.h[1].n, N2NET_STREAM, &l), 0);
+    EQ(n2net_bind(l, 0, 80), N2NET_EADDRINUSE);
+    n2net_setopt(l, N2NET_SOL_SOCKET, N2NET_SO_REUSEADDR, 1);
+    EQ(n2net_bind(l, 0, 80), 0);
+    EQ(n2net_listen(l, 3), 0);
+    n2net_close(l);
+    for (i = 0; i < 6; i++) n2net_close(c[i]);
+    for (i = 0; i < 5; i++) n2net_close(k[i]);
+    sim_run(&s, 200000);
+    EQ(n2net_tcp_count(s.h[0].n) + n2net_tcp_count(s.h[1].n), 0);
+    sim_free(&s);
+}
+
+static void t_eof_epipe_poll(void)
+{
+    struct sim s;
+    struct n2net_sock *a, *b;
+    char buf[64];
+    sim_two(&s, 5, NULL, NULL);
+    CHECK(make_pair(&s, 80, &a, &b, 10000));
+    EQ(n2net_pollbits(a), N2NET_POLLOUT);
+    EQ(n2net_send(a, "hello", 5), 5);
+    EQ(n2net_send(a, "", 0), 0);
+    EQ(n2net_shutdown(a, N2NET_SHUT_WR), 0);
+    EQ(n2net_send(a, "x", 1), N2NET_EPIPE);
+    sim_run(&s, 10);
+    EQ(n2net_pollbits(b), N2NET_POLLIN | N2NET_POLLOUT);
+    EQ(n2net_recvfrom(b, buf, 2, NULL, NULL), 2);
+    EQ(n2net_recvfrom(b, buf, 64, NULL, NULL), 3);
+    EQ(n2net_recvfrom(b, buf, 64, NULL, NULL), 0);
+    EQ(n2net_recvfrom(b, buf, 64, NULL, NULL), 0);
+    CHECK(n2net_pollbits(b) & N2NET_POLLIN);
+    /* the other direction still works */
+    EQ(n2net_send(b, "bye", 3), 3);
+    sim_run(&s, 100);
+    EQ(n2net_recvfrom(a, buf, 64, NULL, NULL), 3);
+    EQ(n2net_recvfrom(a, buf, 64, NULL, NULL), N2NET_EAGAIN);
+    n2net_close(b);
+    sim_run(&s, 100);
+    EQ(n2net_recvfrom(a, buf, 64, NULL, NULL), 0);
+    EQ(n2net_tcp_state(a), T_TIME_WAIT);
+    CHECK(n2net_pollbits(a) & N2NET_POLLHUP);
+    n2net_close(a);
+    sim_run(&s, 31000);
+    EQ(n2net_tcp_count(s.h[0].n), 0);
+
+    /* closing with unread data resets, so that the sender knows */
+    CHECK(make_pair(&s, 80, &a, &b, 10000));
+    EQ(n2net_send(a, "lost", 4), 4);
+    sim_run(&s, 100);
+    n2net_close(b);
+    sim_run(&s, 100);
+    EQ(n2net_send(a, "x", 1), N2NET_ECONNRESET);
+    EQ(n2net_send(a, "x", 1), N2NET_EPIPE);
+    n2net_close(a);
+    /* data for a socket that was closed */
+    CHECK(make_pair(&s, 80, &a, &b, 10000));
+    n2net_close(b);
+    sim_run(&s, 100);
+    EQ(n2net_send(a, "x", 1), 1);
+    sim_run(&s, 100);
+    EQ(n2net_recvfrom(a, buf, 1, NULL, NULL), N2NET_ECONNRESET);
+    n2net_close(a);
+    EQ(n2net_tcp_count(s.h[0].n) + n2net_tcp_count(s.h[1].n), 0);
+    sim_free(&s);
+}
+
+static void t_zero_window(void)
+{
+    struct sim s;
+    struct link_cfg l = { 0 };
+    struct app a, b;
+    uint32_t probes;
+    int r;
+
+    l.delay_ms = 10;
+    l.loss = 100;
+    sim_two(&s, 9, &l, NULL);
+    memset(&a, 0, sizeof a);
+    memset(&b, 0, sizeof b);
+    CHECK(make_pair(&s, 80, &a.s, &b.s, 60000));
+    a.tx_total = 200000;
+    a.key_tx = b.key_rx = 5;
+    a.eof = 1;
+    a.shut_after_tx = 1;
+    /* The reader sleeps for an hour: the sender must keep probing and not give up. */
+    do app_pump(&s, &a);
+    while (sim_step(&s, s.now + 60000) && a.tx < 65000);
+    for (r = 0; r < 360; r++) {
+        app_pump(&s, &a);
+        sim_run(&s, 10000);
+    }
+    EQ(a.tx, 65536);
+    EQ(n2net_send(a.s, "x", 1), N2NET_EAGAIN);
+    EQ(n2net_tcp_state(a.s), T_ESTABLISHED);
+    probes = n2net_get_stats(s.h[0].n)->tcp_probes;
+    CHECK(probes >= 55 && probes < 90);         /* once a minute after the back-off */
+    r = 0;
+    while (!b.eof && r++ < 100000) {
+        app_pump(&s, &a);
+        app_pump(&s, &b);
+        if (!sim_step(&s, s.now + 1000000)) break;
+    }
+    app_pump(&s, &b);
+    EQ(b.rx, 200000);
+    EQ(b.bad, 0);
+    n2net_close(a.s);
+    n2net_close(b.s);
+    /* An orphan with data for a reader that never reads does not live forever. */
+    s.link.loss = 0;
+    CHECK(make_pair(&s, 80, &a.s, &b.s, 60000));
+    a.tx = a.fin_sent = a.err = 0;
+    a.tx_total = 65536;
+    do app_pump(&s, &a);
+    while (sim_step(&s, s.now + 60000) && a.tx < 65536);
+    n2net_close(a.s);
+    EQ(n2net_tcp_count(s.h[0].n) > 0, 1);
+    sim_run(&s, 3600000);
+    EQ(n2net_tcp_count(s.h[0].n), 0);
+    n2net_close(b.s);
+    sim_free(&s);
+}
+
+static void t_dead_peer(void)
+{
+    struct sim s;
+    struct n2net_sock *a, *b;
+    uint32_t t;
+    char c;
+    sim_two(&s, 3, NULL, NULL);
+    CHECK(make_pair(&s, 80, &a, &b, 10000));
+    s.link.loss = 1000;
+    EQ(n2net_send(a, "hello", 5), 5);
+    t = s.now;
+    while (n2net_tcp_state(a) == T_ESTABLISHED && sim_step(&s, t + 2000000)) {}
+    EQ(n2net_recvfrom(a, &c, 1, NULL, NULL), N2NET_ETIMEDOUT);
+    CHECK(s.now - t > 100000 && s.now - t < 600000);    /* R2 of RFC 1122: at least 100 s */
+    n2net_close(a);
+    /* connecting into the void */
+    s.link.loss = 0;
+    prime_arp(&s);
+    s.link.loss = 1000;
+    EQ(n2net_open(s.h[0].n, N2NET_STREAM, &a), 0);
+    EQ(n2net_connect(a, IP_B, 80), N2NET_EAGAIN);
+    t = s.now;
+    while (n2net_connect(a, IP_B, 80) == N2NET_EAGAIN && sim_step(&s, t + 2000000)) {}
+    CHECK(s.now - t > 60000 && s.now - t < 200000);
+    n2net_close(a);
+    n2net_close(b);
+    sim_run(&s, 1000000);
+    sim_free(&s);
+}
+
+static void t_time_wait_reuse(void)
+{
+    struct sim s;
+    struct n2net_sock *l, *a, *b;
+    int i;
+    char c;
+    sim_two(&s, 3, NULL, NULL);
+    EQ(n2net_open(s.h[1].n, N2NET_STREAM, &l), 0);
+    EQ(n2net_bind(l, 0, 80), 0);
+    EQ(n2net_listen(l, 5), 0);
+    /* The server closes first (TIME_WAIT there) and the client comes back from the
+     * same port. A lower initial sequence number has to wait for the timer. */
+    for (i = 0; i < 20; i++) {
+        EQ(n2net_open(s.h[0].n, N2NET_STREAM, &a), 0);
+        n2net_setopt(a, N2NET_SOL_SOCKET, N2NET_SO_REUSEADDR, 1);
+        EQ(n2net_bind(a, 0, 4000), 0);
+        EQ(n2net_connect(a, IP_B, 80), N2NET_EAGAIN);
+        sim_run(&s, 40000);
+        EQ(n2net_connect(a, IP_B, 80), 0);
+        EQ(n2net_accept(l, &b, NULL, NULL), 0);
+        n2net_close(b);
+        sim_run(&s, 10);
+        EQ(n2net_recvfrom(a, &c, 1, NULL, NULL), 0);
+        n2net_close(a);
+        sim_run(&s, 10);
+        EQ(n2net_tcp_count(s.h[0].n), 0);
+        EQ(n2net_tcp_count(s.h[1].n), 1);
+    }
+    n2net_close(l);
+    sim_free(&s);
+}
+
+static void t_loopback(void)
+{
+    struct sim s;
+    struct n2net *n;
+    struct n2net_sock *l, *a, *b, *u;
+    static uint8_t buf[100000], in[100000];
+    uint32_t i, tx = 0, rx = 0, ip;
+    uint16_t port;
+    int r;
+
+    sim_init(&s, 4, NULL);
+    sim_host(&s, 0, NULL);      /* no address: 127.0.0.1 works anyway */
+    n = s.h[0].n;
+    for (i = 0; i < sizeof buf; i++) buf[i] = pattern(1, i);
+    EQ(n2net_open(n, N2NET_STREAM, &l), 0);
+    EQ(n2net_bind(l, N2NET_LOOPBACK, 80), 0);
+    EQ(n2net_listen(l, 1), 0);
+    EQ(n2net_open(n, N2NET_STREAM, &a), 0);
+    EQ(n2net_connect(a, IP_B, 80), N2NET_ENETUNREACH);
+    /* no EAGAIN: the wakeup would have come before the caller could sleep */
+    EQ(n2net_connect(a, N2NET_LOOPBACK, 81), N2NET_ECONNREFUSED);
+    EQ(n2net_connect(a, N2NET_LOOPBACK, 80), 0);
+    EQ(n2net_connect(a, N2NET_LOOPBACK, 80), N2NET_EISCONN);
+    EQ(n2net_accept(l, &b, &ip, &port), 0);
+    EQ(ip, N2NET_LOOPBACK);
+    while (rx < sizeof buf) {
+        if (tx < sizeof buf && (r = n2net_send(a, buf + tx, sizeof buf - tx)) > 0) tx += (uint32_t)r;
+        while ((r = n2net_recvfrom(b, in + rx, sizeof in - rx, NULL, NULL)) > 0) rx += (uint32_t)r;
+        if (!sim_step(&s, s.now + 1000) && r != N2NET_EAGAIN) break;
+    }
+    CHECK(memcmp(buf, in, sizeof in) == 0);
+    n2net_close(a);
+    n2net_close(b);
+    n2net_close(l);
+    /* a socket connected to itself (simultaneous open with itself) */
+    EQ(n2net_open(n, N2NET_STREAM, &a), 0);
+    EQ(n2net_bind(a, N2NET_LOOPBACK, 5000), 0);
+    EQ(n2net_connect(a, N2NET_LOOPBACK, 5000), 0);
+    EQ(n2net_send(a, "me", 2), 2);
+    sim_run(&s, 1000);
+    EQ(n2net_recvfrom(a, in, 9, NULL, NULL), 2);
+    n2net_close(a);
+    EQ(n2net_open(n, N2NET_DGRAM, &u), 0);
+    EQ(n2net_bind(u, 0, 53), 0);
+    EQ(n2net_sendto(u, "x", 1, N2NET_LOOPBACK, 53), 1);
+    EQ(n2net_recvfrom(u, in, 9, &ip, &port), 1);
+    EQ(port, 53);
+    n2net_close(u);
+    r = n2net_ping_start(n, N2NET_LOOPBACK, 10, 100);
+    EQ(n2net_ping_result(n, r, NULL), 0);
+    sim_run(&s, 200000);
+    EQ(n2net_tcp_count(n), 0);
+    sim_free(&s);
+}
+
+static void t_udp_ping(void)
+{
+    struct sim s;
+    struct link_cfg l = { 0 };
+    struct n2net_sock *u, *v;
+    uint8_t buf[1500];
+    uint32_t ip, rtt, i;
+    uint16_t port;
+    int id, id2;
+
+    l.delay_ms = 7;
+    sim_two(&s, 1, &l, NULL);
+    EQ(n2net_open(s.h[0].n, N2NET_DGRAM, &u), 0);
+    EQ(n2net_open(s.h[1].n, N2NET_DGRAM, &v), 0);
+    EQ(n2net_bind(v, 0, 7), 0);
+    for (i = 0; i < 3; i++) EQ(n2net_sendto(u, "abc", i, IP_B, 7), i);      /* wait together for ARP */
+    sim_run(&s, 50);
+    CHECK(n2net_pollbits(v) & N2NET_POLLIN);
+    for (i = 0; i < 3; i++) EQ(n2net_recvfrom(v, buf, sizeof buf, &ip, &port), i);
+    EQ(ip, IP_A);
+    EQ(n2net_recvfrom(v, buf, sizeof buf, NULL, NULL), N2NET_EAGAIN);
+    memset(buf, 7, sizeof buf);
+    EQ(n2net_sendto(v, buf, 1472, ip, port), 1472);
+    sim_run(&s, 50);
+    memset(buf, 0, sizeof buf);
+    EQ(n2net_recvfrom(u, buf, 10, NULL, NULL), 10);             /* cut short */
+    EQ(buf[9], 7);
+    EQ(n2net_recvfrom(u, buf, 10, NULL, NULL), N2NET_EAGAIN);
+    EQ(n2net_sendto(u, "all", 3, BROADCAST, 7), 3);
+    EQ(n2net_sendto(u, "all", 3, IP_A | 255, 7), 3);
+    sim_run(&s, 50);
+    EQ(n2net_recvfrom(v, buf, 10, NULL, NULL), 3);
+    EQ(n2net_recvfrom(v, buf, 10, NULL, NULL), 3);
+    /* a slow reader loses datagrams, not memory */
+    for (i = 0; i < 200; i++) EQ(n2net_sendto(u, buf, 1000, IP_B, 7), 1000);
+    sim_run(&s, 50);
+    for (i = 0; n2net_recvfrom(v, buf, sizeof buf, NULL, NULL) == 1000; i++) {}
+    EQ(i, 65536 / 1064);
+    n2net_close(u);
+    n2net_close(v);
+
+    id = n2net_ping_start(s.h[0].n, IP_B, 1472, 1000);
+    id2 = n2net_ping_start(s.h[0].n, N2NET_IP(10, 0, 0, 9), 0, 1000);
+    EQ(n2net_ping_result(s.h[0].n, id, &rtt), N2NET_EAGAIN);
+    sim_run(&s, 100);
+    EQ(n2net_ping_result(s.h[0].n, id, &rtt), 0);
+    EQ(rtt, 14);
+    EQ(n2net_ping_result(s.h[0].n, id, &rtt), N2NET_EINVAL);
+    EQ(n2net_ping_result(s.h[0].n, id2, &rtt), N2NET_EAGAIN);
+    sim_run(&s, 1000);
+    EQ(n2net_ping_result(s.h[0].n, id2, &rtt), N2NET_ETIMEDOUT);
+    EQ(n2net_ping_start(s.h[0].n, IP_B, 1473, 1), N2NET_EMSGSIZE);
+    sim_free(&s);
+}
+
+/* ================================================================ a hand-made peer */
+
+struct peer {
+    uint8_t f[64][1520];        /* frames from the stack, ARP already answered */
+    uint32_t len[64];
+    uint32_t n;
+    int mute_arp;
+};
+
+static void peer_tap(struct sim *s, const uint8_t *f, uint32_t len)
+{
+    struct peer *p = s->tap_ctx;
+    if (get16(f + 12) == ETYPE_ARP) {
+        uint8_t r[42];
+        if (get16(f + 20) != 1 || p->mute_arp || get32(f + 28) == get32(f + 38)) return;
+        memcpy(r, f + 6, 6);
+        memcpy(r + 6, "\2\0\0\0\0\2", 6);
+        memcpy(r + 12, f + 12, 8);
+        put16(r + 20, 2);
+        memcpy(r + 22, r + 6, 6);
+        memcpy(r + 28, f + 38, 4);
+        memcpy(r + 32, f + 22, 10);
+        sim_send(s, 1, r, 42);
+        return;
+    }
+    if (p->n < 64) {
+        memcpy(p->f[p->n], f, len);
+        p->len[p->n++] = len;
+    }
+}
+
+static void raw_ip(struct sim *s, uint32_t src, uint32_t dst, uint32_t proto, const uint8_t *l4, uint32_t len)
+{
+    uint8_t f[1514];
+    memcpy(f, src == 0 ? "\377\377\377\377\377\377" : "\2\0\0\0\0\1", 6);
+    memcpy(f, "\2\0\0\0\0\1", 6);
+    memcpy(f + 6, "\2\0\0\0\0\2", 6);
+    put16(f + 12, ETYPE_IP);
+    memset(f + 14, 0, 20);
+    f[14] = 0x45;
+    put16(f + 16, 20 + len);
+    f[22] = 64;
+    f[23] = (uint8_t)proto;
+    put32(f + 26, src);
+    put32(f + 30, dst);
+    put16(f + 24, n2n_fold(n2n_sum(0, f + 14, 20)));
+    memcpy(f + 34, l4, len);
+    sim_send(s, 1, f, 34 + len);
+}
+
+#define FIN 1u
+#define SYN 2u
+#define RST 4u
+#define PSH 8u
+#define ACKF 16u
+
+/* From 10.0.0.2:80 to 10.0.0.1:port */
+static void raw_tcp(struct sim *s, uint32_t port, uint32_t flags, uint32_t seq, uint32_t ack, uint32_t wnd,
+                    const void *data, uint32_t len)
+{
+    uint8_t t[1480];
+    memset(t, 0, 20);
+    put16(t, 80);
+    put16(t + 2, port);
+    put32(t + 4, seq);
+    put32(t + 8, ack);
+    t[12] = 0x50;
+    t[13] = (uint8_t)flags;
+    put16(t + 14, wnd);
+    if (len) memcpy(t + 20, data, len);
+    put16(t + 16, n2n_fold(n2n_sum(n2n_pseudo(IP_B, IP_A, PROTO_TCP, 20 + len), t, 20 + len)));
+    raw_ip(s, IP_B, IP_A, PROTO_TCP, t, 20 + len);
+}
+
+static void raw_udp(struct sim *s, uint32_t src, uint32_t sport, uint32_t dst, uint32_t dport, const uint8_t *d, uint32_t len)
+{
+    uint8_t t[1480];
+    put16(t, sport);
+    put16(t + 2, dport);
+    put16(t + 4, 8 + len);
+    put16(t + 6, 0);
+    memcpy(t + 8, d, len);
+    put16(t + 6, n2n_fold(n2n_sum(n2n_pseudo(src, dst, PROTO_UDP, 8 + len), t, 8 + len)));
+    raw_ip(s, src, dst, PROTO_UDP, t, 8 + len);
+}
+
+struct tseg { uint32_t flags, seq, ack, wnd, len, sport; const uint8_t *data; };
+
+/* Runs up to ms and takes the next TCP segment the stack sent; 0 = none. */
+static int next_seg(struct sim *s, struct tseg *g, uint32_t ms)
+{
+    struct peer *p = s->tap_ctx;
+    static uint8_t f[1520];
+    uint32_t end = s->now + ms, hl;
+    while (!p->n && sim_step(s, end)) {}
+    memset(g, 0, sizeof *g);
+    if (!p->n) return 0;
+    memcpy(f, p->f[0], sizeof f);
+    hl = (uint32_t)(f[34 + 12] >> 4) * 4;
+    g->len = p->len[0] - 34 - hl;
+    p->n--;
+    memmove(p->f[0], p->f[1], p->n * sizeof p->f[0]);
+    memmove(&p->len[0], &p->len[1], p->n * sizeof p->len[0]);
+    if (f[23] != PROTO_TCP) return 0;
+    g->sport = get16(f + 34);
+    g->seq = get32(f + 38);
+    g->ack = get32(f + 42);
+    g->flags = f[47];
+    g->wnd = get16(f + 48);
+    g->data = f + 34 + hl;
+    return 1;
+}
+
+static struct peer peer;
+
+static struct n2net_sock *peer_setup(struct sim *s, const struct n2net_config *c)
+{
+    struct n2net_sock *a;
+    memset(&peer, 0, sizeof peer);
+    sim_init(s, 77, NULL);
+    sim_host(s, 0, c);
+    s->tap = peer_tap;
+    s->tap_ctx = &peer;
+    n2net_set_static(s->h[0].n, IP_A, 0xffffff00u, IP_B, IP_B);
+    EQ(n2net_open(s->h[0].n, N2NET_STREAM, &a), 0);
+    return a;
+}
+
+/* Active open against the hand-made peer; *g = the final ACK, our side at sequence `irs`. */
+static struct n2net_sock *peer_connect(struct sim *s, struct tseg *g, uint32_t irs, uint32_t wnd,
+                                       const struct n2net_config *c)
+{
+    struct n2net_sock *a = peer_setup(s, c);
+    EQ(n2net_connect(a, IP_B, 80), N2NET_EAGAIN);
+    CHECK(next_seg(s, g, 100));
+    EQ(g->flags, SYN);
+    raw_tcp(s, g->sport, SYN | ACKF, irs, g->seq + 1, wnd, NULL, 0);
+    CHECK(next_seg(s, g, 100));
+    EQ(g->flags, ACKF);
+    EQ(g->ack, irs + 1);
+    EQ(n2net_connect(a, IP_B, 80), 0);
+    return a;
+}
+
+static void t_rto_backoff(void)
+{
+    struct sim s;
+    struct tseg g;
+    struct n2net_sock *a = peer_connect(&s, &g, 1000, 60000, NULL);
+    uint32_t t, last = 0, i, seq = g.seq;
+
+    /* unanswered: every wait doubles, up to 60 s, 12 repetitions, then RST */
+    EQ(n2net_send(a, "data", 4), 4);
+    CHECK(next_seg(&s, &g, 100));
+    EQ(g.seq, seq);
+    EQ(g.len, 4);
+    t = s.now;
+    for (i = 0; i < 12; i++) {
+        uint32_t d;
+        CHECK(next_seg(&s, &g, 100000));
+        EQ(g.seq, seq);
+        EQ(g.len, 4);
+        d = s.now - t;
+        if (i) EQ(d, min32(2 * last, 60000));
+        else CHECK(d >= 200 && d <= 1000);
+        last = d;
+        t = s.now;
+    }
+    CHECK(next_seg(&s, &g, 100000));
+    EQ(g.flags & RST, RST);
+    EQ(n2net_send(a, "x", 1), N2NET_ETIMEDOUT);
+    n2net_close(a);
+    sim_free(&s);
+}
+
+static void t_fast_retransmit(void)
+{
+    struct sim s;
+    struct tseg g;
+    struct n2net_sock *a = peer_connect(&s, &g, 1000, 60000, NULL);
+    static uint8_t b[14600];
+    uint32_t t = g.sport, una = g.seq, i, now;
+
+    EQ(n2net_send(a, b, sizeof b), sizeof b);
+    for (i = 0; i < 3; i++) {                   /* initial window: the default MSS of 536, so 4 */
+        CHECK(next_seg(&s, &g, 1));
+        EQ(g.seq, una + 536 * i);
+        EQ(g.len, 536);
+    }
+    CHECK(next_seg(&s, &g, 1));
+    CHECK(!next_seg(&s, &g, 1));
+    raw_tcp(&s, t, ACKF, 1001, una + 4 * 536, 60000, NULL, 0);
+    una += 4 * 536;
+    for (i = 0; i < 5; i++) CHECK(next_seg(&s, &g, 1));         /* slow start: one more */
+    CHECK(!next_seg(&s, &g, 1));
+    now = s.now;
+    for (i = 0; i < 2; i++) raw_tcp(&s, t, ACKF, 1001, una, 60000, NULL, 0);
+    CHECK(!next_seg(&s, &g, 1));                /* two duplicates are not enough */
+    raw_tcp(&s, t, ACKF, 1001, una, 60000, NULL, 0);
+    CHECK(next_seg(&s, &g, 1));
+    EQ(g.seq, una);
+    EQ(g.len, 536);
+    CHECK(s.now - now < 10);                    /* long before the timer */
+    /* partial ACK: the next hole at once (NewReno) */
+    raw_tcp(&s, t, ACKF, 1001, una + 536, 60000, NULL, 0);
+    do CHECK(next_seg(&s, &g, 1)); while (g.seq != una + 536 && g.len);
+    EQ(g.seq, una + 536);
+    n2net_close(a);
+    sim_free(&s);
+}
+
+static void t_segments_in(void)
+{
+    struct sim s;
+    struct tseg g;
+    struct n2net_sock *a = peer_connect(&s, &g, 0xfffffff0u, 60000, NULL);      /* wraps soon */
+    uint32_t t = g.sport, me = g.seq, r = 0xfffffff1u;
+    char buf[100];
+
+    /* pieces out of order, overlapping, repeated */
+    raw_tcp(&s, t, ACKF, r + 10, me, 60000, "klmno", 5);
+    CHECK(next_seg(&s, &g, 1));
+    EQ(g.ack, r);
+    raw_tcp(&s, t, ACKF, r + 20, me, 60000, "uvwxy", 5);
+    raw_tcp(&s, t, ACKF, r + 13, me, 60000, "nopqrst", 7);
+    raw_tcp(&s, t, ACKF, r + 5, me, 60000, "fgh", 3);
+    raw_tcp(&s, t, ACKF, r + 5, me, 60000, "fgh", 3);
+    raw_tcp(&s, t, ACKF | FIN, r + 25, me, 60000, "z", 1);      /* and the FIN too early */
+    sim_run(&s, 5);
+    EQ(n2net_recvfrom(a, buf, 100, NULL, NULL), N2NET_EAGAIN);
+    raw_tcp(&s, t, ACKF, r - 0, me, 60000, "abcdefg", 7);
+    sim_run(&s, 5);
+    EQ(n2net_recvfrom(a, buf, 100, NULL, NULL), 8);
+    peer.n = 0;
+    raw_tcp(&s, t, ACKF, r + 6, me, 60000, "ghijk", 5);
+    CHECK(next_seg(&s, &g, 1));
+    EQ(g.ack, r + 27);
+    EQ(n2net_recvfrom(a, buf + 8, 90, NULL, NULL), 18);
+    CHECK(memcmp(buf + 8, "ijklmnopqrstuvwxyz", 18) == 0);
+    EQ(n2net_recvfrom(a, buf, 100, NULL, NULL), 0);
+    EQ(n2net_tcp_state(a), T_CLOSE_WAIT);
+    n2net_close(a);
+    CHECK(next_seg(&s, &g, 1));
+    EQ(g.flags & FIN, FIN);
+    raw_tcp(&s, t, ACKF, r + 27, me + 1, 60000, NULL, 0);
+    sim_run(&s, 5);
+    EQ(n2net_tcp_count(s.h[0].n), 0);
+    sim_free(&s);
+}
+
+static void t_blind_attacks(void)
+{
+    struct sim s;
+    struct tseg g;
+    struct n2net_sock *a = peer_connect(&s, &g, 1000, 60000, NULL);
+    uint32_t t = g.sport, me = g.seq, i;
+    static uint8_t big[1400];
+    char c;
+
+    raw_tcp(&s, t, RST, 5000, 0, 0, NULL, 0);           /* in the window: challenge */
+    CHECK(next_seg(&s, &g, 1));
+    EQ(g.flags, ACKF);
+    EQ(g.ack, 1001);
+    raw_tcp(&s, t, RST, 900, 0, 0, NULL, 0);            /* outside: silence */
+    raw_tcp(&s, t, RST, 1001 + 40000, 0, 0, NULL, 0);
+    CHECK(!next_seg(&s, &g, 1));
+    raw_tcp(&s, t, SYN, 3000, 0, 100, NULL, 0);         /* SYN: challenge */
+    CHECK(next_seg(&s, &g, 1));
+    EQ(g.flags, ACKF);
+    raw_tcp(&s, t, ACKF, 1001, me + 100, 100, "x", 1);  /* acknowledges what was never sent */
+    CHECK(next_seg(&s, &g, 1));
+    EQ(g.ack, 1001);
+    raw_tcp(&s, t, 0, 1001, me, 100, "x", 1);           /* no ACK flag */
+    CHECK(!next_seg(&s, &g, 100));
+    /* more data than the window: only what fits is taken */
+    for (i = 0; i < 24; i++) raw_tcp(&s, t, ACKF, 1001 + i * 1400, me, 60000, big, 1400);
+    sim_run(&s, 100);
+    EQ(peer.n > 0, 1);
+    while (next_seg(&s, &g, 1)) {}
+    raw_tcp(&s, t, ACKF, 1001 + 32768, me, 60000, "y", 1);      /* zero window now */
+    CHECK(next_seg(&s, &g, 1));
+    EQ(g.ack, 1001 + 32768);
+    EQ(g.wnd, 0);
+    EQ(n2net_tcp_state(a), T_ESTABLISHED);
+    raw_tcp(&s, t, RST, 1001 + 32768, 0, 0, NULL, 0);   /* the exact number */
+    sim_run(&s, 5);
+    EQ(n2net_recvfrom(a, &c, 1, NULL, NULL), N2NET_ECONNRESET);
+    n2net_close(a);
+    /* nothing listens: RST with the right numbers */
+    raw_tcp(&s, 99, SYN, 7, 0, 100, NULL, 0);
+    CHECK(next_seg(&s, &g, 1));
+    EQ(g.flags, RST | ACKF);
+    EQ(g.ack, 8);
+    raw_tcp(&s, 99, ACKF, 7, 55, 100, "abc", 3);
+    CHECK(next_seg(&s, &g, 1));
+    EQ(g.flags, RST);
+    EQ(g.seq, 55);
+    raw_tcp(&s, 99, RST, 7, 0, 100, NULL, 0);
+    CHECK(!next_seg(&s, &g, 1));
+    sim_free(&s);
+}
+
+static void t_simultaneous(void)
+{
+    struct sim s;
+    struct tseg g;
+    struct n2net_config c;
+    struct n2net_sock *a;
+    uint32_t t, me, i;
+    char ch;
+
+    n2net_default_config(&c);
+    c.tcp_msl_ms = 1000;
+    for (i = 0; i < 2; i++) {
+        /* simultaneous open: both send a SYN */
+        a = peer_setup(&s, &c);
+        EQ(n2net_connect(a, IP_B, 80), N2NET_EAGAIN);
+        CHECK(next_seg(&s, &g, 100));
+        t = g.sport;
+        me = g.seq;
+        raw_tcp(&s, t, SYN, 5000, 0, 60000, NULL, 0);
+        CHECK(next_seg(&s, &g, 1));
+        EQ(g.flags, SYN | ACKF);
+        EQ(g.seq, me);
+        EQ(g.ack, 5001);
+        EQ(n2net_tcp_state(a), T_SYN_RCVD);
+        if (i) raw_tcp(&s, t, SYN | ACKF, 5000, me + 1, 60000, NULL, 0);
+        else raw_tcp(&s, t, ACKF, 5001, me + 1, 60000, NULL, 0);
+        sim_run(&s, 5);
+        EQ(n2net_connect(a, IP_B, 80), 0);
+        /* simultaneous close: the FINs cross */
+        n2net_shutdown(a, N2NET_SHUT_WR);
+        CHECK(next_seg(&s, &g, 100));
+        while (!(g.flags & FIN) && next_seg(&s, &g, 100)) {}
+        EQ(g.flags & FIN, FIN);
+        EQ(n2net_tcp_state(a), T_FIN_WAIT_1);
+        raw_tcp(&s, t, FIN | ACKF, 5001, me + 1, 60000, NULL, 0);
+        CHECK(next_seg(&s, &g, 1));
+        EQ(g.ack, 5002);
+        EQ(n2net_tcp_state(a), T_CLOSING);
+        raw_tcp(&s, t, ACKF, 5002, me + 2, 60000, NULL, 0);
+        sim_run(&s, 5);
+        EQ(n2net_tcp_state(a), T_TIME_WAIT);
+        EQ(n2net_recvfrom(a, &ch, 1, NULL, NULL), 0);
+        sim_run(&s, 1500);
+        raw_tcp(&s, t, FIN | ACKF, 5001, me + 2, 60000, NULL, 0);       /* its FIN again: ACK, timer restarts */
+        CHECK(next_seg(&s, &g, 1));
+        EQ(g.ack, 5002);
+        raw_tcp(&s, t, RST, 5002, 0, 0, NULL, 0);                       /* no assassination */
+        sim_run(&s, 1500);
+        EQ(n2net_tcp_state(a), T_TIME_WAIT);
+        sim_run(&s, 1000);
+        EQ(n2net_tcp_state(a), T_CLOSED);
+        n2net_close(a);
+        sim_free(&s);
+    }
+}
+
+static void t_reset_every_state(void)
+{
+    /* The peer resets us in each state; and in FIN_WAIT_2 it just disappears. */
+    int st;
+    for (st = T_SYN_SENT; st <= T_FIN_WAIT_2 + 1; st++) {
+        struct sim s;
+        struct tseg g;
+        struct n2net_sock *a;
+        uint32_t t, me, rseq = 1001;
+        if (st == T_SYN_RCVD) continue;
+        if (st == T_SYN_SENT) {
+            a = peer_setup(&s, NULL);
+            EQ(n2net_connect(a, IP_B, 80), N2NET_EAGAIN);
+            CHECK(next_seg(&s, &g, 100));
+            raw_tcp(&s, g.sport, RST | ACKF, 0, g.seq + 9, 0, NULL, 0); /* wrong number */
+            raw_tcp(&s, g.sport, ACKF, 0, g.seq + 9, 0, NULL, 0);
+            CHECK(next_seg(&s, &g, 1));
+            EQ(g.flags, RST);
+            EQ(n2net_tcp_state(a), T_SYN_SENT);
+            n2net_close(a);
+            sim_free(&s);
+            continue;
+        }
+        a = peer_connect(&s, &g, 1000, 60000, NULL);
+        t = g.sport;
+        me = g.seq;
+        if (st == T_FIN_WAIT_1 || st == T_FIN_WAIT_2 || st == T_FIN_WAIT_2 + 1) {
+            n2net_shutdown(a, N2NET_SHUT_WR);
+            CHECK(next_seg(&s, &g, 1));
+        }
+        if (st >= T_FIN_WAIT_2) {
+            raw_tcp(&s, t, ACKF, rseq, me + 1, 60000, NULL, 0);
+            sim_run(&s, 1);
+            EQ(n2net_tcp_state(a), T_FIN_WAIT_2);
+        }
+        if (st == T_FIN_WAIT_2 + 1) {           /* also closed: must not stay forever */
+            n2net_close(a);
+            sim_run(&s, 59000);
+            EQ(n2net_tcp_count(s.h[0].n), 1);
+            sim_run(&s, 2000);
+            EQ(n2net_tcp_count(s.h[0].n), 0);
+            sim_free(&s);
+            continue;
+        }
+        raw_tcp(&s, t, RST, rseq, 0, 0, NULL, 0);
+        sim_run(&s, 1);
+        EQ(n2net_tcp_state(a), T_CLOSED);
+        EQ(n2net_send(a, "", 1), N2NET_ECONNRESET);
+        n2net_close(a);
+        sim_free(&s);
+    }
+}
+
+static void t_nagle_sws(void)
+{
+    struct sim s;
+    struct tseg g;
+    struct n2net_sock *a = peer_connect(&s, &g, 1000, 1000, NULL);
+    uint32_t t = g.sport, me = g.seq, i;
+    static uint8_t big[5000];
+
+    for (i = 0; i < 10; i++) EQ(n2net_send(a, "k", 1), 1);
+    CHECK(next_seg(&s, &g, 1));
+    EQ(g.len, 1);
+    CHECK(!next_seg(&s, &g, 1));                /* the rest waits for the ACK */
+    raw_tcp(&s, t, ACKF, 1001, me + 1, 1000, NULL, 0);
+    CHECK(next_seg(&s, &g, 1));
+    EQ(g.len, 9);
+    raw_tcp(&s, t, ACKF, 1001, me + 10, 1000, NULL, 0);
+    n2net_setopt(a, N2NET_IPPROTO_TCP, N2NET_TCP_NODELAY, 1);
+    sim_run(&s, 1);
+    for (i = 0; i < 3; i++) EQ(n2net_send(a, "k", 1), 1);
+    for (i = 0; i < 3; i++) CHECK(next_seg(&s, &g, 1));
+    n2net_setopt(a, N2NET_IPPROTO_TCP, N2NET_TCP_NODELAY, 0);
+    /* a window of 20 bytes is not worth a segment until the persist timer says so */
+    raw_tcp(&s, t, ACKF, 1001, me + 13, 20, NULL, 0);
+    sim_run(&s, 1);
+    EQ(n2net_send(a, big, sizeof big), sizeof big);
+    CHECK(!next_seg(&s, &g, 50));
+    CHECK(next_seg(&s, &g, 5000));
+    EQ(g.len, 20);
+    raw_tcp(&s, t, ACKF, 1001, me + 33, 0, NULL, 0);            /* closed: probes of one byte */
+    CHECK(next_seg(&s, &g, 5000));
+    EQ(g.len, 1);
+    EQ(g.seq, me + 33);
+    raw_tcp(&s, t, ACKF, 1001, me + 33, 0, NULL, 0);
+    CHECK(next_seg(&s, &g, 5000));
+    EQ(g.len, 1);
+    raw_tcp(&s, t, ACKF, 1001, me + 33, 3000, NULL, 0);         /* open: at once, from the same byte */
+    CHECK(next_seg(&s, &g, 5));
+    EQ(g.seq, me + 33);
+    EQ(g.len, 536);
+    n2net_close(a);
+    sim_free(&s);
+}
+
+static void t_fin_and_window(void)
+{
+    struct sim s;
+    struct tseg g;
+    struct n2net_sock *a = peer_connect(&s, &g, 1000, 0, NULL);
+    uint32_t t = g.sport, me = g.seq;
+    char b[8];
+
+    /* nothing but a FIN to send, and the window is closed: the probe carries it */
+    n2net_shutdown(a, N2NET_SHUT_WR);
+    CHECK(!next_seg(&s, &g, 50));
+    CHECK(next_seg(&s, &g, 5000));
+    EQ(g.flags & FIN, FIN);
+    EQ(g.seq, me);
+    raw_tcp(&s, t, ACKF, 1001, me + 1, 0, NULL, 0);
+    sim_run(&s, 5);
+    EQ(n2net_tcp_state(a), T_FIN_WAIT_2);
+    /* data that arrives after SHUT_RD is acknowledged and forgotten */
+    n2net_shutdown(a, N2NET_SHUT_RD);
+    raw_tcp(&s, t, ACKF, 1001, me + 1, 0, "abc", 3);
+    CHECK(next_seg(&s, &g, 100));
+    EQ(g.ack, 1004);
+    EQ(n2net_recvfrom(a, b, 8, NULL, NULL), 0);
+    n2net_close(a);
+    sim_free(&s);
+
+    /* the window fits the data exactly, not the FIN */
+    a = peer_connect(&s, &g, 1000, 4, NULL);
+    t = g.sport;
+    me = g.seq;
+    n2net_send(a, "0123456", 7);
+    n2net_shutdown(a, N2NET_SHUT_WR);
+    CHECK(next_seg(&s, &g, 5000));
+    EQ(g.len, 4);
+    EQ(g.flags & FIN, 0);
+    raw_tcp(&s, t, ACKF, 1001, me + 4, 3, NULL, 0);
+    CHECK(next_seg(&s, &g, 5000));
+    EQ(g.len, 3);
+    raw_tcp(&s, t, ACKF, 1001, me + 7, 10, NULL, 0);
+    if (!(g.flags & FIN)) CHECK(next_seg(&s, &g, 5000));
+    EQ(g.flags & FIN, FIN);
+    n2net_close(a);
+    sim_free(&s);
+}
+
+static void t_icmp_and_garbage(void)
+{
+    struct sim s;
+    struct n2net_sock *a = peer_setup(&s, NULL);
+    uint8_t ic[60];
+    struct tseg g;
+    const struct n2net_stats *st = n2net_get_stats(s.h[0].n);
+    uint32_t bad;
+
+    EQ(n2net_connect(a, IP_B, 80), N2NET_EAGAIN);
+    while (!peer.n) sim_step(&s, s.now + 100);
+    memset(ic, 0, sizeof ic);
+    ic[0] = 3;
+    ic[1] = 1;                                  /* host unreachable, about our SYN */
+    memcpy(ic + 8, peer.f[0] + 14, 28);
+    put16(ic + 2, n2n_fold(n2n_sum(0, ic, 36)));
+    raw_ip(&s, IP_B, IP_A, PROTO_ICMP, ic, 36);
+    sim_run(&s, 1);
+    EQ(n2net_connect(a, IP_B, 80), N2NET_EHOSTUNREACH);
+    peer.n = 0;
+    ic[2] ^= 1;
+    bad = st->bad_checksum;
+    raw_ip(&s, IP_B, IP_A, PROTO_ICMP, ic, 36);
+    sim_run(&s, 1);
+    EQ(st->bad_checksum, bad + 1);
+    raw_udp(&s, IP_B, 9, IP_A, 9, ic, 10);      /* closed port: ICMP port unreachable, once */
+    sim_run(&s, 1);
+    EQ(peer.n, 1);
+    EQ(peer.f[0][23], PROTO_ICMP);
+    EQ(peer.f[0][34], 3);
+    EQ(peer.f[0][35], 3);
+    peer.n = 0;
+    raw_udp(&s, IP_B, 9, IP_A | 255, 9, ic, 10);        /* never about a broadcast */
+    CHECK(!next_seg(&s, &g, 10));
+    EQ(peer.n, 0);
+    n2net_close(a);
+    sim_free(&s);
+}
+
+/* ================================================================ DHCP and DNS */
+
+struct dhcpd { int offers, requests, nak_next, silent; uint32_t last_dst, lease; };
+static struct dhcpd dhcpd;
+
+static void dhcp_tap(struct sim *s, const uint8_t *f, uint32_t len)
+{
+    const uint8_t *m = f + 42, *o = m + 240;
+    uint8_t r[300], *w = r + 240;
+    uint32_t type = 0, want = 0;
+
+    if (get16(f + 12) == ETYPE_ARP) {
+        peer_tap(s, f, len);
+        return;
+    }
+    if (f[23] != PROTO_UDP || get16(f + 36) != 67) return;
+    EQ(n2n_fold(n2n_sum(0, f + 14, 20)), 0);
+    while (*o != 255) {
+        if (o[0] == 53) type = o[2];
+        if (o[0] == 50) want = get32(o + 2);
+        o += 2 + o[1];
+        CHECK(o < f + len);
+    }
+    if (type == 1) dhcpd.offers++;
+    if (type == 3) dhcpd.requests++;
+    dhcpd.last_dst = get32(f + 30);
+    if (dhcpd.silent) return;
+    memset(r, 0, sizeof r);
+    memcpy(r, m, 240);
+    r[0] = 2;
+    put32(r + 16, type == 1 ? N2NET_IP(10, 0, 0, 1) : want ? want : get32(m + 12));
+    *w++ = 53;
+    *w++ = 1;
+    *w++ = type == 1 ? 2 : dhcpd.nak_next ? 6 : 5;
+    if (type == 3) dhcpd.nak_next = 0;
+#define O32(c, v) do { *w++ = c; *w++ = 4; put32(w, v); w += 4; } while (0)
+    O32(54, IP_B);
+    O32(51, dhcpd.lease);
+    O32(1, 0xffffff00u);
+    O32(3, IP_B);
+    O32(6, N2NET_IP(10, 0, 0, 3));
+    *w = 255;
+    raw_udp(s, IP_B, 67, get32(f + 26) ? get32(f + 26) : BROADCAST, 68, r, sizeof r);
+}
+
+static void t_dhcp(void)
+{
+    struct sim s;
+    struct n2net *n;
+    struct n2net_ifinfo f;
+    uint32_t t;
+
+    memset(&dhcpd, 0, sizeof dhcpd);
+    memset(&peer, 0, sizeof peer);
+    sim_init(&s, 5, NULL);
+    sim_host(&s, 0, NULL);
+    s.tap = dhcp_tap;
+    s.tap_ctx = &peer;
+    n = s.h[0].n;
+    dhcpd.lease = 3600;
+    dhcpd.silent = 1;
+    n2net_dhcp_start(n);
+    sim_run(&s, 30000);
+    EQ(dhcpd.offers, 4);                        /* 0, 4, 12, 28 s */
+    n2net_get_ifinfo(n, &f);
+    EQ(f.state, N2NET_DHCP_RUNNING);
+    dhcpd.silent = 0;
+    dhcpd.nak_next = 1;                         /* first request refused: starts over */
+    sim_run(&s, 60000);
+    n2net_get_ifinfo(n, &f);
+    EQ(f.state, N2NET_UP);
+    EQ(f.ip, IP_A);
+    EQ(f.mask, 0xffffff00u);
+    EQ(f.gateway, IP_B);
+    EQ(f.dns, N2NET_IP(10, 0, 0, 3));
+    EQ(dhcpd.requests, 2);
+    /* renewal at T1, by unicast */
+    sim_run(&s, 1800000);
+    EQ(dhcpd.requests, 3);
+    EQ(dhcpd.last_dst, IP_B);
+    /* the server vanishes: unicast, then broadcast from T2 on, then no address */
+    dhcpd.silent = 1;
+    sim_run(&s, 1900000);
+    CHECK(dhcpd.requests > 3);
+    EQ(dhcpd.last_dst, IP_B);
+    sim_run(&s, 1400000);
+    EQ(dhcpd.last_dst, BROADCAST);
+    n2net_get_ifinfo(n, &f);
+    EQ(f.ip, IP_A);
+    t = s.now;
+    while (f.ip && sim_step(&s, t + 1000000)) n2net_get_ifinfo(n, &f);
+    EQ(f.ip, 0);
+    dhcpd.silent = 0;
+    sim_run(&s, 70000);
+    n2net_get_ifinfo(n, &f);
+    EQ(f.state, N2NET_UP);
+    dhcpd.lease = 0xffffffffu;                  /* for ever: nothing left to do */
+    n2net_dhcp_start(n);
+    sim_run(&s, 400000);
+    n2net_get_ifinfo(n, &f);
+    EQ(f.state, N2NET_UP);
+    EQ(n2net_next_timeout(n), N2NET_NEVER);
+    sim_free(&s);
+}
+
+static int dns_mode, dns_asked;
+
+static void dns_tap(struct sim *s, const uint8_t *f, uint32_t len)
+{
+    const uint8_t *m = f + 42;
+    uint8_t r[512];
+    uint32_t q = len - 42, at;
+
+    if (get16(f + 12) == ETYPE_ARP || f[23] != PROTO_UDP || get16(f + 36) != 53) {
+        peer_tap(s, f, len);
+        return;
+    }
+    dns_asked++;
+    if (dns_mode == 0) return;
+    memset(r, 0, sizeof r);
+    memcpy(r, m, q);
+    r[2] = 0x81;
+    r[3] = dns_mode == 3 ? 0x83 : 0x80;
+    at = q;
+    if (dns_mode == 1) {        /* the address first, then the alias that leads to it */
+        put16(r + 6, 3);
+        memcpy(r + at, "\4real\300\20\0\1\0\1\0\0\0\1\0\4\1\2\3\4", 21);
+        at += 21;
+        memcpy(r + at, "\300\14\0\5\0\1\0\0\0\1\0\7\4REAL\300\20", 19);
+        at += 19;
+        memcpy(r + at, "\5other\0\0\1\0\1\0\0\0\1\0\4\11\11\11\11", 21);
+        at += 21;
+    }
+    if (dns_mode == 2) {        /* a name that points to itself */
+        put16(r + 6, 1);
+        put16(r + at, 0xc000 | at);
+        at += 40;
+    }
+    if (dns_mode == 4) {        /* wrong identifier: must be ignored */
+        r[0] ^= 1;
+        put16(r + 6, 1);
+    }
+    raw_udp(s, IP_B, 53, IP_A, get16(f + 34), r, at);
+}
+
+static void t_dns(void)
+{
+    struct sim s;
+    struct n2net *n;
+    struct n2net_sock *a = peer_setup(&s, NULL);
+    uint32_t ip = 0;
+    int id, i;
+    char longname[300];
+
+    n2net_close(a);
+    s.tap = dns_tap;
+    n = s.h[0].n;
+    dns_asked = 0;
+    for (i = 0; i < 5; i++) {
+        static const int want[] = { N2NET_ETIMEDOUT, 0, N2NET_ENOENT, N2NET_ENOENT, N2NET_ETIMEDOUT };
+        dns_mode = i;
+        id = n2net_dns_start(n, "Www.Example");
+        EQ(n2net_dns_result(n, id, &ip), N2NET_EAGAIN);
+        sim_run(&s, 60000);
+        EQ(n2net_dns_result(n, id, &ip), want[i]);
+        if (i == 1) EQ(ip, N2NET_IP(1, 2, 3, 4));
+    }
+    EQ(dns_asked, 4 + 1 + 1 + 1 + 4);
+    id = n2net_dns_start(n, "192.168.1.20");
+    EQ(n2net_dns_result(n, id, &ip), 0);
+    EQ(ip, N2NET_IP(192, 168, 1, 20));
+    id = n2net_dns_start(n, "localhost");
+    EQ(n2net_dns_result(n, id, &ip), 0);
+    EQ(ip, N2NET_LOOPBACK);
+    EQ(n2net_dns_start(n, ""), N2NET_EINVAL);
+    EQ(n2net_dns_start(n, "a..b"), N2NET_EINVAL);
+    memset(longname, 'a', sizeof longname);
+    longname[64] = 0;
+    EQ(n2net_dns_start(n, longname), N2NET_EINVAL);
+    longname[64] = 'a';
+    for (i = 50; i < 299; i += 50) longname[i] = '.';
+    longname[299] = 0;
+    EQ(n2net_dns_start(n, longname), N2NET_EINVAL);
+    sim_free(&s);
+}
+
+static void t_arp(void)
+{
+    struct sim s;
+    struct n2net_sock *a = peer_setup(&s, NULL), *u;
+    uint32_t i;
+    n2net_close(a);
+    EQ(n2net_open(s.h[0].n, N2NET_DGRAM, &u), 0);
+    /* many more neighbours than entries, and a queue that keeps the last packets */
+    for (i = 10; i < 60; i++) EQ(n2net_sendto(u, "x", 1, N2NET_IP(10, 0, 0, i), 9), 1);
+    for (i = 0; i < 9; i++) EQ(n2net_sendto(u, "0123456789" + i, 1, N2NET_IP(10, 0, 0, 100), 9), 1);
+    sim_run(&s, 10);
+    CHECK(peer.n >= 4);
+    EQ(peer.f[peer.n - 1][42], '8');
+    EQ(peer.f[peer.n - 4][42], '5');
+    peer.n = 0;
+    peer.mute_arp = 1;
+    EQ(n2net_sendto(u, "x", 1, N2NET_IP(10, 0, 0, 100), 9), 1);         /* cached */
+    sim_run(&s, 10);
+    EQ(peer.n, 1);
+    sim_run(&s, 400000);                                                /* forgotten */
+    EQ(n2net_sendto(u, "x", 1, N2NET_IP(10, 0, 0, 100), 9), 1);
+    sim_run(&s, 10000);
+    EQ(peer.n, 1);
+    n2net_close(u);
+    sim_free(&s);
+}
+
+static void t_address_change(void)
+{
+    struct sim s;
+    struct n2net_sock *a, *b;
+    char c;
+    sim_two(&s, 3, NULL, NULL);
+    CHECK(make_pair(&s, 80, &a, &b, 10000));
+    n2net_set_static(s.h[0].n, N2NET_IP(10, 0, 0, 7), 0xffffff00u, 0, 0);
+    EQ(n2net_recvfrom(a, &c, 1, NULL, NULL), N2NET_ECONNRESET);
+    n2net_close(a);
+    n2net_close(b);
+    sim_free(&s);
+}
+
+/* ================================================================ random */
+
+static void random_mode(uint64_t seed, unsigned count)
+{
+    struct sim r;
+    unsigned i;
+    test_name = "random";
+    sim_init(&r, seed, NULL);
+    for (i = 0; i < count; i++) {
+        struct link_cfg l = { 0 };
+        struct n2net_config c;
+        uint64_t sub = seed * 1000003 + i;
+        uint32_t ab, ba;
+        l.loss = rnd(&r) % 201;
+        l.dup = rnd(&r) % 100;
+        l.reorder = rnd(&r) % 500;
+        l.corrupt = rnd(&r) % 100;
+        l.delay_ms = rnd(&r) % 100;
+        l.jitter_ms = rnd(&r) % 200;
+        if (rnd(&r) % 3 == 0) {
+            l.kbps = 200 + rnd(&r) % 20000;
+            l.queue = 5 + rnd(&r) % 50;
+        }
+        n2net_default_config(&c);
+        c.tcp_rcvbuf = 2048 + rnd(&r) % 63000;
+        c.tcp_sndbuf = 2048 + rnd(&r) % 63000;
+        c.tcp_delack_ms = rnd(&r) % 200;
+        ab = rnd(&r) % 300000;
+        ba = rnd(&r) % 300000;
+        if (!transfer(sub, &l, &c, ab, ba, rnd(&r) % 4 ? 0 : 20, NULL)) {
+            /* seven SYNs in a row, or thirteen copies of a segment, can get lost: not at these rates twice */
+            printf("not ok random: case %u of seed %lu (loss %u reorder %u kbps %u)\n", i, (unsigned long)seed,
+                   l.loss, l.reorder, l.kbps);
+            failures++;
+        }
+        close_case(sub, l.loss, (int)(rnd(&r) % 2), (int)(rnd(&r) % 3), rnd(&r) % 400, rnd(&r) % 400, (int)(rnd(&r) % 2));
+        if (i % 50 == 49) printf("  random: %u done, %d failures\n", i + 1, failures);
+    }
+    checks += (int)count;
+}
+
+int main(int argc, char **argv)
+{
+    static const struct { const char *name; void (*fn)(void); } tests[] = {
+#define T(n) { #n, t_##n }
+        T(refused_and_errors), T(listen_accept), T(eof_epipe_poll), T(loopback), T(udp_ping), T(arp),
+        T(rto_backoff), T(fast_retransmit), T(segments_in), T(blind_attacks), T(simultaneous),
+        T(reset_every_state), T(nagle_sws), T(fin_and_window), T(icmp_and_garbage), T(zero_window), T(dead_peer),
+        T(time_wait_reuse), T(address_change), T(dhcp), T(dns), T(close_orders), T(bulk_configs),
+        T(bulk_no_memory), T(bulk_one_way), T(bulk),
+    };
+    unsigned i;
+
+    setvbuf(stdout, NULL, _IOLBF, 0);
+    if (argc == 4 && strcmp(argv[1], "random") == 0) {
+        random_mode(strtoull(argv[2], NULL, 0), (unsigned)atoi(argv[3]));
+    } else {
+        quick = argc > 1 && strcmp(argv[1], "quick") == 0;
+        for (i = 0; i < sizeof tests / sizeof *tests; i++) {
+            int before = failures;
+            if (argc > 1 && !quick && strcmp(argv[1], tests[i].name) != 0) continue;
+            test_name = tests[i].name;
+            tests[i].fn();
+            if (failures == before) printf("ok %s\n", test_name);
+        }
+    }
+    printf("n2net tests: %d checks, %d failures\n", checks, failures);
+    return failures != 0;
+}
