@@ -159,15 +159,38 @@ static struct mins *last_real(struct mblock *b, struct mins **before)
     return last;
 }
 
+/* b ends with a branch over a block that is just a jump: branch there instead. Only
+ * branch tables can still lead to such a block, all else has been redirected. */
+static void branch_over_jump(int b, struct mins *c, const uint8_t *in_table)
+{
+    struct mins *j, *p;
+    int e = b + 1;
+
+    while (e < m->nblocks && !first_real(&m->blocks[e]) && !in_table[e])
+        e++;
+    if (e >= m->nblocks || in_table[e])
+        return;
+    j = last_real(&m->blocks[e], &p);
+    if (j && !p && j->op == M_J && falls_into(e, c->target)) {
+        c->op = (uint8_t)invert(c->op);
+        c->target = j->target;
+        j->op = M_NOP;
+    }
+}
+
 static void jumps(void)
 {
-    int b, i;
+    uint8_t *in_table = NEWN(&bemem, uint8_t, m->nblocks + 1);
+    int b, i, k;
 
     for (b = 0; b < m->nblocks; b++)
         for (i = m->blocks[b].first; i < m->blocks[b].end; i++) {
             struct mins *c = &m->code[i];
             if (c->op >= M_BEQ && c->op <= M_J)
                 c->target = destination(c->target);
+            else if (c->op == M_JTAB)
+                for (k = 0; k < c->u.sw->n; k++)
+                    in_table[c->u.sw->cases[k].blk->id] = 1;
         }
     for (b = 0; b < m->nblocks; b++) {
         struct mins *p, *c = last_real(&m->blocks[b], &p);
@@ -179,6 +202,8 @@ static void jumps(void)
             c->op = M_NOP;
             c = p;
         }
+        if (c->op >= M_BEQ && c->op <= M_BGEU)
+            branch_over_jump(b, c, in_table);
         if (c->op >= M_BEQ && c->op <= M_J && falls_into(b, c->target)) {
             c->op = M_NOP;
             continue;

@@ -693,6 +693,23 @@ static void entry_params(void)
     }
 }
 
+/* The only way into the loop with header h, if it ends in a jump. */
+static int preheader_of(struct block *h)
+{
+    int k, n = 0, id = -1;
+
+    for (k = 0; k < h->npreds; k++) {
+        struct block *p = h->preds[k], *q = p->is_head ? p : p->head;
+        while (q && q != h)
+            q = q->head;
+        if (!q) {
+            n++;
+            id = p->last->op == IR_JMP ? p->id : -1;
+        }
+    }
+    return n == 1 ? id : -1;
+}
+
 void isel(struct mfunc *mf, struct ir_func *f)
 {
     struct block *b;
@@ -721,6 +738,9 @@ void isel(struct mfunc *mf, struct ir_func *f)
         for (i = b->first; i; i = i->next)
             sel_ins(i, b->next);
         mb->end = m->ncode;
+        mb->head = b->head ? b->head->id : -1;
+        mb->is_head = b->is_head;
+        mb->entry = b->is_head ? preheader_of(b) : -1;
         mb->nsucc = ir_nsuccs(b->last);
         mb->succ = NEWN(&bemem, int, mb->nsucc + 1);
         for (k = 0; k < mb->nsucc; k++)

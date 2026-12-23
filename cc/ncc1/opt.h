@@ -91,7 +91,8 @@ void pass_expand64(struct ir_func *f);          /* opt64.c */
 int inline_calls(struct ir_func *f);            /* optinline.c */
 void bottom_up(struct symbol *unit, void (*work)(struct ir_func *f));
 
-void pass_licm(struct ir_func *f);              /* optloop.c */
+void make_preheaders(struct ir_func *f);        /* optloop.c */
+void pass_licm(struct ir_func *f);
 void pass_ivs(struct ir_func *f);
 void pass_settle(struct ir_func *f);
 void pass_bases(struct ir_func *f);             /* optbase.c */

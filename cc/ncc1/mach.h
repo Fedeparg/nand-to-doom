@@ -62,6 +62,9 @@ struct mblock {
     uint32_t freq;              /* estimated executions, 256 = once per call */
     int nsucc;
     int *succ;
+    int head;                   /* header of the innermost loop around (not including) this block, */
+    int is_head;                /* which may itself be a header */
+    int entry;                  /* headers: the block that leads into the loop, or -1 */
 };
 
 struct call_save {              /* a caller-saved register kept in memory during a call */

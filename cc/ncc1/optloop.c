@@ -432,6 +432,11 @@ static int final_value(struct ins *cmp, int stays, int x0, uint32_t *add)
         return n;
     if (!stays || op == IR_EQ || op == IR_NE)
         return -1;
+    if (low && c_step > 1 && c_step < 0x10000u && constant(x0, &a) && constant(n, &b) && (op == IR_LTS || op == IR_LTU)
+        && a < b && b < 0x70000000u) {
+        *add = a + (b - a + c_step - 1) / c_step * c_step - b;  /* first value not below n */
+        return n;
+    }
     /* t < n going up, or n < t, n <= t going down; the first value must be on the way */
     if (low ? c_step != 1 : c_step != 0xffffffffu)
         return -1;
@@ -586,7 +591,7 @@ static void reduce(struct ins *phi)
         /* The address may reach its final value before x does if the product wraps
          * around. It does not when the loop must run to the end: every address on the
          * way is accessed. */
-        else if (best->scale != 1 && (info.exits != 1 || info.has_call) && !no_wrap(x0, end, best->scale))
+        else if (best->scale != 1 && (info.exits != 1 || info.has_call) && !no_wrap(x0, end, best->scale + 1))
             removable = 0;
     }
     cost = (uint32_t)ngroups * step_blk->freq;
@@ -663,6 +668,11 @@ static void settle(struct ins *phi, struct ins *d, struct block *b)
     struct ins *t = b->last, *c = t->op == IR_BR ? du.def[t->a] : NULL, *i, *lastx = NULL;
     uint32_t k, n;
 
+    if (t->op == IR_BR && t->a == phi->dst && d->op == IR_ADD && constant(d->b, &k)) {
+        t->a = emit(b, t, IR_NE, d->dst, emit_const(k));       /* x != 0 */
+        du.uses[d->dst]++;
+        c = NULL;
+    }
     if (c && (c->op == IR_EQ || c->op == IR_NE) && du.blk[c->dst] == b && du.uses[c->dst] == 1
         && c->a == phi->dst && c->b != phi->dst && d->op == IR_ADD && constant(d->b, &k)
         && constant(c->b, &n)) {

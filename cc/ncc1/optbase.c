@@ -280,6 +280,7 @@ void pass_bases(struct ir_func *f)
     int k;
 
     fn = f;
+    make_preheaders(f);
     pass_frequencies(f);
     find_defs(f, &du);
     access_off = ir_access_offsets(f, &tmpmem);

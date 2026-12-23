@@ -358,6 +358,50 @@ void pass_mem2reg(struct ir_func *f)
 
 /* ---- out of SSA ------------------------------------------------------- */
 
+/* Copies for an edge out of a branch would also run when control goes the other way: they
+ * get a block of their own, except on the way back to the start of a loop. */
+static void split_edges(struct ir_func *f)
+{
+    struct block *b, *e;
+    int k;
+
+    cfg_analyse(f);
+    for (b = f->blocks; b; b = b->next) {
+        b->head = b->loop ? b->loop->header : NULL;
+        b->is_head = b->head == b;
+        if (b->is_head)
+            b->head = b->loop->parent ? b->loop->parent->header : NULL;
+    }
+    for (b = f->blocks; b; b = b->next) {
+        if (b->last->op != IR_BR || b->last->t == b->last->f)
+            continue;
+        for (k = 0; k < 2; k++) {
+            struct block *s = k ? b->last->f : b->last->t;
+            struct ins *i, *j;
+            if (s->first->op != IR_PHI || s->rpo <= b->rpo)
+                continue;
+            e = opt_block(f, b, s->depth);
+            e->rpo = cfg.n;             /* not looked at again */
+            e->freq = s->freq < b->freq / 2 ? s->freq : b->freq / 2;
+            e->head = s->is_head ? s->head : s->loop ? s->loop->header : NULL;
+            j = new_ins(irmem, IR_JMP);
+            j->t = s;
+            j->loc = b->last->loc;
+            ir_append(e, j);
+            if (k)
+                b->last->f = e;
+            else
+                b->last->t = e;
+            for (i = s->first; i->op == IR_PHI; i = i->next) {
+                int n = phi_index(i, b);
+                /* the arrays of all phis may be one */
+                if (n >= 0)
+                    i->x.phi->preds[n] = e;
+            }
+        }
+    }
+}
+
 /* x = phi(a, b) becomes t = a and t = b at the end of the predecessors and x = t here.
  * As t is new and nobody else reads it, neither the order of the copies nor critical
  * edges matter; the register allocator merges x, t, a and b where it can. */
@@ -367,6 +411,7 @@ void pass_out_of_ssa(struct ir_func *f)
     struct ins *i, *c;
     int k;
 
+    split_edges(f);
     for (b = f->blocks; b; b = b->next)
         for (i = b->first; i->op == IR_PHI; i = i->next) {
             struct ir_phi *p = i->x.phi;

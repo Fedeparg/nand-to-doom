@@ -453,12 +453,13 @@ static void coalesce(void)
     int b, i, n = 0;
 
     for (i = 0; i < m->ncode; i++)
-        n += m->code[i].op == M_MV && m->code[i].rd >= FIRST_VREG && m->code[i].rs1 >= FIRST_VREG;
+        n += m->code[i].op == M_MV && !m->code[i].mode && m->code[i].rd >= FIRST_VREG && m->code[i].rs1 >= FIRST_VREG;
     v = NEWN(&bemem, struct move, n + 1);
     n = 0;
     for (b = 0; b < m->nblocks; b++)
         for (i = m->blocks[b].first; i < m->blocks[b].end; i++)
-            if (m->code[i].op == M_MV && m->code[i].rd >= FIRST_VREG && m->code[i].rs1 >= FIRST_VREG) {
+            if (m->code[i].op == M_MV && !m->code[i].mode && m->code[i].rd >= FIRST_VREG
+                && m->code[i].rs1 >= FIRST_VREG) {
                 v[n].i = i;
                 v[n++].freq = m->blocks[b].freq;
             }
@@ -718,12 +719,147 @@ static void sort_saves(void)
     m->saves = v;
 }
 
+/* ---- live range splitting --------------------------------------------- */
+
+/* What ends up in memory, or is computed at every use, gets a register of its own in
+ * the loops that only read it: a new virtual register is set before the loop. Then
+ * everything is allocated again. */
+
+struct split {
+    struct split *next;
+    int from, to;               /* registers */
+    int loop;                   /* header */
+};
+static struct split **splits;   /* by register split */
+static struct split **at_entry; /* by block */
+static int *made_for;           /* registers made here: header of their loop, else -1 */
+
+static int in_loop(int b, int h)
+{
+    if (b == h)
+        return 1;
+    for (b = m->blocks[b].head; b >= 0; b = m->blocks[b].head)
+        if (b == h)
+            return 1;
+    return 0;
+}
+
+static int loop_for(int r, int b)       /* where to split r for a use in block b, or -1 */
+{
+    int c = find(r), h = m->blocks[b].is_head ? b : m->blocks[b].head, best = -1;
+    struct def *d;
+
+    for (; h >= 0; h = m->blocks[h].head) {
+        if (h == made_for[r])
+            break;
+        for (d = rg[c].defs; d && !in_loop(d->block, h); d = d->next)
+            ;
+        if (d)
+            break;
+        if (m->blocks[h].entry >= 0 && m->blocks[m->blocks[h].entry].freq < m->blocks[b].freq)
+            best = h;
+    }
+    return best;
+}
+
+static int split_use(int r, int b)
+{
+    struct split *s;
+    int h;
+
+    if (r < FIRST_VREG || m->assign[r] >= 0 || (m->spill[r] < 0 && m->again[r] < 0) || (h = loop_for(r, b)) < 0)
+        return r;
+    for (s = splits[r]; s; s = s->next)
+        if (s->loop == h)
+            return s->to;
+    s = NEW(&bemem, struct split);
+    s->from = r;
+    s->to = m->nregs++;
+    s->loop = h;
+    s->next = splits[r];
+    splits[r] = s;
+    return s->to;
+}
+
+static int split_ranges(void)
+{
+    int b, i, k, n = m->nregs, extra, end;
+    int *old = made_for;
+    struct split *s;
+
+    splits = NEWN(&bemem, struct split *, n);
+    for (b = 0; b < m->nblocks; b++)
+        for (i = m->blocks[b].first; i < m->blocks[b].end; i++) {
+            struct mins *c = &m->code[i];
+            c->rs1 = split_use(c->rs1, b);
+            c->rs2 = split_use(c->rs2, b);
+        }
+    extra = m->nregs - n;
+    if (extra == 0)
+        return 0;
+    made_for = NEWN(&bemem, int, m->nregs);
+    at_entry = NEWN(&bemem, struct split *, m->nblocks);
+    memcpy(made_for, old, (size_t)n * sizeof *old);
+    for (k = 0; k < n; k++)
+        for (s = splits[k]; s; s = s->next) {
+            struct split *t = NEW(&bemem, struct split);
+            int e = m->blocks[s->loop].entry;
+            made_for[s->to] = s->loop;
+            *t = *s;
+            t->next = at_entry[e];
+            at_entry[e] = t;
+        }
+    if (m->ncode + extra > m->capcode) {
+        m->capcode = (m->ncode + extra) * 2;
+        m->code = xrealloc(m->code, (size_t)m->capcode * sizeof *m->code);
+    }
+    end = m->ncode + extra;
+    m->ncode = end;
+    for (b = m->nblocks - 1; b >= 0; b--) {     /* backwards, in place */
+        struct mblock *mb = &m->blocks[b];
+        i = mb->end - 1;
+        mb->end = end;
+        if (at_entry[b] && i >= mb->first && m->code[i].op == M_J)
+            m->code[--end] = m->code[i--];
+        for (s = at_entry[b]; s; s = s->next) {
+            struct mins *c = &m->code[--end];
+            memset(c, 0, sizeof *c);
+            c->op = M_MV;
+            c->mode = 1;                        /* not to be coalesced */
+            c->rd = s->to;
+            c->rs1 = s->from;
+            c->rs2 = c->slot = c->target = -1;
+        }
+        for (; i >= mb->first; i--)
+            m->code[--end] = m->code[i];
+        mb->first = end;
+    }
+    return 1;
+}
+
+static void allocate(void);
+
 void regalloc(struct mfunc *mf)
+{
+    int i, rounds = opt_level >= 2 ? 4 : 1, nslots = mf->ir->nslots;
+
+    m = mf;
+    made_for = NEWN(&bemem, int, m->nregs);
+    for (i = 0; i < m->nregs; i++)
+        made_for[i] = -1;
+    for (;;) {
+        m->ir->nslots = nslots;
+        allocate();
+        if (--rounds == 0 || !split_ranges())
+            break;
+    }
+}
+
+static void allocate(void)
 {
     int *list, n = 0, i;
     int nregs = opt_regs < (int)sizeof order ? opt_regs : (int)sizeof order;
 
-    m = mf;
     m->used_saved = 0;
     m->assign = NEWN(&bemem, int16_t, m->nregs);
     m->spill = NEWN(&bemem, int32_t, m->nregs);

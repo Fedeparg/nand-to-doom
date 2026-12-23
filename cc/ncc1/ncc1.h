@@ -573,6 +573,9 @@ struct block {
     struct block *idom, *domchild, *domnext;    /* dominator tree, children by rpo */
     int domin, domout;          /* nesting of tree intervals */
     struct loop *loop;          /* innermost loop */
+    /* for the register allocator, set by the last pass that changes the graph */
+    struct block *head;         /* header of the innermost loop; for headers, of the next one out */
+    int is_head;
 };
 
 struct slot {
