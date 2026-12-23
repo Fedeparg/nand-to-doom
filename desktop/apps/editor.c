@@ -123,8 +123,12 @@ static void draw(struct widget *w, struct surf *s)
         last = row;
     }
     shown_cursor = line >= top && line < top + rows && col >= left ? cursor_state : -1;
-    if (w->full) gfx_fill(s, rect_make(w->r.x, w->r.y + rows * CH, w->r.w, w->r.h - rows * CH), UI_PAPER);
-    else w->drawn = first < 0 ? rect_make(0, 0, 0, 0) : rect_make(w->r.x, w->r.y + first * CH, w->r.w, (last - first + 1) * CH);
+    if (w->full) {
+        gfx_fill(s, rect_make(w->r.x, w->r.y + rows * CH, gutter * CW, w->r.h - rows * CH), GUTTER_BG);
+        gfx_fill(s, rect_make(w->r.x + gutter * CW, w->r.y + rows * CH, w->r.w - gutter * CW, w->r.h - rows * CH), UI_PAPER);
+    } else {
+        w->drawn = first < 0 ? rect_make(0, 0, 0, 0) : rect_make(w->r.x, w->r.y + first * CH, w->r.w, (last - first + 1) * CH);
+    }
 }
 
 static void draw_status(struct widget *w, struct surf *s)

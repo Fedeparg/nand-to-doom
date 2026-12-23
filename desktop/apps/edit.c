@@ -147,6 +147,7 @@ static int byte(int wait)               /* -1: none, -2: interrupted, by a new s
     if (n == 1) return c;
     if (n < 0 && errno == EINTR) return -2;
     exit(1);                            /* the terminal is gone */
+    return -1;
 }
 
 static int read_key(unsigned *ch, int *mods)    /* returns the usage */
