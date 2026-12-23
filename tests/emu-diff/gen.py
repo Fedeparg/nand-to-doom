@@ -245,7 +245,8 @@ class Gen:
             self.e(r.choice(["sfence.vma", "sfence.vma x25, x0", "sfence.vma x25, x3", "fence", "fence.i", "fence r,w", ".word 0x8330000f"]))
         elif k < 0.5:
             if mode == 0 or (mode == 1 and tw):
-                self.e("wfi")
+                # Never the last word of a page: QEMU 10 reports a wrong mepc there.
+                self.e(".balign 8", "wfi")
         elif k < 0.6:
             if mode < 3:
                 self.e("mret")
