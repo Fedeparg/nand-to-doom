@@ -24,6 +24,20 @@ the runtime library (`libc/rt`). GCC gets the flags Doom is built with. The prog
 <!-- doom -->
 <!-- end -->
 
+## What compiling costs
+
+`ncc1` compiled by itself at -O2, compiling four of its own files (`expr.c` of ba407d6, `lex.c`, `regalloc.c`,
+`optval.c`; 6891 lines after preprocessing), in instructions of our machine:
+
+| Level | M instructions | per line | / -O0 |
+|---|---|---|---|
+| -O0 | 125.0 | 18 100 | 1.00 |
+| -O1 | 201.0 | 29 200 | 1.61 |
+| -O2 | 457.7 | 66 400 | 3.66 |
+
+A file of 2000 lines takes 0.7, 1.2 and 2.7 seconds at 50 MIPS. `cc/tests/profile.c` shows where the
+instructions of any user program go.
+
 ## Before the optimiser
 
 The first version of the compiler, for reference (2.56 times GCC -O2 on average): interp 8.28, ints 8.89,
