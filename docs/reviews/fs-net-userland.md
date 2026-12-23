@@ -1,74 +1,86 @@
-# Review of `fs/`, `net/`, `user/` (interim)
+# Review of `fs/`, `net/`, `user/`
 
-## Fixed on this branch, each with a test that failed before
+Independent review: every fix below is a commit of its own, with a test that was seen failing first. Severity is for the use the project
+makes of the part; "hostile image" and "hostile peer" need an attacker.
+
+## Fixed
+
+### n2fs and its glue
 | Sev. | Finding | Test |
 |---|---|---|
-| HIGH, data loss | `rm -r ../`, `./`, `dir/../` removed the contents (11 below); `//` was refused only as `/` | tools/rm-dots; target rm-root (only run after the fix) |
-| HIGH | `cp -r . sub` copied its own output until the path was too long (12) | tools/cp-into-itself |
-| MEDIUM | `cp -r d f` with a file `f` reported success and copied nothing | tools/cp-dir-onto-file |
-| MEDIUM | `cp -r a/b/ t`, `mv a/b/ t` failed, `cp -r .. t` went to `t/..` (13) | tools/trailing-slashes |
-| HIGH, hostile image | directory entry pointing to an ancestor: a rename below it never returned (1) | kernel n2d-fs-hostile |
+| HIGH, hostile image | a directory entry that points to an ancestor: a rename below it never returned | kernel n2d-fs-hostile |
+| MEDIUM | the journal header, overwritten in place at every checkpoint, had no copy: a cut inside that sector, or one bad bit, and the file system could not be mounted. Mount now finds the start of the log in the log | test_crash (torn sectors, lost header) |
+| MEDIUM, hostile image | names with `/` or NUL were given to programs: `rm -r` would have followed `../x` | unit damaged |
+| LOW, hostile image | an intact transaction that names an impossible block was taken for the end of the log: it and all after it vanished, and fsck said clean. Now `-EIO` and a report | test_fuzz with icheck |
+| LOW, hostile image | looking at an entry whose inode has no links poisoned the mounted instance | unit damaged |
+| LOW, hostile image | an inode in use that the bitmap calls free was given away and overwritten | unit damaged |
+| LOW | `st_blocks` was the size, not what the file occupies | kernel ktest `mnt` |
 
-## Proven, fix written and tried but not on this branch yet
-- net 7, 8 and 9: each has a failing simulator test that passes with the fix.
-- sh 14; `"${@}"` and `~` after `:` of 15; and, found by comparing with dash: `a=1 b=$a` leaves `b` empty (all assignments are
-  expanded before any is made), quotes inside `${x+"$x" c}` and `"${y:-"in"}"` end in the wrong place.
-- make, found by comparing with GNU make: a target with neither prerequisites nor recipe (`FORCE:`, `header.h:`) is "No rule to
-  make target"; `-e` has no effect.
+New judges: `fs/tests/icheck.c`, a checker written from FS.md without looking at fsck's code. It must accept every image of the crash test,
+and fsck may not call clean what it rejects. The crash test tears sectors inside and loses the journal header at random moments; the fuzzer
+also changes attributes.
 
-## Open, small
-- An intact journal transaction that names a block outside the file system: fsck calls the image clean, and mount drops it and all
-  that follow without a word. Found by an independent checker (written from FS.md, not on this branch yet); only a crafted image does this.
-- Not implemented: `umask`, `getopts`, `readonly` in sh; `.DELETE_ON_ERROR` and several `::` rules for one target in make (only the
-  last recipe runs, silently).
+`fsck.n2fs -y` restores a damaged superblock copy and the journal header, which follow with certainty from what is left. It does nothing else.
 
-## Findings from reading (unproven unless listed above)
+### n2net
+| Sev. | Finding | Test |
+|---|---|---|
+| MEDIUM, hostile peer | two desynchronised ends answered each other for ever (ACK war): at most 4 such answers a second | ack_war |
+| LOW/MEDIUM, hostile peer | the ACK of a segment with any old sequence number was believed: a blind attacker had to guess only that | blind_ack |
+| LOW/MEDIUM, hostile peer | a SYN flood closed a listener for two minutes at a time | syn_flood |
+| LOW, hostile peer | connections in TIME_WAIT had no limit (now 256, oldest first) | time_wait_limit |
+| LOW | a truncated DNS answer was "no such name" | dns |
 
-### fs / VFS
-1. HIGH, hostile image: a directory entry that points to an ancestor makes `dir_attach` (`kernel/vfs.c`) build a cycle of
-   `parent` links; the loop `for (a = nd; a; a = a->parent)` in `do_rename` then never ends (kernel hang).
-   Fix: `dir_attach` walks up from `dir` and returns `-EIO` if it meets `ip`.
-2. MEDIUM, hostile image: `n2_dir_next` returns names containing `/` or NUL. fsck rejects them (`name_ok`), the kernel does not.
-   With `../../x`, `rm -r` and `cp -r` would leave the tree. Fix: `-EIO` in `n2_dir_next`.
-3. MEDIUM: the journal header sector is a single point of failure: bad CRC => mount gives `-EIO`. FS.md assumes atomic sectors,
-   so only a cut inside that sector (not simulated) or bit rot does it. Candidate for fsck repair: rebuild it from the
-   descriptor at log position 0; if that is invalid, empty log with start_seq above every sequence number found.
-4. LOW, hostile image: an entry whose inode has nlink 0: hold + release calls `n2_orphan_drop`, which fails and poisons the
-   whole instance, so a mere `ls` does it. Fix: `do_hold` refuses nlink 0 on the first hold.
-5. LOW: `n2_ialloc` trusts the inode bitmap; with a clear bit for a live inode it overwrites that inode. Fix: mode != 0 => EIO.
-6. LOW: `st_blocks` in `kernel/vfs.c` comes from the size; FS.md section 5 says blocks * 8.
+### sh, make, utilities
+| Sev. | Finding | Test |
+|---|---|---|
+| HIGH, data loss | `rm -r ../`, `./`, `dir/../` removed the contents; `//` was not refused | tools/rm-dots; target rm-root |
+| HIGH | `cp -r . sub` copied its own output until the path was too long | tools/cp-into-itself |
+| HIGH | make: a target without prerequisites or recipe (`FORCE:`, `header.h:`) was "No rule to make target" | make/make-force, make-force-nested, make-dep-file, make-no-recipe-targets |
+| MEDIUM | make: `-e` had no effect; `.DELETE_ON_ERROR` was ignored; of several `::` rules for a target only the last recipe ran, silently (now an error) | make/make-e, make-e-recursive, make-delete-on-error, make-double-colon |
+| MEDIUM | sh: `a=1 b=$a` left `b` empty | shell cases |
+| MEDIUM | sh: quotes, braces and substitutions nested in `${x-word}` ended in the wrong place; `"${@}"` without arguments was one empty field | shell cases |
+| MEDIUM | sh: the EXIT trap of a subshell was lost when its last command was a program | shell cases |
+| MEDIUM | sh: a here-document cut short by a full disk was used as if whole | unit full disk |
+| LOW | sh: no `~` after `:` in assignments | shell cases |
+| MEDIUM | `cp -r d f` onto a file reported success; `cp -r a/b/ t`, `mv a/b/ t`, `cp -r .. t` went to the wrong place | tools/cp-dir-onto-file, trailing-slashes |
+| MEDIUM | `uniq` cut lines at a NUL and merged lines that differ after one | tools/uniq-nul |
+| LOW | `grep`, `sed`: an interval above 255 or reversed was searched as plain text | edge/regex-intervals |
+| LOW | `find a/ -name a` missed `a/` | tools/find-start-slash |
 
-Harness (by reading): test_crash covers every prefix at sector granularity, random subsets of unflushed sectors (dropped, reordered,
-torn blocks) and cuts during replay (1 recovery in 300). Not covered: cuts inside a sector. fsck is read-only, except `-r`,
-which mounts. test_fuzz does not call `setattr`.
+`tests/user/cases/edge.t` keeps the comparisons with coreutils that found nothing (odd names, 10 000-character arguments, 70 000-character lines, NULs).
 
-### net
-7. MEDIUM: no rate limit on ACKs for unacceptable segments: two desynchronised ends (one injected segment) answer each other for
-   ever (ACK storm). `conn_input`, `ack_input`.
-8. LOW/MEDIUM: `conn_input` processes the ACK field of segments with any old sequence number (half of the space), so a blind
-   attacker only has to guess the ACK. Fix: ignore if more than 65535 behind `rcv_nxt`.
-9. LOW/MEDIUM: SYN flood: at most 64 half-open children (memory is bounded), but each stays about 127 s and blocks the listener.
-   Idea: with a full queue, evict the oldest SYN_RCVD child that has already retransmitted.
-10. LOW: the number of TIME_WAIT orphans has no limit (30 s each). A truncated DNS reply (TC) is reported as "no such name".
+## What a full fsck repair would need
+Not implemented: none of it is small, and each step can destroy data if the one before was wrong. In this order, on an image that mounts
+read-only, all through the journal and in transactions that leave the image no worse than before:
+1. Inode table: clear inodes with an impossible type; cut the size and the block pointers at the first pointer out of range.
+2. Blocks claimed twice: the first inode in number order keeps the block, the other gets a copy.
+3. Directories: drop entries with bad names, with an inode out of range or free, second entries for a directory, and entries that close
+   a cycle; rebuild blocks whose slot table is inconsistent. Set `parent` from the entry found.
+4. Unreachable inodes with links go to `/lost+found` as `#<ino>` (the directory must exist beforehand: mkfs would have to create it).
+5. Link counts from the entries counted; bitmaps and free counts from what steps 1 to 4 reached.
+6. Run the check again; anything but clean is an error.
 
-### sh and utilities
-11. HIGH (data loss): `rm -r ../`, `./`, `dir/../`, `//`: `path_base` returns the whole path when it ends in `/`, so the refusal of
-    `.` and `..` does not match and the contents are removed.
-12. MEDIUM/HIGH: `cp -r . sub` recurses without end: the "into itself" check compares text. Fix: compare dev/ino of the target root.
-13. MEDIUM: `cp -r a/b/ t` and `mv a/b/ t` go to `t/a/b/` (same `path_base` cause).
-14. MEDIUM: an EXIT trap is lost when the last command of a subshell is exec'ed: `(trap 'echo bye' 0; /bin/true)`.
-15. LOW: `"${@}"` without arguments gives one empty field; no tilde after `:` in assignments; `heredoc_fd` ignores write errors
-    (full disk => truncated here-document); more than 16 redirections on a builtin are not undone; failed `dup2` is ignored;
-    text after a NUL in a script or a substitution is dropped.
+Until then the way out is a read-only mount and a copy (`n2fs-tool IMAGE extract`).
 
-## Found sound so far, by reading only
-Commit/checkpoint/flush order and block reuse rules of n2fs; superblock validation; bounds in IP, ICMP, UDP, DHCP and DNS parsing
-(name compression only goes backwards); RST/SYN checks; ICMP errors only affect SYN_SENT with the right sequence number.
+## Open
+- The kernel fuzz timeout (`fuzz 1 10`, seen once at seed 9): not reproduced. Seed 9 alone passed 10 of 10 runs in 0.4 to 0.7 s, seeds 1 to 10
+  passed 4 of 4 in about 4 s, at a load of 8 to 12. Load does not stretch 4 s to a 60 s limit, so take it for a rare real hang. One of the
+  ten runs made 701 calls instead of 941: the same seed does not always do the same, which fits a dependence on timing.
+- fsck is stricter than FS.md in places (uncleared free slots, `parent` of a regular file, bytes after a short symlink). FS.md should say so.
+- n2net: the sequence-number choice and ports depend on the port's `random`; not judged here.
+- There is no `expr`, and no umask anywhere (new files are 0666). `tests/user/host.py` does not notice a missing tool: it falls back to the
+  host's, so only the run inside the system (`make -C user test`) tells.
+- sh: no `umask`, `getopts`, `readonly`; more than 16 redirections on one builtin are not undone; a failed `dup2` is ignored; text after a
+  NUL in a script is dropped.
+- make: trailing blanks of a variable's value are trimmed (GNU make keeps them); chains deeper than 200 are an error; file times have
+  whole seconds, so a change in the second of the build is missed.
+- regex: a pattern with back-references gives up after 20 million steps and then says "no match".
+- `diff` prints binary files as text. `sed` always ends its output with a newline.
 
-## Remaining
-- Baselines: `make check` in `fs`, `net`, `user`; `make -C net check-tap`.
-- fs: independent checker from FS.md, run after cuts and against fsck on fuzzed images; cut inside a sector; setattr in the
-  fuzzer; ENOSPC, maximum sizes, link/chmod/utimens/statfs; fsck repair (implement if small, else specify).
-- net: tests for 7-9; property tests at several loss rates; mutator from real traces.
-- user: differential cases against dash, coreutils and GNU make; read `make.c`; ASan with long arguments and odd names.
-- Fixes, one commit each with its test; `git merge main`; final version of this file.
+## Read and found sound
+Commit, checkpoint and flush order and block reuse of n2fs; superblock validation; ENOSPC (test_full, and the "full" profiles of the crash and
+differential tests under icheck: no leak, and the journal keeps working); size limits up to 4 GiB in the library and 2 GiB in the kernel.
+Bounds in IP, ICMP, UDP, DHCP and DNS parsing; RST and SYN checks; ICMP errors. The packet fuzzer already mutates frames recorded from live
+connections, and `test random` varies loss up to 20 %, duplication, reordering and corruption, so neither needed a second one.
+The bounds and the termination of the regular-expression engine.

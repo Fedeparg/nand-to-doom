@@ -100,9 +100,11 @@ first `i32` parameter carries the address for results > 8 bytes. So a pass sees 
 
 ## The passes
 
-`opt.c` has the tables: name, lowest `-O` level, `void run(struct ir_func *)`. `-O0` runs none of them, `-O1` the
-short list, `-O2` everything. Internal interfaces are in `opt.h`. After every pass the driver resets `tmpmem` (scratch
-memory), calls `ir_cfg` and, with `-verify-ir`, the verifier.
+`opt.c` has the tables: name, lowest `-O` level, `void run(struct ir_func *)`, `edges`, `after`. `-O0` runs none of
+them, `-O1` the short list, `-O2` everything. Internal interfaces are in `opt.h`. After every pass the driver resets
+`tmpmem` (scratch memory) and, with `-verify-ir`, runs the verifier. A pass that changes edges calls `ir_cfg` itself or
+sets `edges`, and the driver does. Passes with `after` only run if an earlier one set one of these `DID_` bits in
+`opt_did`: splitting slots, removing stores and having loops are what the clean-up passes below wait for.
 
 1. **On the IR as generated**, one function at a time, callees before callers (`bottom_up`), memory `perm`:
    cfg, rotate (loops test at the bottom), mem2reg, value, dce, cfg; at -O2 inlining, then mem2reg to cfg once more.

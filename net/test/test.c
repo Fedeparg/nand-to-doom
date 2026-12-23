@@ -632,6 +632,40 @@ static void t_time_wait_reuse(void)
     sim_free(&s);
 }
 
+/* A server that closes first keeps every connection for 30 s: that has a limit, and
+ * the latest ones stay. */
+static void t_time_wait_limit(void)
+{
+    struct sim s;
+    struct n2net_sock *l, *a, *b, *t;
+    int i, newest = 0;
+    char c;
+
+    sim_two(&s, 3, NULL, NULL);
+    EQ(n2net_open(s.h[1].n, N2NET_STREAM, &l), 0);
+    EQ(n2net_bind(l, 0, 80), 0);
+    EQ(n2net_listen(l, 5), 0);
+    for (i = 0; i < 400; i++) {
+        EQ(n2net_open(s.h[0].n, N2NET_STREAM, &a), 0);
+        EQ(n2net_bind(a, 0, 4000 + (uint32_t)i), 0);
+        EQ(n2net_connect(a, IP_B, 80), N2NET_EAGAIN);
+        sim_run(&s, 10);
+        EQ(n2net_accept(l, &b, NULL, NULL), 0);
+        n2net_close(b);
+        sim_run(&s, 10);
+        EQ(n2net_recvfrom(a, &c, 1, NULL, NULL), 0);
+        n2net_close(a);
+        sim_run(&s, 10);
+    }
+    CHECK(n2net_tcp_count(s.h[1].n) >= 100);
+    CHECK(n2net_tcp_count(s.h[1].n) <= 256);
+    for (t = s.h[1].n->socks; t; t = t->next)
+        if (t->rport == 4399) newest = 1;
+    CHECK(newest);
+    n2net_close(l);
+    sim_free(&s);
+}
+
 static void t_loopback(void)
 {
     struct sim s;
@@ -798,13 +832,15 @@ static void raw_ip(struct sim *s, uint32_t src, uint32_t dst, uint32_t proto, co
 #define PSH 8u
 #define ACKF 16u
 
-/* From 10.0.0.2:80 to 10.0.0.1:port */
+static uint32_t raw_sport = 80;
+
+/* From 10.0.0.2:raw_sport to 10.0.0.1:port */
 static void raw_tcp(struct sim *s, uint32_t port, uint32_t flags, uint32_t seq, uint32_t ack, uint32_t wnd,
                     const void *data, uint32_t len)
 {
     uint8_t t[1480];
     memset(t, 0, 20);
-    put16(t, 80);
+    put16(t, raw_sport);
     put16(t + 2, port);
     put32(t + 4, seq);
     put32(t + 8, ack);
@@ -1041,6 +1077,83 @@ static void t_blind_attacks(void)
     EQ(g.seq, 55);
     raw_tcp(&s, 99, RST, 7, 0, 100, NULL, 0);
     CHECK(!next_seg(&s, &g, 1));
+    sim_free(&s);
+}
+
+/* Two ends that disagree about the sequence numbers (somebody on the way added
+ * data to both) must not answer each other's ACKs for ever, as fast as the link goes. */
+static void t_ack_war(void)
+{
+    struct sim s;
+    struct link_cfg l;
+    struct n2net_sock *a, *b;
+    unsigned before;
+
+    memset(&l, 0, sizeof l);
+    l.delay_ms = 1;
+    sim_two(&s, 5, &l, NULL);
+    CHECK(make_pair(&s, 80, &a, &b, 1000));
+    sim_run(&s, 1000);
+    a->rcv_nxt += 10;
+    b->rcv_nxt += 10;
+    EQ(n2net_send(a, "x", 1), 1);
+    before = s.sent;
+    sim_run(&s, 10000);
+    CHECK(s.sent - before < 100);
+    n2net_close(a);
+    n2net_close(b);
+    sim_free(&s);
+}
+
+/* RFC 5961 5: the ACK field of a segment far in the past says nothing. */
+static void t_blind_ack(void)
+{
+    struct sim s;
+    struct tseg g;
+    struct n2net_sock *a = peer_connect(&s, &g, 1000, 60000, NULL);
+    uint32_t t = g.sport, me = g.seq;
+
+    EQ(n2net_send(a, "data", 4), 4);
+    CHECK(next_seg(&s, &g, 1));
+    raw_tcp(&s, t, ACKF, 1001 - 0x40000000u, me + 4, 60000, NULL, 0);
+    sim_run(&s, 5);
+    EQ(a->snd_una, me);                 /* still waiting for a real one */
+    raw_tcp(&s, t, ACKF, 1000, me + 4, 60000, NULL, 0);
+    sim_run(&s, 5);
+    EQ(a->snd_una, me + 4);             /* a keep-alive or a late one is fine */
+    n2net_close(a);
+    sim_free(&s);
+}
+
+/* SYNs from addresses that never answer must not shut out everybody else. */
+static void t_syn_flood(void)
+{
+    struct sim s;
+    struct tseg g;
+    struct n2net_sock *l = peer_setup(&s, NULL), *c = NULL;
+    uint32_t i;
+
+    EQ(n2net_bind(l, 0, 99), 0);
+    EQ(n2net_listen(l, 4), 0);
+    for (i = 0; i < 40; i++) {
+        raw_sport = 1000 + i;
+        raw_tcp(&s, 99, SYN, 7, 0, 100, NULL, 0);
+        sim_run(&s, 100);
+    }
+    raw_sport = 80;
+    peer.n = 0;
+    for (i = 0; i < 5; i++) {           /* an honest client repeats its SYN */
+        raw_tcp(&s, 99, SYN, 1000, 0, 60000, NULL, 0);
+        while (next_seg(&s, &g, 1000))
+            if (g.flags == (SYN | ACKF) && g.ack == 1001) break;
+        if (g.flags == (SYN | ACKF) && g.ack == 1001) break;
+    }
+    CHECK(i < 5);
+    raw_tcp(&s, 99, ACKF, 1001, g.seq + 1, 60000, NULL, 0);
+    sim_run(&s, 5);
+    EQ(n2net_accept(l, &c, NULL, NULL), 0);
+    if (c) n2net_close(c);
+    n2net_close(l);
     sim_free(&s);
 }
 
@@ -1418,6 +1531,7 @@ static void dns_tap(struct sim *s, const uint8_t *f, uint32_t len)
         put16(r + at, 0xc000 | at);
         at += 40;
     }
+    if (dns_mode == 5) r[2] |= 2;       /* cut short: the address did not fit */
     if (dns_mode == 4) {        /* wrong identifier: must be ignored */
         r[0] ^= 1;
         put16(r + 6, 1);
@@ -1438,8 +1552,8 @@ static void t_dns(void)
     s.tap = dns_tap;
     n = s.h[0].n;
     dns_asked = 0;
-    for (i = 0; i < 5; i++) {
-        static const int want[] = { N2NET_ETIMEDOUT, 0, N2NET_ENOENT, N2NET_ENOENT, N2NET_ETIMEDOUT };
+    for (i = 0; i < 6; i++) {
+        static const int want[] = { N2NET_ETIMEDOUT, 0, N2NET_ENOENT, N2NET_ENOENT, N2NET_ETIMEDOUT, N2NET_ECONNREFUSED };
         dns_mode = i;
         id = n2net_dns_start(n, "Www.Example");
         EQ(n2net_dns_result(n, id, &ip), N2NET_EAGAIN);
@@ -1447,7 +1561,7 @@ static void t_dns(void)
         EQ(n2net_dns_result(n, id, &ip), want[i]);
         if (i == 1) EQ(ip, N2NET_IP(1, 2, 3, 4));
     }
-    EQ(dns_asked, 4 + 1 + 1 + 1 + 4);
+    EQ(dns_asked, 4 + 1 + 1 + 1 + 4 + 1);
     id = n2net_dns_start(n, "192.168.1.20");
     EQ(n2net_dns_result(n, id, &ip), 0);
     EQ(ip, N2NET_IP(192, 168, 1, 20));
@@ -1555,9 +1669,9 @@ int main(int argc, char **argv)
     static const struct { const char *name; void (*fn)(void); } tests[] = {
 #define T(n) { #n, t_##n }
         T(refused_and_errors), T(listen_accept), T(eof_epipe_poll), T(loopback), T(udp_ping), T(arp),
-        T(rto_backoff), T(fast_retransmit), T(segments_in), T(blind_attacks), T(simultaneous),
+        T(rto_backoff), T(fast_retransmit), T(segments_in), T(blind_attacks), T(ack_war), T(blind_ack), T(syn_flood), T(simultaneous),
         T(reset_every_state), T(nagle_sws), T(fin_and_window), T(icmp_and_garbage), T(zero_window), T(dead_peer),
-        T(time_wait_reuse), T(address_change), T(dhcp), T(dns), T(close_orders), T(bulk_configs),
+        T(time_wait_reuse), T(time_wait_limit), T(address_change), T(dhcp), T(dns), T(close_orders), T(bulk_configs),
         T(bulk_no_memory), T(bulk_one_way), T(bulk),
     };
     unsigned i;

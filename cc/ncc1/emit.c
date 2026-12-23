@@ -8,6 +8,7 @@ static uint32_t bytes;                  /* upper bound of the code emitted so fa
 static int func_no;
 static uint32_t *block_pos;             /* from the measuring pass */
 static int measuring;
+#define REACH 4000                      /* of a conditional branch, 4094 in fact */
 
 static uint32_t frame;                  /* CFA - sp */
 static uint32_t save_size;              /* top part: saved registers, variadic words */
@@ -33,39 +34,73 @@ static int fits12(int32_t v)
     return v >= -2048 && v <= 2047;
 }
 
+/* Most of the text comes from these: mnem() makes room for a whole instruction (without
+ * symbol names, those go through buf_puts) and the others just append. */
+static void str(const char *s)
+{
+    unsigned char *p = out->p + out->len, *q = p;
+
+    for (; *s; s++)
+        *q++ = (unsigned char)*s;
+    out->len += (size_t)(q - p);
+}
+
+static void num(int32_t v)
+{
+    uint32_t u = v < 0 ? 0u - (uint32_t)v : (uint32_t)v;
+    char t[12], *q = t + sizeof t;
+
+    *--q = 0;
+    do {
+        *--q = (char)('0' + u % 10);
+        u /= 10;
+    } while (u);
+    if (v < 0)
+        *--q = '-';
+    str(q);
+}
+
 static void mnem(const char *op)
 {
-    buf_putc(out, '\t');
-    buf_puts(out, op);
-    buf_putc(out, '\t');
+    buf_need(out, 128);
+    str("\t");
+    str(op);
+    str("\t");
+}
+
+static void two(const char *op, int a, int b)
+{
+    mnem(op);
+    str(rname[a]);
+    str(", ");
+    str(rname[b]);
 }
 
 static void rrr(const char *op, int rd, int rs1, int rs2)
 {
-    mnem(op);
-    buf_puts(out, rname[rd]);
-    buf_puts(out, ", ");
-    buf_puts(out, rname[rs1]);
-    buf_puts(out, ", ");
-    buf_puts(out, rname[rs2]);
-    buf_putc(out, '\n');
+    two(op, rd, rs1);
+    str(", ");
+    str(rname[rs2]);
+    str("\n");
     bytes += 4;
 }
 
 static void rri(const char *op, int rd, int rs1, int32_t imm)
 {
-    mnem(op);
-    buf_puts(out, rname[rd]);
-    buf_puts(out, ", ");
-    buf_puts(out, rname[rs1]);
-    buf_fmt(out, ", %d\n", (int)imm);
+    two(op, rd, rs1);
+    str(", ");
+    num(imm);
+    str("\n");
     bytes += 4;
 }
 
 static void li(int rd, int32_t imm)
 {
     mnem("li");
-    buf_fmt(out, "%s, %d\n", rname[rd], (int)imm);
+    str(rname[rd]);
+    str(", ");
+    num(imm);
+    str("\n");
     bytes += fits12(imm) ? 4 : 8;
 }
 
@@ -77,15 +112,20 @@ static void mv(int rd, int rs)
         li(rd, 0);
         return;
     }
-    mnem("mv");
-    buf_fmt(out, "%s, %s\n", rname[rd], rname[rs]);
+    two("mv", rd, rs);
+    str("\n");
     bytes += 4;
 }
 
 static void mem(const char *op, int r, int base, int32_t off)
 {
     mnem(op);
-    buf_fmt(out, "%s, %d(%s)\n", rname[r], (int)off, rname[base]);
+    str(rname[r]);
+    str(", ");
+    num(off);
+    str("(");
+    str(rname[base]);
+    str(")\n");
     bytes += 4;
 }
 
@@ -122,34 +162,40 @@ static void sym_ref(struct symbol *s, int32_t add)
         buf_fmt(out, "%d", (int)add);
 }
 
-static void label(int id)
+/* A label with what goes around it, short. */
+static void label(const char *before, int id, const char *after)
 {
-    buf_fmt(out, ".L%d_%d", func_no, id);
+    buf_need(out, 64);
+    str(before);
+    str(".L");
+    num(func_no);
+    str("_");
+    num(id);
+    str(after);
 }
 
 static void jump(int target)
 {
     mnem("j");
-    label(target);
-    buf_putc(out, '\n');
+    label("", target, "\n");
     bytes += 4;
 }
 
+/* Counts as two instructions everywhere, so that distances are never taken for shorter than
+ * they are. The first pass takes all targets for near. */
 static void cond_branch(const char *op, const char *inverse, int a, int b, int target)
 {
-    uint32_t to = measuring ? 0 : block_pos[target], d = to > bytes ? to - bytes : bytes - to;
+    uint32_t to = measuring ? bytes : block_pos[target], d = to > bytes ? to - bytes : bytes - to;
 
-    if (!measuring && d < 4000) {
-        mnem(op);
-        buf_fmt(out, "%s, %s, ", rname[a], rname[b]);
-        label(target);
-        buf_putc(out, '\n');
-        bytes += 4;
+    if (d < REACH) {
+        two(op, a, b);
+        label(", ", target, "\n");
+        bytes += 8;
         return;
     }
     /* out of reach: skip over an unconditional jump */
-    mnem(inverse);
-    buf_fmt(out, "%s, %s, 1f\n", rname[a], rname[b]);
+    two(inverse, a, b);
+    str(", 1f\n");
     bytes += 4;
     jump(target);
     buf_puts(out, "1:\n");
@@ -565,8 +611,7 @@ static void emit_body(const uint8_t *targeted)
         if (measuring)
             block_pos[b] = bytes;
         if (targeted[b]) {
-            label(b);
-            buf_puts(out, ":\n");
+            label("", b, ":\n");
         }
         for (i = m->blocks[b].first; i < m->blocks[b].end; i++)
             emit_ins(&m->code[i]);
@@ -606,9 +651,11 @@ void emit_function(struct mfunc *mf, struct buf *o)
     start = out->len;
     measuring = 1;
     emit_body(targeted);
-    out->len = start;                   /* keep only the measurements */
     measuring = 0;
-    emit_body(targeted);
+    if (bytes >= REACH) {               /* some branch may be too long: again, knowing where things are */
+        out->len = start;
+        emit_body(targeted);
+    }
     buf_fmt(out, "\t.size\t%s, .-%s\n", s->asmname, s->asmname);
 
     if (ntab) {
@@ -620,8 +667,7 @@ void emit_function(struct mfunc *mf, struct buf *o)
             buf_fmt(out, ".LT%d_%d:\n", func_no, c->target);
             for (k = 0; k < c->u.sw->n; k++) {
                 mnem(".word");
-                label(c->u.sw->cases[k].blk->id);
-                buf_putc(out, '\n');
+                label("", c->u.sw->cases[k].blk->id, "\n");
             }
         }
     }

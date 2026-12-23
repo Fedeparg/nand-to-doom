@@ -20,29 +20,30 @@ static struct bits *bits;
 
 static struct block *cur;               /* block and instruction being processed */
 
-static void grow(void)                  /* room for all vregs */
+static void grow(void)                  /* room for all vregs, and for some more */
 {
-    int n = fn->nvregs * 2 + 64, k;
-    struct ins **def = NEWN(&tmpmem, struct ins *, n);
-    struct block **blk = NEWN(&tmpmem, struct block *, n);
-    int *uses = NEWN(&tmpmem, int, n), *r = NEWN(&tmpmem, int, n), *f = NEWN(&tmpmem, int, n);
+    int n = fn->nvregs + fn->nvregs / 4 + 32, k;
+    int *r = NEWN(&tmpmem, int, n), *f = NEWN(&tmpmem, int, n);
     struct bits *bt = NEWN(&tmpmem, struct bits, n);
 
     if (cap) {
-        memcpy(def, du.def, (size_t)cap * sizeof *def);
-        memcpy(blk, du.blk, (size_t)cap * sizeof *blk);
-        memcpy(uses, du.uses, (size_t)cap * sizeof *uses);
+        struct defs old = du;
+        du.def = NEWN(&tmpmem, struct ins *, n);
+        du.blk = NEWN(&tmpmem, struct block *, n);
+        du.uses = NEWN(&tmpmem, int, n);
+        memcpy(du.def, old.def, (size_t)cap * sizeof *du.def);
+        memcpy(du.blk, old.blk, (size_t)cap * sizeof *du.blk);
+        memcpy(du.uses, old.uses, (size_t)cap * sizeof *du.uses);
         memcpy(r, repl, (size_t)cap * sizeof *r);
         memcpy(f, fact, (size_t)cap * sizeof *f);
         memcpy(bt, bits, (size_t)cap * sizeof *bt);
+    } else {
+        find_defs_room(fn, &du, n);
     }
     for (k = cap; k < n; k++) {
         r[k] = f[k] = -1;
         bt[k].u = bt[k].s = UNKNOWN;
     }
-    du.def = def;
-    du.blk = blk;
-    du.uses = uses;
     repl = r;
     fact = f;
     bits = bt;
@@ -1470,15 +1471,7 @@ void pass_value(struct ir_func *f)
     fn = f;
     cfg_analyse(f);
     cap = 0;
-    find_defs(f, &du);
-    {
-        struct defs first = du;
-        int n = f->nvregs;
-        grow();
-        memcpy(du.def, first.def, (size_t)n * sizeof *du.def);
-        memcpy(du.blk, first.blk, (size_t)n * sizeof *du.blk);
-        memcpy(du.uses, first.uses, (size_t)n * sizeof *du.uses);
-    }
+    grow();
     mem_analyse(f, &du);
     for (table_size = 64; table_size < (uint32_t)f->nvregs; table_size *= 2)
         ;
