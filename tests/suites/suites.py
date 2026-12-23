@@ -186,7 +186,7 @@ def chip_kernel(out):
 COMMON = ["include", "contracts", "Cargo.toml", "Cargo.lock", "tools/dk", "tools/docker/Dockerfile"]
 HW = ["rtl", "crates", "tests/riscv-tests"]
 CC = ["cc", "libc/rt"]
-OS = ["kernel", "fs", "net", "libc", "crates", "tests/kernel"]
+OS = ["kernel", "fs", "net", "libc", "crates", "tests/kernel", "user/mini"]
 SW = OS + ["cc", "user", "tests/user"]
 
 BUILD_EMU = "cargo build --release -q -p n2d-emu && "
@@ -204,8 +204,9 @@ def suite(id, layer, what, judge, paths, parts, quick=False, unit="tests"):
 
 
 # Seconds a part is expected to take (measured on this machine), for `--budget`; default: a third of its limit.
-EXPECTED = {"cc-c-torture": 150, "cc-c-torture-n2d": 150, "cc-csmith": 250, "kernel": 500, "chip-kernel": 800,
-            "libc-math": 500, "libc-rt": 400, "chip-arch-test": 60, "hdl-tests": 120}
+EXPECTED = {"cc-c-torture": 150, "cc-c-torture-n2d": 150, "cc-csmith": 250, "kernel": 560, "chip-kernel": 800,
+            "libc-math": 60, "libc-rt": 60, "chip-arch-test": 60, "hdl-tests": 120,
+            "fs-long": 300, "doom": 350, "e2e": 120, "e2e-doom": 150, "desktop": 300, "emu-web": 60}
 
 
 L_HW, L_EMU, L_CC, L_OS, L_DESK, L_DOOM = ("HDL and chip", "Emulator", "Compiler, binutils, libc",
@@ -217,7 +218,8 @@ LAYERS = [L_HW, L_EMU, L_CC, L_OS, L_DESK, L_DOOM, L_EXTRA]
 suite("hdl-tests", L_HW, "HDL language, elaboration, both simulators; chip module tests",
       "own tests (gate vs fast simulator, models)", ["crates"],
       [("cargo", "cargo test --release -p n2d-hdl -p chip-tb", 600, cargo)], quick=True)
-suite("chip-equiv", L_HW, "every chip module, random stimulus", "gate simulator vs fast simulator", ["rtl", "crates"],
+suite("chip-equiv", L_HW, "every chip module: gate netlist proven equal to the fast simulator for every state and input (SAT), "
+      "plus random simulation", "own SAT prover; gate simulator vs fast simulator", ["rtl", "crates"],
       [("equiv", BUILD_CHIP + "make -C rtl equiv", 600, counted(rtl_modules(), r"^equiv: \S+ ok:"))],
       quick=True, unit="modules")
 suite("chip-programs", L_HW, "bare-metal programs on the circuit (gate and fast)", "our emulator, in lock-step",
@@ -288,7 +290,7 @@ suite("cc-kernel", L_CC, "kernel built only with our toolchain, its tests on QEM
       CC + ["kernel", "fs", "net", "tests/kernel"], [("O0", "cc/tests/run-kernel", 900, _ktests)])
 suite("cc-cpp", L_CC, "preprocessor differential (directed, corpus, random, fuzz)", "gcc -E", ["cc/cpp"],
       [("test", "make -C cc/cpp test", 600, cpp)])
-suite("cc-as", L_CC, "assembler: encoding corpus, round trips, fuzz, self-host", "GNU as/objdump", ["cc/as", "cc/ncc1"],
+suite("cc-as", L_CC, "assembler: encoding corpus, round trips, fuzz, self-host", "GNU as/objdump", ["cc/as", "cc/ncc1", "cc/ld"],
       [("test", "make -C cc/as test", 1200, lines(r"^ok\b"))], unit="checks")
 suite("cc-ld", L_CC, "linker: recorded layout, interop matrix", "GNU ld/readelf, QEMU", CC + [],
       [("test", "make -C cc/ld test", 900, lines(r"^ok\b"))], unit="checks")
@@ -299,7 +301,7 @@ suite("libc-host", L_CC, "libc host differential tests (SCALE=20) under ASan/UBS
         checks(r"^\S+\s+(?P<all>\d+) checks, (?P<failed>\d+) failed$"))], unit="checks")
 suite("libc-qemu", L_CC, "libc programs on rv32", "recorded output, QEMU user mode", ["libc"],
       [("qemu", "make -C libc qemu-test", 600,
-        totals(r"^qemu: (?P<passed>\d+) passed, (?P<failed>\d+) failed", names=r"^FAIL (.*)$"))], unit="programs")
+        totals(r"^(?:qemu|user mode): (?P<passed>\d+) passed, (?P<failed>\d+) failed", names=r"^FAIL (.*)$"))], unit="programs")
 suite("libc-kernel", L_CC, "POSIX layer on our kernel", "QEMU system mode", ["libc", "kernel", "fs", "net"],
       [("kernel", "make -C libc kernel-test", 600, lines(r"^kernel: posix test passed", r"^kernel: FAIL(.*)$"))],
       unit="programs")
@@ -328,9 +330,17 @@ def net(out):
 
 suite("net", L_OS, "n2net TCP/IP: protocol tests, random loss, fuzz (ASan); interop with Linux", "Linux TAP stack",
       ["net"], [("test", "make -C net test", 900, net)], unit="checks")
+def kernel_test(out):
+    """make stops at the first failing step: say what then did not run, so a small total is not read as all."""
+    r = _ktests(out)
+    if r["failed"] and "for o in" not in out:
+        r["failures"].append(["(not run)", "make stopped at the failure above: the later steps and the other optimisation levels did not run"])
+    return r
+
+
 suite("kernel", L_OS, "boot, in-system POSIX tests, tty, shell, panics, -O0; same on our emulator",
       "kernel tests on QEMU and n2d-emu", OS,
-      [("test", BUILD_EMU + f"make -C kernel test EMU={EMU}", 1500, _ktests)])
+      [("test", BUILD_EMU + f"make -C kernel test EMU={EMU}", 1500, kernel_test)])
 
 
 suite("kernel-fuzz", L_OS, "random system calls; the kernel survives and leaks nothing (fixed seeds)",
@@ -349,6 +359,32 @@ def user(out):
 suite("user", L_OS, "shell and utilities: host differential, then inside the system", "dash/coreutils, n2d-emu", SW,
       [("test", BUILD_EMU + f"make -C user test EMU={EMU}", 900, user)], unit="cases")
 
+# -- desktop
+def desktop(out):
+    """tests/desktop: host tests ("X of Y passed"), then the scripted session on the emulator."""
+    r = result()
+    host = re.search(r"^desktop, host: (\d+) of (\d+) passed", out, re.M)
+    emu = re.search(r"^desktop, emulator: (\d+) steps passed(, then a failure)?", out, re.M)
+    if host:
+        r = result(int(host[1]), int(host[2]) - int(host[1]))
+    if emu:
+        r["passed"] += int(emu[1])
+        r["failed"] += bool(emu[2])
+    elif host:
+        r["failed"] += 1
+        r["failures"].append(["desktop on the emulator", "did not run to its end"])
+    r["failures"] += [[f.strip()[:200], ""] for f in re.findall(r"^FAIL (.*)$", out, re.M)]
+    for what in re.findall(r"^skip (.*)$", out, re.M):
+        r["skipped"] += 1
+        r["skips"].append([what.split(":")[0], what])
+    return r
+
+
+suite("desktop", L_DESK, "window server, terminal, editor, browser: on the host (sanitizers), then on our system",
+      "own scripts and golden screenshots", SW + ["desktop", "tests/desktop"],
+      [("test", BUILD_EMU + "make -C user install && make -C fs all && make -C kernel all && make -C desktop test",
+        900, desktop)], unit="tests and steps")
+
 _sh = lines(r"^(?:gen0: \d+ files built|hello: \d+ lines as expected|gen[12]: \d+ files built inside)", r"^FAIL (.*)$")
 suite("selfhost", L_OS, "the system rebuilds itself inside itself, installs the result, boots it and rebuilds again",
       "fixed point (cmp of every file of generations 0, 1 and 2)", SW + ["rom", "desktop", "ports", "mk", "tests/selfhost"],
@@ -365,7 +401,7 @@ suite("doom", L_DOOM, "four Freedoom demos: frame, palette, state hash every tic
       [("demos", BUILD_EMU + f"make -C ports/doom test EMU={EMU}", 900, lines(r"^PASS\b", r"^FAIL (.*)$"))],
       unit="checks")
 suite("e2e", L_DOOM, "demo image booted and used in headless Chrome", "own page script (screenshots)",
-      SW + ["web", "tools", "tests/e2e", "ports"],
+      SW + ["web", "tools", "tests/e2e", "ports", "desktop"],
       [("e2e", "make image && python3 -I tests/e2e/run", 900, lines(r"^ok ", r"^FAIL (.*)$"))], unit="checks")
 def e2e_doom(out):
     r = lines(r"^ok ", r"^FAIL (.*)$")(out)
@@ -376,8 +412,8 @@ def e2e_doom(out):
 
 
 suite("e2e-doom", L_DOOM, "Doom played in the demo page: canvas against the reference build", "x86-64 reference build",
-      SW + ["web", "tools", "tests/e2e", "ports"],
-      [("doom", "make image && python3 -I tests/e2e/doom", 900, e2e_doom)], unit="checks")
+      SW + ["web", "tools", "tests/e2e", "ports", "desktop"],
+      [("doom", "make image && make -C ports/doom all && python3 -I tests/e2e/doom", 900, e2e_doom)], unit="checks")
 
 
 # -- Extras
