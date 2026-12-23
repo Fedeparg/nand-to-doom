@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Run the kernel tests on a machine and judge the output.
 
-  run.py [--boot] [--quick] [--tty] [--shell] [--full] [--panic] [--n2d] OUTDIR
+  run.py [--boot] [--quick] [--tty] [--shell] [--full] [--panic]
+         [--fuzz] [--fuzz-long] [--n2d] OUTDIR
 
 OUTDIR holds kernel.elf, kernel-quick.elf and kernel-full.elf. The machine is
 QEMU unless N2D_MACHINE gives another command; '{kernel}' in it is replaced by
@@ -11,7 +12,7 @@ finisher's code. TEST_LOG=dir keeps the UART logs. Exit status 0 = all passed.
 --n2d needs our emulator (N2D_EMU=path) and tests what QEMU lacks: the devices,
 the boot ROM (OUTDIR/rom.bin) and the disk (HOSTBIN=dir with mkdisk, FSBIN=dir
 with mkfs.n2fs and fsck.n2fs for the file system cases)."""
-import os, re, selectors, shlex, shutil, subprocess, sys, tempfile, time
+import os, re, selectors, shlex, shutil, struct, subprocess, sys, tempfile, time
 
 QEMU = ("qemu-system-riscv32 -M virt -cpu rv32,pmp=off,sstc=on -m 128M -bios none -display none "
         "-monitor none -chardev stdio,id=c,signal=off -serial chardev:c -kernel {kernel}")
@@ -106,6 +107,17 @@ def suite(out_dir, which, limit):
         print("   not ok:", b)
 
 
+def fuzz(name, m, seed, rounds, where=""):
+    """Random system calls (user/mini/fuzz.c); a fixed seed gives the same calls."""
+    up = m.expect("$ ")
+    if up:
+        m.send(f"fuzz {seed} {rounds} {where}; poweroff\n")
+    code = m.finish()
+    good = [re.search(rf"^ok {i} - {what} # (.*)$", m.text(), re.M) for i, what in ((1, "survived"), (2, "no_leaks"))]
+    check(name, up and code == 0 and all(good), m,
+          f"({', '.join(g[1].strip() for g in good if g)}, exit {code})")
+
+
 def boot(out_dir):
     m = Machine(f"{out_dir}/kernel.elf", 30)
     up = m.expect("init: starting /bin/sh") and m.expect("$ ")
@@ -154,14 +166,15 @@ def shell(out_dir):
 
 def tty(out_dir):
     steps = [("line", "hello\n"), ("edit", "bad\x15goox\x7fd\n"), ("partial", "abcdef\n"), ("eof", "xyz\x04"),
-             ("eof2", "\x04"), ("intr", "\x03"), ("raw", "a\x03\x04\r\x7f")]
+             ("eof2", "\x04"), ("intr", "\x03"), ("raw", "a\x03\x04\r\x7f"),
+             ("flood", ("<" + "x" * 37 + ">\n") * 160 + "\x03")]
     m = Machine(f"{out_dir}/kernel.elf", 60)
     ok = m.expect("$ ")
     m.send("ttytest\n")
     for name, text in steps:
         ok = ok and m.expect(f"READY {name}\r\n")
         m.send(text)
-    ok = ok and m.expect("1..11") and m.expect("$ ")
+    ok = ok and m.expect("1..12") and m.expect("$ ")
     m.send("poweroff\n")
     code = m.finish()
     good, bad, plan = tap(m.text())
@@ -183,6 +196,13 @@ def judge_suite(name, m, extra=True):
     ok, bad, plan = tap(m.text())
     check(name, extra and code == 0 and not bad and plan == len(ok), m,
           f"({len(ok)} ok, {len(bad)} not ok, plan {plan}, exit {code})")
+
+
+def elf(segments, entry=0x80000000):
+    """A kernel file with these (paddr, filesz, memsz) segments, all backed by zeros."""
+    head = struct.pack("<16sHHIIIIIHHHHHH", b"\x7fELF\1\1\1", 2, 243, 1, entry, 52, 0, 0, 52, 32, len(segments), 0, 0, 0)
+    table = b"".join(struct.pack("<8I", 1, 512, a, a, f, m, 7, 4) for a, f, m in segments)
+    return (head + table).ljust(1024, b"\0")
 
 
 def n2d(out_dir):
@@ -210,6 +230,33 @@ def n2d(out_dir):
         m.send("poweroff\n")
         code = m.finish()
         check("n2d-rom-fallback", up and code == 0, m, f"(exit {code})")
+        # Damaged kernel images: the ROM says so and falls back to RAM as well
+        ram_end = 0x80000000 + (128 << 20)
+        damaged = {
+            "stack": elf([(0x80000000, 16, 16), (ram_end - 0x8000, 0, 0x10000)]),
+            "end": elf([(ram_end - 4, 0, 0xfffffff0)]),
+            "size": elf([(0x80000000, 0x7ffffff0, 0x7ffffff0)]),
+            "entry": elf([(0x81000000, 16, 16)], entry=0x81000002),
+        }
+        for what, data in damaged.items():
+            path = os.path.join(tmp, "damaged.elf")
+            with open(path, "wb") as f:
+                f.write(data)
+            m = Machine("", 60, base + ["--rom", rom, "--disk", image("damaged.img", "-k", path), "--kernel", kernel])
+            up = m.expect("rom: bad kernel image") and m.expect("$ ")
+            if up:
+                m.send("poweroff\n")
+            code = m.finish()
+            check(f"n2d-rom-damaged-{what}", up and code == 0, m, f"(exit {code})")
+        # More RAM than the kernel's address space has room for
+        m = Machine("", 60, base + ["--ram", "1088", "--kernel", kernel])
+        up = m.expect("$ ")
+        if up:
+            m.send("hello; poweroff\n")
+        code = m.finish()
+        free = re.search(r"paging on, (\d+) KiB free", m.text())
+        check("n2d-ram-1088", up and "Hello from user mode" in m.text() and free and int(free[1]) < 1 << 20 and code == 0,
+              m, f"({free and free[1]} KiB free, exit {code})")
         # Input events at fixed times
         script = os.path.join(tmp, "events")
         with open(script, "w") as f:
@@ -237,6 +284,9 @@ def n2d(out_dir):
         ok = m.finish() == 0 and ok and "kept\nWelcome to N2D.\n" in m.text()
         ok = subprocess.run([f"{fsbin}/fsck.n2fs", disk], stdout=subprocess.DEVNULL).returncode == 0 and ok
         check("n2d-fs-persistence", ok, m)
+        fuzz("n2d-fs-fuzz", Machine("", 120, cmd), 1, 40, "/mnt")
+        r = subprocess.run([f"{fsbin}/fsck.n2fs", disk], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        check("n2d-fs-fuzz-fsck", r.returncode == 0, None, r.stdout.decode()[-300:] if r.returncode else "")
         # Everything on disk: root = n2fs, the whole suite on it
         tree = os.path.join(tmp, "tree")
         for d in ("bin", "etc", "home", "tmp"):
@@ -269,6 +319,8 @@ def main():
     for f in flags:
         {"--boot": lambda: boot(out), "--quick": lambda: suite(out, "quick", 90), "--tty": lambda: tty(out),
          "--shell": lambda: shell(out), "--full": lambda: suite(out, "full", 400), "--panic": lambda: panics(out),
+         "--fuzz": lambda: fuzz("fuzz", Machine(f"{out}/kernel.elf", 60), 1, 10),
+         "--fuzz-long": lambda: fuzz("fuzz-long", Machine(f"{out}/kernel.elf", 500), 1000, 250),
          "--n2d": lambda: n2d(out)}[f]()
     bad = [n for n, ok in results if not ok]
     print(f"kernel tests: {len(results) - len(bad)} passed, {len(bad)} failed {bad if bad else ''}")

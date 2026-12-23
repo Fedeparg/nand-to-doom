@@ -1,6 +1,7 @@
 /* Inode cache, mounts, path resolution, and operations on inodes. No function
  * here sleeps, and file systems must not either: with a non-preemptible kernel
  * every operation is atomic. */
+#include "blk.h"
 #include "vfs.h"
 #include "proc.h"
 #include "vm.h"
@@ -642,6 +643,7 @@ int sys_fsync_k(u32 fd)
 
     if (!f) return -N2D_EBADF;
     if (!f->inode) return -N2D_EINVAL;
+    if ((f->inode->mode & N2D_S_IFMT) == N2D_S_IFBLK) return blk_flush();
     if (!f->inode->sb->ops->sync) return 0;
     return f->inode->sb->ops->sync(f->inode->sb, f->inode);
 }

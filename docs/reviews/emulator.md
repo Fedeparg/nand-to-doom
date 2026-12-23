@@ -12,8 +12,8 @@ Independent, adversarial. Judges: the text of the RISC-V specifications, and QEM
 | 3 | medium (host) | SYN + RST in a loop leaves one host thread per connection, for up to 20 s each | fixed |
 | 4 | medium (trace) | The trace could show an instruction that is not the one that ran | fixed |
 | 5 | low (host) | C ABI: null pointers crash; `n2d_alloc` aborts the module when memory runs out | fixed |
-| 6 | medium (policy) | `--net` opens every port of the host's 127.0.0.1 to the guest | open, see below |
-| 7 | low | `n2d-tracediff` calls two empty traces "identical" and exits 0 | open |
+| 6 | medium (policy) | `--net` opens every port of the host's 127.0.0.1 to the guest | fixed (DECISIONS.md 18) |
+| 7 | low | `n2d-tracediff` calls two empty traces "identical" and exits 0 | fixed |
 
 1. **Reserved bits in non-leaf PTEs** (`mmu.rs`, `translate`). Privileged spec 4.3.1: "For non-leaf PTEs,
    the D, A, and U bits are reserved for future standard use"; 4.3.2 step 3: reserved bits set → page
@@ -43,12 +43,11 @@ Independent, adversarial. Judges: the text of the RISC-V specifications, and QEM
 6. **`--net` and the host's loopback.** Port P of 10.0.2.2 is port P of 127.0.0.1, TCP and UDP, for every P.
    Services listening there usually trust whoever can connect (databases, development servers, Docker or
    browser debugging ports). `routable` also lets the guest reach the host's LAN and 169.254.169.254.
-   Suggested default: `--net` gives the built-in services and the Internet; the loopback needs
-   `--net-host PORT[,PORT...]`, an allow-list checked in `Host::connect` and `Host::send_udp` (refuse as a
-   closed port); private and link-local ranges behind `--net-lan`. Not done here because it changes the
-   documented interface and `tests/kernel/net.py --host`, which would have to name its two ports. WebAssembly
-   and `--deterministic` have no host network and are not affected.
-7. A harness that forgets to produce traces passes. Exit 2 when both traces are empty would be safer.
+   Now `--net` alone gives the built-in services only; `--net-host PORT,...` opens ports of the loopback and
+   `--net-lan` other machines and host name resolution; the host's own addresses, link-local and metadata
+   addresses stay closed. Tests: `the_host_is_closed_unless_opened`, `names_leave_the_machine_only_with_lan`, and
+   `net-closed*` in `tests/kernel/net.py --host`.
+7. A harness that forgot to produce traces passed. Now exit 2 with a message. Test: `empty_traces_are_not_a_match`.
 
 ## Compared with QEMU
 
@@ -84,6 +83,8 @@ fault; `wfi` trapping in the last word of a page reports `mepc` + 0x1000.
 - Not reviewed in depth: user mode (`user.rs`), terminal handling of the CLI.
 
 ## Contract ambiguities
+
+All four are now settled in MACHINE.md §8 (and §4); this is what they were.
 
 - §8 "A trap consumes one unit of a host run budget": true of exceptions; taking an *interrupt* is free. It
   cannot hang the host and the guest cannot see it. Say "exception", or ignore it.

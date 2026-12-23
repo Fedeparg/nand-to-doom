@@ -482,6 +482,16 @@ static void leb_items(char **a, int na, int is_signed)
         stmt->grow = total;
 }
 
+/* A redefinition is no sign of an unstable layout: run_pass() compares only the
+ * last value of each pass. */
+static void set_value(struct sym *s, int sec, uint32_t value, int64_t num)
+{
+    s->sec = sec;
+    s->value = value;
+    s->num = num;
+    s->def_pass = pass;
+}
+
 static void set_symbol(const char *name, const char *expr)
 {
     struct sym *s = sym_get(name);
@@ -494,9 +504,9 @@ static void set_symbol(const char *name, const char *expr)
         return;
     s->is_equ = 1;
     if (is_const(&v)) {
-        sym_define(s, SEC_ABS, (uint32_t)v.num);
+        set_value(s, SEC_ABS, (uint32_t)v.num, v.num);
     } else if (v.add && !v.sub && v.add->sec >= 0) {
-        sym_define(s, v.add->sec, v.add->value + (uint32_t)v.num);
+        set_value(s, v.add->sec, v.add->value + (uint32_t)v.num, 0);
         if (s->type == STT_NOTYPE)
             s->type = v.add->type;
         if (!s->size)
@@ -973,6 +983,17 @@ static void run_pass(void)
             sym_define(lcomms[i].s, cur_index, cur->size);
             emit_fill(lcomms[i].size, 0);
         }
+    }
+
+    for (i = 0; i < nsyms; i++) {
+        struct sym *s = syms[i];
+        if (!s->is_equ)
+            continue;
+        if (s->sec != s->last_sec || s->value != s->last_value || s->num != s->last_num)
+            changed = 1;
+        s->last_sec = s->sec;
+        s->last_value = s->value;
+        s->last_num = s->num;
     }
 }
 

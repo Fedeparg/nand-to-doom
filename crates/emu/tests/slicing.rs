@@ -18,7 +18,7 @@ struct Summary {
 fn boot(image: &[u8], traced: bool, mut slice: impl FnMut() -> u32) -> Summary {
     let mut m = Machine::new(Config::default()).unwrap();
     m.load_elf(image).unwrap();
-    m.plug_gateway(false);
+    m.plug_gateway(Default::default());
     let typed = b"echo hello\nls /\nls /bin | wc\n";
     for (i, b) in typed.iter().enumerate() {
         m.event_at(20_000_000 + 300_001 * i as u64, EVENT_UART, *b as u32);

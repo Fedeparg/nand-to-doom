@@ -19,11 +19,15 @@ struct sym {
     struct sym *next;   /* hash chain */
     int sec;
     uint32_t value;     /* offset in section, absolute value, or common alignment */
+    int64_t num;        /* full value of an absolute symbol: expressions are 64-bit */
     uint32_t size;
     int bind, type, other;
     int def_pass;       /* last pass that defined it */
     int used;           /* referenced by a relocation in the current pass */
-    int is_equ;
+    int is_equ;         /* set by .set/.equ, possibly many times */
+    int last_sec;       /* what an is_equ symbol was at the end of the last pass */
+    uint32_t last_value;
+    int64_t last_num;
     int local_label;    /* .L, numeric and internal labels: omitted unless referenced */
     uint32_t outidx;
 };

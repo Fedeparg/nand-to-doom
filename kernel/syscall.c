@@ -30,7 +30,7 @@ static int sys_nanosleep(u32 ureq, u32 urem)
         return 0;
     }
     end = time_now() + ticks;
-    r = sleep_until(&never, end);
+    do r = sleep_until(&never, end); while (r == 0);        /* 0: only stopped for a while */
     if (r == -N2D_ETIMEDOUT) return 0;
     if (r == -N2D_EINTR && urem) {
         now = time_now();

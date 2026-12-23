@@ -78,7 +78,7 @@ OBJS += $(KOUT)/n2net_glue.o $(patsubst %.c,$(KOUT)/net_%.o,core.c arp.c ip.c ud
 NETINC := -I$(if $(wildcard $(TOP)/libc/include/stdint.h),$(TOP)/libc/include,compat)
 
 MINI := $(OUT)/mini
-PROGS := init sh echo cat ls hello ktest ttytest intest nettest
+PROGS := init sh echo cat ls hello ktest ttytest intest nettest fuzz
 TREE := bin/ dev/ etc/ home/ tmp/ $(foreach p,$(PROGS),bin/$(p)=$(MINI)/$(p)) \
 	etc/motd=initrd/motd etc/hello.sh=initrd/hello.sh bin/script=initrd/script.sh
 
@@ -136,18 +136,18 @@ check test: export N2D_MACHINE := $(TC_MACHINE) {kernel}
 check: check-n2d
 check-n2d: check-boot
 qemu-check: all
-	$(TOP)/tools/dk $(RUN) --boot --quick --tty --shell $(OUT)
+	$(TOP)/tools/dk $(RUN) --boot --quick --tty --shell --fuzz $(OUT)
 	$(TOP)/tools/dk $(RUNNET) --local $(OUT)
 else
 qemu-check: check-boot
 endif
 .PHONY: check-boot
 check-boot: all
-	$(RUN) --boot --quick --tty --shell $(OUT)
+	$(RUN) --boot --quick --tty --shell --fuzz $(OUT)
 	$(RUNNET) --local $(OUT)
 check: check-boot
 test: check
-	$(RUN) --full --panic $(OUT)
+	$(RUN) --full --panic --fuzz-long $(OUT)
 	for o in $(LEVELS); do \
 		$(MAKE) OPT=$$o OUT=$(OUT)/o$${o#-O} $(OUT)/o$${o#-O}/kernel.elf $(OUT)/o$${o#-O}/kernel-full.elf && \
 		$(RUN) --boot --full --tty --shell $(OUT)/o$${o#-O} || exit 1; \

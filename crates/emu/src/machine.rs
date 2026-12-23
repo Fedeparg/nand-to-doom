@@ -3,7 +3,7 @@ use crate::dev::{Audio, Blk, Fb, Input, Net, Plic, Uart};
 use crate::elf::Elf;
 use crate::exec::Trap;
 use crate::mmu::{CodeCache, Mem, Tlbs, FB_OFF, RAM_OFF, ROM_OFF};
-use crate::net::Gateway;
+use crate::net::{Gateway, HostAccess};
 use n2d_cosim::TraceRecord;
 use n2d_defs::*;
 use std::collections::BTreeMap;
@@ -373,10 +373,11 @@ impl Machine {
         self.dirty = true;
         self.net.receive(frame)
     }
-    /// Plug in the built-in gateway (`crate::net`). `nat` also leads to the host's network, which
-    /// is not possible in deterministic mode nor in WebAssembly.
-    pub fn plug_gateway(&mut self, nat: bool) {
-        self.gateway = Some(Gateway::new(self.timebase, nat && !self.deterministic));
+    /// Plug in the built-in gateway (`crate::net`). `access` opens parts of the host's network,
+    /// which is not possible in deterministic mode nor in WebAssembly.
+    pub fn plug_gateway(&mut self, access: HostAccess) {
+        let access = if self.deterministic { HostAccess::default() } else { access };
+        self.gateway = Some(Gateway::new(self.timebase, access));
         self.dirty = true;
     }
     /// Let the gateway look at the host's sockets; for the host program, between runs.
