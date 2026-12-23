@@ -242,7 +242,7 @@ pub unsafe extern "C" fn n2d_net_rx_write(ptr: *const u8, len: u32) -> i32 {
 /// the two functions above are not needed. Survives `n2d_reset`.
 #[no_mangle]
 pub extern "C" fn n2d_net_gateway() {
-    with((), |m| m.plug_gateway(false))
+    with((), |m| m.plug_gateway(Default::default()))
 }
 
 // ---- tracing and debugging
