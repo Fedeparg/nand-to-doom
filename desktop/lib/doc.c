@@ -369,13 +369,19 @@ int doc_save(struct doc *d)
     char temp[sizeof d->path + 8], block[4096];
     struct stat st;
     int at = 0, n, e, fd, direct = 0;
-    FILE *f;
+    FILE *f = NULL;
 
     snprintf(temp, sizeof temp, "%s.new~", d->path);
     fd = open(temp, O_WRONLY | O_CREAT | O_TRUNC, stat(d->path, &st) == 0 ? st.st_mode & 0777 : 0666);
-    f = fd < 0 ? NULL : fdopen(fd, "wb");
-    if (!f) {                           /* perhaps only the file itself may be written */
-        direct = 1;
+    if (fd >= 0) {
+        f = fdopen(fd, "wb");
+        if (!f) {
+            close(fd);
+            unlink(temp);
+            errno = ENOMEM;
+        }
+    } else if (errno == EACCES || errno == EPERM || errno == ENAMETOOLONG) {
+        direct = 1;                     /* only the file itself may be written; not on a full disk, that would empty it */
         f = fopen(d->path, "wb");
     }
     if (!f) return -1;

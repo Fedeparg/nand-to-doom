@@ -1,4 +1,7 @@
 /* Unit tests of the desktop's pure code: unit NAME [ARGS]; run by tests/desktop/host.py. */
+#include <errno.h>
+#include <fcntl.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -179,6 +182,65 @@ static void test_doc(void)
         CHECK(doc_find(d, "TWO", 0) == 0 && doc_find(d, "two", 0) == 1 && d->mark == 5 && d->at == 8);
         doc_free(d);
     }
+}
+
+/* ---- doc: saving ---- */
+
+/* The open of everything that is linked in here: it can fail as if the disk were full, and so on. */
+static int open_fails;
+int open(const char *path, int flags, ...)
+{
+    va_list ap;
+    int mode;
+    va_start(ap, flags);
+    mode = flags & O_CREAT ? va_arg(ap, int) : 0;
+    va_end(ap);
+    if (open_fails && flags & O_CREAT) {
+        errno = open_fails;
+        return -1;
+    }
+    return openat(AT_FDCWD, path, flags, mode);
+}
+
+static void put_file(const char *path, const char *s)
+{
+    FILE *f = fopen(path, "wb");
+    CHECK(f && fputs(s, f) >= 0 && fclose(f) == 0);
+}
+
+static int file_is(const char *path, const char *s)
+{
+    char got[200];
+    FILE *f = fopen(path, "rb");
+    size_t n = f ? fread(got, 1, sizeof got - 1, f) : 0;
+    if (!f) return 0;
+    got[n] = 0;
+    fclose(f);
+    return !strcmp(got, s);
+}
+
+static void test_save(void)
+{
+    char dir[] = "/tmp/n2desk-save-XXXXXX", path[64];
+    struct doc *d = doc_new();
+
+    CHECK(mkdtemp(dir));
+    sprintf(path, "%s/file", dir);
+    put_file(path, "one\r\ntwo\377");                    /* kept as it is */
+    CHECK(doc_load(d, path) == 0);
+    doc_insert(d, "x", 1);
+    open_fails = ENOSPC;                    /* then the old text is all there is: hands off */
+    CHECK(doc_save(d) < 0 && errno == ENOSPC && doc_modified(d) && file_is(path, "one\r\ntwo\377"));
+    open_fails = EMFILE;
+    CHECK(doc_save(d) < 0 && errno == EMFILE && file_is(path, "one\r\ntwo\377"));
+    open_fails = EACCES;                    /* no new files in this directory: the file itself */
+    CHECK(doc_save(d) == 0 && !doc_modified(d) && file_is(path, "xone\r\ntwo\377"));
+    open_fails = 0;
+    doc_insert(d, "y", 1);
+    CHECK(doc_save(d) == 0 && file_is(path, "xyone\r\ntwo\377"));
+    unlink(path);
+    CHECK(rmdir(dir) == 0);                 /* nothing else was left */
+    doc_free(d);
 }
 
 /* ---- vt ---- */
@@ -564,7 +626,7 @@ static int web(int argc, char **argv)
 int main(int argc, char **argv)
 {
     static const struct { const char *name; void (*fn)(void); } tests[] = {
-        { "buf", test_buf }, { "doc", test_doc }, { "vt", test_vt }, { "keymap", test_keymap }
+        { "buf", test_buf }, { "doc", test_doc }, { "save", test_save }, { "vt", test_vt }, { "keymap", test_keymap }
     };
     unsigned i;
     int r = web(argc, argv);

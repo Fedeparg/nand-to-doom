@@ -83,7 +83,7 @@ def picture(name, w, h, rgb):
 
 
 # ---- pure code ----
-for part in "buf", "doc", "vt", "keymap":
+for part in "buf", "doc", "save", "vt", "keymap":
     def run_part(tmp, part=part):
         unit(part)
     run_part.__name__ = f"unit_{part}"
