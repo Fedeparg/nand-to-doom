@@ -86,6 +86,7 @@ def main():
     o = p.parse_args()
     if not o.url and not os.path.isfile(os.path.join(o.site, "disk.img")):
         sys.exit(f"pictures: no demo image in {o.site}: run `make image` first")
+    os.makedirs(o.out, exist_ok=True)
     server = chrome = page = None
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
         try:
