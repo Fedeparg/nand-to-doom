@@ -1,28 +1,25 @@
-# libc: our C library. `all` needs the target toolchain (until ours works, the
-# GNU cross tools inside the Docker image: tools/dk make -C libc). `check` and
-# `test` only need the host compiler. `qemu-test` needs toolchain + qemu.
+# libc: our C library, built by the target toolchain (TOOLCHAIN=, mk/toolchain.mk).
+# host-check only needs the host compiler; user-test runs programs in user mode
+# and kernel-test boots our kernel: on our emulator with TOOLCHAIN=n2d, on qemu
+# with TOOLCHAIN=gnu.
 ROOT   := $(abspath ..)
 BUILD  := $(ROOT)/build
-TDIR   := $(BUILD)/target
+include ../mk/toolchain.mk
 OBJDIR := $(TDIR)/obj/libc
 HDIR   := $(BUILD)/host/libc
 
-# Cross tools (crutch): used directly when on PATH (inside the image), else
-# through tools/dk. Batch a whole build in one container with
-#   tools/heavy timeout 600 tools/dk make -C libc qemu-test
-CROSS ?= riscv64-unknown-elf-
-DK    := $(if $(shell command -v $(CROSS)gcc 2>/dev/null),,$(ROOT)/tools/dk)
+# With TOOLCHAIN=gnu, batch a whole build in one container:
+#   tools/heavy timeout 600 tools/dk make -C libc TOOLCHAIN=gnu user-test
 ifeq ($(origin CC),default)
-CC := $(DK) $(CROSS)gcc
+CC := $(TC_CC)
 endif
 ifeq ($(origin AS),default)
-AS := $(DK) $(CROSS)as
+AS := $(TC_AS)
 endif
 ifeq ($(origin AR),default)
-AR := $(DK) $(CROSS)ar
+AR := $(TC_AR)
 endif
-NM ?= $(DK) $(CROSS)nm
-HOSTCC ?= gcc
+NM ?= $(TC_NM)
 
 ARCHFLAGS := -march=rv32ima_zicsr_zifencei -mabi=ilp32 -mno-relax
 INCLUDES  := -Iinclude -I$(ROOT)/include
@@ -31,8 +28,8 @@ INCLUDES  := -Iinclude -I$(ROOT)/include
 # compiled into calls to themselves.
 GCCFLAGS  ?= -pedantic -Wall -Wextra -Werror -ffreestanding -nostdlib -nostdinc \
              -fno-builtin -fno-tree-loop-distribute-patterns
-CFLAGS    ?= $(ARCHFLAGS) -std=c99 -O2 $(GCCFLAGS)
-ASFLAGS   ?= $(ARCHFLAGS)
+CFLAGS    ?= $(ARCHFLAGS) -std=c99 $(or $(TC_OPT),-O2) $(GCCFLAGS)
+ASFLAGS   ?= $(if $(filter gnu,$(TOOLCHAIN)),$(ARCHFLAGS))
 
 CSRC := $(wildcard src/*.c)
 SSRC := $(filter-out src/crt0.S,$(wildcard src/*.S))
@@ -43,26 +40,21 @@ PRIV := $(wildcard src/*.h)
 LIB  := $(TDIR)/lib/libc.a
 CRT0 := $(TDIR)/lib/crt0.o
 
-.PHONY: all rt math headers check host-check test qemu-progs qemu-test kernel-test clean
+.PHONY: all rt math headers check host-check test user-progs user-test qemu-test kernel-test clean
 all: $(LIB) $(CRT0) headers rt math
 
-# rt/ defaults to tools/dk, which does not exist inside the container: hand it
-# the same tools as ours.
-RT_TOOLS = CC="$(CC)" AR="$(AR)" NM="$(NM)" OBJDUMP="$(DK) $(CROSS)objdump" \
-           QEMU="$(DK) qemu-riscv32"
-
 rt:
-	$(MAKE) -C rt all $(RT_TOOLS)
+	$(MAKE) -C rt all
 
 # libm.a; after rt, which its smoke test links
 math: rt
-	$(MAKE) -C math all $(RT_TOOLS)
+	$(MAKE) -C math all
 
-$(OBJDIR)/%.o: src/%.c $(HDRS) $(PRIV)
+$(OBJDIR)/%.o: src/%.c $(HDRS) $(PRIV) $(TC_DEPS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(INCLUDES) -c $< -o $@
 
-$(OBJDIR)/%.o: src/%.S $(HDRS)
+$(OBJDIR)/%.o: src/%.S $(HDRS) $(TC_DEPS)
 	@mkdir -p $(@D)
 	$(CC) $(ARCHFLAGS) $(INCLUDES) -E $< -o $(@:.o=.s)
 	$(AS) $(ASFLAGS) $(@:.o=.s) -o $@
@@ -121,15 +113,15 @@ host-check: $(HOSTTESTS:%=$(HDIR)/test_%)
 	  $(HDIR)/test_$$t $(SCALE) $(HDIR) || exit 1; done
 
 check: host-check
-	$(MAKE) -C rt check $(RT_TOOLS)
-	$(MAKE) -C math check $(RT_TOOLS)
+	$(MAKE) -C rt check
+	$(MAKE) -C math check
 
 test: SCALE = 20
-test: host-check qemu-test kernel-test
-	$(MAKE) -C rt test $(RT_TOOLS)
-	$(MAKE) -C math test $(RT_TOOLS)
+test: host-check user-test kernel-test
+	$(MAKE) -C rt test
+	$(MAKE) -C math test
 
-# ---- target tests (static rv32 binaries under qemu-riscv32 user mode) ----
+# ---- target tests: static binaries in user mode, on our emulator (n2d) or qemu-riscv32 (gnu) ----
 # Only the system calls that are bit-compatible with Linux are exercised here:
 # read write openat close exit exit_group brk (SOFTWARE.md section 5). The rest
 # of the POSIX layer is only compiled and linked (tests/link) until it can run
@@ -148,23 +140,32 @@ $(TBUILD)/%: tests/qemu/%.c $(LIB) $(CRT0) $(RTLIB) headers
 # every object of the library must link with nothing but librt
 $(TBUILD)/link-all: tests/link/posix.c $(LIB) $(CRT0) $(RTLIB) headers
 	@mkdir -p $(@D)
-	$(TLINK) $< -Wl,--whole-archive $(LIB) -Wl,--no-whole-archive $(RTLIB) -o $@
+	$(TLINK) $< $(filter-out $(OBJDIR)/crt0.o,$(OBJS)) $(RTLIB) -o $@
 
-qemu-progs: $(TESTS:%=$(TBUILD)/%) $(TBUILD)/link-all
+user-progs: $(TESTS:%=$(TBUILD)/%) $(TBUILD)/link-all
 
-qemu-test: qemu-progs
+user-test: user-progs
 	sh tests/no-helpers.sh "$(NM)" $(OBJDIR)
-	$(DK) sh tests/run-qemu.sh $(TBUILD) $(TESTS)
+ifeq ($(TOOLCHAIN),n2d)
+	sh tests/run-user.sh "$(EMU) --env N2D_TEST=hello --user" $(TBUILD) $(TESTS)
+else
+	$(DK) sh tests/run-user.sh "qemu-riscv32 -E N2D_TEST=hello" $(TBUILD) $(TESTS)
+endif
 
-# ---- the POSIX layer on our kernel, under qemu-system-riscv32 ----
+# QEMU as the judge of the programs of either toolchain
+qemu-test: user-progs
+	$(or $(DK:$(ROOT)/mk/no-container=$(ROOT)/tools/dk),sh -c 'exec "$$@"' -) \
+	  sh tests/run-user.sh "qemu-riscv32 -E N2D_TEST=hello" $(TBUILD) $(TESTS)
+
+# ---- the POSIX layer on our kernel ----
 # kernel/Makefile builds a private kernel whose initrd holds the test as init.
 KOUT   := $(TDIR)/libc-kernel
 KTREE   = bin/ dev/ etc/ tmp/ bin/init=$(TBUILD)/link-all
 
 kernel-test: $(TBUILD)/link-all
 	rm -f $(KOUT)/kernel/initrd-shell.s
-	$(DK) $(MAKE) -C $(ROOT)/kernel OUT=$(KOUT) TREE="$(KTREE)" $(KOUT)/kernel.elf
-	$(DK) sh tests/run-kernel.sh $(KOUT)/kernel.elf
+	$(TC_CONTAINER) $(MAKE) -C $(ROOT)/kernel TOOLCHAIN=$(TOOLCHAIN) OUT=$(KOUT) TREE="$(KTREE)" $(KOUT)/kernel.elf
+	$(TC_CONTAINER) sh tests/run-kernel.sh "$(TC_MACHINE)" $(KOUT)/kernel.elf
 
 clean:
 	rm -rf $(KOUT) $(OBJDIR) $(HDIR) $(TBUILD) $(LIB) $(CRT0)

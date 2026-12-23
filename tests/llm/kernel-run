@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # llm on our kernel: boot n2d-emu from a disk image whose root file system is the
-# staging tree (build/target/root) plus /bin/llm and its model, run llm from
+# staging tree ($N2D_TDIR/root) plus /bin/llm and its model, run llm from
 # /etc/autorun with fixed seeds, and compare the text with the host build.
 #   kernel-run WORKDIR
 # Needs the staging tree, kernel and ROM, and the image tools (make -C user test
@@ -9,9 +9,9 @@ set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 top=$(cd "$here/../.." && pwd)
 work=$1
-: "${B:=$top/build/llm}" "${TOBJ:=$top/build/target/obj/llm}" "${EMU:=$top/target/release/n2d-emu}"
-root=$top/build/target/root
-kdir=${KERNEL_DIR:-$top/build/target}
+: "${B:=$top/build/llm}" "${TOBJ:=${N2D_TDIR:-$top/build/target-n2d}/obj/llm}" "${EMU:=$top/target/release/n2d-emu}"
+root=${N2D_TDIR:-$top/build/target-n2d}/root
+kdir=${KERNEL_DIR:-${N2D_TDIR:-$top/build/target-n2d}}
 mkdisk=$top/build/host/bin/mkdisk
 mkfs=$top/build/fs/bin/mkfs.n2fs
 for f in "$root/bin/init" "$root/bin/sh" "$kdir/kernel.elf" "$kdir/rom.bin" "$mkdisk" "$mkfs" "$EMU"; do

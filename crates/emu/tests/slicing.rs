@@ -1,6 +1,6 @@
 //! Boots a real kernel several times with the run cut into random slices: the traces must be equal.
 //!
-//!   N2D_KERNEL=$PWD/build/target/kernel.elf cargo test --release -p n2d-emu --test slicing -- --ignored
+//!   N2D_KERNEL=$PWD/build/target-n2d/kernel.elf cargo test --release -p n2d-emu --test slicing -- --ignored
 use n2d_emu::machine::{EVENT_INPUT, EVENT_UART};
 use n2d_emu::{Config, Machine, Status};
 use std::hash::{Hash, Hasher};
