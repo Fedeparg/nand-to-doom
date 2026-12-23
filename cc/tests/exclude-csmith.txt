@@ -1,0 +1,4 @@
+# Csmith programs (s + seed, with the options that run-csmith gives that seed) that we do not run: NAME REASON
+# Everything not listed here must print the checksum of the reference, unless the reference itself does not end.
+s1043 undefined behaviour in the program: line 181 assigns 0xD.C0A4B6p+86 to an int8_t (C99 6.3.1.4; UBSan reports it, and nothing else). GCC gets 127, ncc1 -1; with either value written instead of the constant both print the same checksum
+s3036 too long, not wrong: 4148493284 rounds of `if (++l_518) goto lbl_530;` through a block that initialises 2 KB of arrays; ncc1 executes 5900 instructions a round at -O0 and 2200 at -O2, GCC 1970 at -O0 but 2 at -O1, where it sees that the arrays are dead. s3036-short, the same program with 256 rounds, runs instead (same checksum as the whole)

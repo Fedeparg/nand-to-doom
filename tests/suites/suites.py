@@ -65,17 +65,13 @@ def totals(*patterns, names=r"^(?:FAIL|not ok)\b[ :-]*(.*)$"):
     return parse
 
 
-def cc_summary(name, skip_excluded=False):
+def cc_summary(name):
     """build/cctest/NAME.summary.json, written by cc/tests/harness.py (removed before the part)."""
     def parse(out):
         with open(os.path.join(ROOT, f"build/cctest/{name}.summary.json")) as f:
             s = json.load(f)
-        r = result(s["passed"], len(s["failed"]), failures=s["failed"])
-        if skip_excluded:       # csmith reports programs whose reference run failed
-            r["skipped"], r["skips"] = len(s["excluded"]), s["excluded"]
-        else:
-            r["exclusions"] = s["excluded"]
-        return r
+        return result(s["passed"], len(s["failed"]), len(s["skipped"]), failures=s["failed"],
+                      exclusions=s["excluded"], skips=s["skipped"])
     parse.summary = f"build/cctest/{name}.summary.json"
     return parse
 
@@ -276,7 +272,7 @@ for _id, _env, _what in (("cc-c-torture", "", "GNU as/ld"), ("cc-c-torture-n2d",
            for k in range(1, 5)])
 suite("cc-csmith", L_CC, "400 Csmith programs (seeds 1, 1001, 2001, 3001; 100 each)",
       "RISC-V GCC under QEMU (checksums)", CC,
-      [(f"seed{s}", f"{CCT}cc/tests/run-csmith 100 {s}", 900, cc_summary("csmith", skip_excluded=True))
+      [(f"seed{s}", f"{CCT}cc/tests/run-csmith 100 {s}", 900, cc_summary("csmith"))
        for s in (1, 1001, 2001, 3001)], unit="programs")
 suite("cc-abi", L_CC, "generated caller/callee pairs mixed with GCC objects", "RISC-V GCC", CC,
       [("gnu", CCT + "cc/tests/run-abi 20 500", 600, cc_summary("abi")),

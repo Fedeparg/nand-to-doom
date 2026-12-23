@@ -178,8 +178,10 @@ def read_exclusions(path):
     return ex
 
 
-def report(suite, results, judge, excluded, verbose=True):
-    """judge(name, result) -> None if passed, else a reason."""
+def report(suite, results, judge, excluded, skipped=None, verbose=True):
+    """judge(name, result) -> None if passed, else a reason. excluded: {name: reason}, decided in
+    advance; skipped: the same, for what turned out at run time to have no reference."""
+    skipped = skipped or {}
     fails = []
     for name in sorted(results):
         why = judge(name, results[name])
@@ -189,11 +191,12 @@ def report(suite, results, judge, excluded, verbose=True):
         for name, why in fails:
             print(f"FAIL {name}: {why}")
     print(f"{suite}: {len(results) - len(fails)} passed, {len(fails)} failed, "
-          f"{len(excluded)} excluded")
+          f"{len(excluded)} excluded" + (f", {len(skipped)} skipped" if skipped else ""))
     os.makedirs(os.path.join(TOP, "build/cctest"), exist_ok=True)
     json.dump({"suite": suite, "passed": len(results) - len(fails),
                "failed": [list(f) for f in fails],
-               "excluded": [list(e) for e in sorted(excluded.items())]},
+               "excluded": [list(e) for e in sorted(excluded.items())],
+               "skipped": [list(e) for e in sorted(skipped.items())]},
               open(os.path.join(TOP, f"build/cctest/{suite}.summary.json"), "w"), indent=1)
     return 1 if fails else 0
 

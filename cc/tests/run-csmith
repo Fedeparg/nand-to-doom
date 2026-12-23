@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
 """Random differential testing: Csmith programs compiled by ncc1 and by the RISC-V GCC
 must print the same checksum. usage: run-csmith [count [first-seed]]
-Programs on which the reference itself times out are skipped.
-With --float (every fourth seed) Csmith may convert an out-of-range constant to a small
-integer type, which C leaves undefined: GCC saturates constants but truncates at run time,
-ncc1 truncates in both cases. Seed 1043 fails for that reason."""
+Programs on which the reference itself times out are skipped; exclude-csmith.txt lists those
+with undefined behaviour. With --float (every fourth seed) Csmith may convert an out-of-range
+constant to a small integer type: GCC saturates constants but truncates at run time, ncc1
+truncates in both cases. To check such a program (add -fpermissive if a pointer type is in the way):
+  gcc -O1 -w -funsigned-char -ffp-contract=off -fsanitize=undefined,float-cast-overflow"""
 import os
 import shutil
 import subprocess
 import sys
 
-from harness import TOP, describe, dk, report, run_tests
+from harness import HERE, TOP, describe, dk, read_exclusions, report, run_tests
 
 count = int(sys.argv[1]) if len(sys.argv) > 1 else 50
 seed = int(sys.argv[2]) if len(sys.argv) > 2 else 1
@@ -25,8 +26,18 @@ seq {seed} {seed + count - 1} | xargs -P3 -I@ sh -c 'case $((@ % 4)) in
 timeout 20 csmith --seed @ $o -o s@.c'
 """)
 subprocess.check_call([dk(), "sh", gen + "/gen.sh"], cwd=TOP)
+excluded = {n: why for n, why in read_exclusions(os.path.join(HERE, "exclude-csmith.txt")).items()
+            if os.path.exists(f"{gen}/{n}.c")}
 tests = [{"name": f"s{s}", "srcs": [f"{gen}/s{s}.c"], "flags": ["-I", gen + "/include"], "timeout": 10}
-         for s in range(seed, seed + count) if os.path.exists(f"{gen}/s{s}.c")]
+         for s in range(seed, seed + count) if os.path.exists(f"{gen}/s{s}.c") and f"s{s}" not in excluded]
+# Instead of an excluded program that only takes too long: the same one with fewer rounds of its long loop.
+SHORT = {"s3036": ("uint32_t l_518 = 0x08BB041CL;", "uint32_t l_518 = 0xFFFFFF00L;")}
+for n in sorted(set(SHORT) & set(excluded)):
+    text = open(f"{gen}/{n}.c").read()
+    if text.count(SHORT[n][0]) != 1:
+        sys.exit(f"run-csmith: {n}.c is not the program that SHORT was written for")
+    open(f"{gen}/{n}-short.c", "w").write(text.replace(*SHORT[n]))
+    tests.append({"name": n + "-short", "srcs": [f"{gen}/{n}-short.c"], "flags": ["-I", gen + "/include"], "timeout": 10})
 res = run_tests("csmith", tests, reference=True)
 skipped = {n: "reference: " + describe(r["ref"]) for n, r in res.items()
            if r["ref"]["stage"] != "run" or r["ref"]["rc"]}
@@ -40,4 +51,4 @@ def judge(name, r):
     return None if r["out"] == r["ref"]["out"] else f"got {r['out'].strip()} want {r['ref']['out'].strip()}"
 
 
-sys.exit(report("csmith", res, judge, skipped))
+sys.exit(report("csmith", res, judge, excluded, skipped))
