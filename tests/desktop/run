@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The desktop on our kernel, end to end: run [-v]
 
-Boots the staging tree build/target/root, or $ROOTFS (make -C desktop install, and user, fs, kernel) on the
+Boots the staging tree $N2D_TDIR/root, or $ROOTFS (make -C desktop install, and user, fs, kernel) on the
 emulator with --deterministic, so that the same script of input events always gives the same
 run. Where a step needs to know what is on the screen, the machine is started again with the
 script so far and `wmctl dump` typed on the serial line; the script then grows. What is checked:
@@ -23,6 +23,7 @@ from desk import Dump, Failure, Input  # noqa: E402
 
 BUILD = os.path.join(HERE, "../../build")
 EMU = os.environ.get("N2D_EMU", os.path.join(HERE, "../../target/release/n2d-emu"))
+TDIR = os.environ.get("N2D_TDIR", BUILD + "/target")
 SHOTS = os.path.join(BUILD, "desktop-shots")
 HZ = 50_000_000
 SECOND = HZ
@@ -37,12 +38,12 @@ class Machine(Input):
         self.t = 0
         self.commands = 0
         tree = work + "/tree"
-        shutil.copytree(os.environ.get("ROOTFS", BUILD + "/target/root"), tree, symlinks=True)
+        shutil.copytree(os.environ.get("ROOTFS", TDIR + "/root"), tree, symlinks=True)
         self.doom = os.path.exists(tree + "/bin/doom")
         open(tree + "/etc/desktop.conf", "w").write(CONF)
         open(tree + "/etc/start-desktop", "w").close()
         self.disk = work + "/disk.img"
-        subprocess.run([f"{BUILD}/host/bin/mkdisk", "-k", f"{BUILD}/target/kernel.elf", "-s", "80" if self.doom else "24", "-o", self.disk], check=True)
+        subprocess.run([f"{BUILD}/host/bin/mkdisk", "-k", f"{TDIR}/kernel.elf", "-s", "80" if self.doom else "24", "-o", self.disk], check=True)
         subprocess.run([f"{BUILD}/fs/bin/mkfs.n2fs", "-d", tree, self.disk], check=True, stdout=subprocess.DEVNULL)
 
     def line(self, text, gap):
@@ -61,7 +62,7 @@ class Machine(Input):
         if self.t > LIMIT * SECOND:
             raise Failure("the script is too long")
         open(self.work + "/events", "w").write("\n".join(self.script) + "\n")
-        r = subprocess.run([EMU, "--deterministic", "--fast", "--net", "--snapshot", "--timebase", str(HZ), "--rom", BUILD + "/target/rom.bin",
+        r = subprocess.run([EMU, "--deterministic", "--fast", "--net", "--snapshot", "--timebase", str(HZ), "--rom", TDIR + "/rom.bin",
                             "--disk", self.disk, "--events", self.work + "/events", "--max-instr", str(self.t),
                             "--screenshot", self.work + "/shot.ppm"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                            stderr=subprocess.PIPE, timeout=300)

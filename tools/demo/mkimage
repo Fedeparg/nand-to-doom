@@ -26,7 +26,9 @@ for p in hello ktest ttytest intest; do
 done
 mkdir -p "$tree/usr/src"
 tools/demo/srclist | tar -cf - -T - | tar -xf - -C "$tree/usr/src"
-# Doom is in the staging tree already, where `make -C ports/doom install` puts it.
+# The desktop and Doom are in the staging tree already, where `make -C desktop install` and
+# `make -C ports/doom install` put them. The console is what boots; to start the desktop, type
+# `desktop &`, or `touch /etc/start-desktop` for every later start (user/etc/rc).
 
 # In MiB: the tree and a quarter more, plus room for the kernel and the user's files.
 mib=$(du -sm --apparent-size "$tree" | cut -f1)
