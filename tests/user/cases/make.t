@@ -141,3 +141,7 @@ printf 'V = sub\nall:\n\t@echo $(V) $(W)\n' > sub/Makefile
 printf 'all:\n\t@$(MAKE) --no-print-directory -C sub\n' > Makefile
 make --no-print-directory; make --no-print-directory V=cli 'W=two words'
 make --no-print-directory -s V=x; MAKEFLAGS= make --no-print-directory
+#### make-what-if
+echo x > in
+printf 'out: in\n\t@echo build; touch out\n' > Makefile
+make; make; make -W in; make -n -W in

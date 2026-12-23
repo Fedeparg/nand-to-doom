@@ -1470,12 +1470,18 @@ static int read_makefile(const char *path, int optional)
 
 static int commands_run;
 
+static struct vec what_if;      /* -W: files to take as just changed */
+
 static int file_time(const char *name, long long *t)
 {
     struct stat st;
+    int i;
     if (stat(name, &st))
         return 0;
     *t = (long long)st.st_mtime;
+    for (i = 0; i < what_if.n; i++)
+        if (!strcmp(name, what_if.v[i]))
+            *t = 0x7fffffffffffLL;
     return 1;
 }
 
@@ -1861,14 +1867,14 @@ int main(int argc, char **argv, char **envp)
                     continue;
                 if (!strcmp(a, "--"))
                     continue;
-                usage("[-BeiknsS] [-C dir] [-f file] [VAR=value...] [target...]");
+                usage("[-BeiknsS] [-C dir] [-f file] [-W file] [VAR=value...] [target...]");
             }
             for (o = a + 1; *o; o++) {
-                if (*o == 'C' || *o == 'f') {
+                if (*o == 'C' || *o == 'f' || *o == 'W') {
                     const char *arg = o[1] ? o + 1 : (i + 1 < argc ? argv[++i] : NULL);
                     if (!arg)
                         usage("[options] [target...]");
-                    vec_add(*o == 'C' ? &dirs : &files, xstrdup(arg));
+                    vec_add(*o == 'C' ? &dirs : *o == 'W' ? &what_if : &files, xstrdup(arg));
                     break;
                 }
                 if (letter_option(*o))
@@ -1882,7 +1888,7 @@ int main(int argc, char **argv, char **envp)
                         i++;
                     break;
                 default:
-                    usage("[-BeiknsS] [-C dir] [-f file] [VAR=value...] [target...]");
+                    usage("[-BeiknsS] [-C dir] [-f file] [-W file] [VAR=value...] [target...]");
                 }
             }
         } else if (strchr(a, '=')) {
