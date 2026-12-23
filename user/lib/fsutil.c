@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "fsutil.h"
@@ -21,6 +22,20 @@ int list_names(const char *dir, struct vec *out)
             vec_add(out, xstrdup(e->d_name));
     closedir(d);
     vec_sort(out);
+    return 0;
+}
+
+static int preserve(const char *to, const struct stat *st)
+{
+    struct timespec ts[2];
+
+    ts[0].tv_sec = st->st_atime;
+    ts[1].tv_sec = st->st_mtime;
+    ts[0].tv_nsec = ts[1].tv_nsec = 0;
+    if (chmod(to, st->st_mode & 07777) || utimensat(AT_FDCWD, to, ts, 0)) {
+        warn_errno(to);
+        return 1;
+    }
     return 0;
 }
 
@@ -103,13 +118,17 @@ int copy_tree(const char *from, const char *to, int flags)
             free(t);
         }
         vec_free(&names);
+        if (flags & COPY_PRESERVE)
+            status |= preserve(to, &st);
         return status;
     }
     if (S_ISCHR(st.st_mode) && (flags & COPY_RECURSIVE)) {
         warn("%s: device not copied", from);
         return 1;
     }
-    return copy_file(from, to, (unsigned)st.st_mode);
+    if (copy_file(from, to, (unsigned)st.st_mode))
+        return 1;
+    return (flags & COPY_PRESERVE) && S_ISREG(st.st_mode) ? preserve(to, &st) : 0;
 }
 
 int remove_tree(const char *path, int force)

@@ -258,6 +258,7 @@ def console(work, kernel_dir, rootfs):
 
 
 def main():
+    os.umask(0o022)             # as the host suite: the guest has no umask
     kernel_dir, rootfs, only = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2]), sys.argv[3:]
     work = tempfile.mkdtemp(prefix="n2duser")
     try:
