@@ -2,6 +2,7 @@
 use n2d_defs::*;
 use n2d_emu::elf::Elf;
 use n2d_emu::machine::{EVENT_INPUT, EVENT_UART};
+use n2d_emu::net::HostAccess;
 use n2d_emu::{Config, Machine, Status};
 use std::fs::{File, OpenOptions};
 use std::io::{BufWriter, IsTerminal, Read, Seek, SeekFrom, Write};
@@ -24,9 +25,12 @@ usage: n2d-emu [options]              run the whole machine
   --trace FILE      write the execution trace (slow)
   --deterministic   fixed clock, standard input not connected
   --net             plug in a network: gateway, DHCP, DNS and a small web server at 10.0.2.2.
-                    Unless --deterministic, the guest can also reach the host's network;
-                    port P of 10.0.2.2 is port P of the host's 127.0.0.1 (80 is built in).
-                    While such a connection is open --fast has no effect
+                    The guest reaches nothing else unless one of the next two opens it
+  --net-host PORT,...  port PORT of 10.0.2.2 is port PORT of the host's 127.0.0.1, TCP and UDP
+                    (TCP 80 and UDP 53 and 67 stay built in). Implies --net
+  --net-lan         the guest can connect to other machines, as the host would, and resolve their
+                    names. Never to the host itself or to link-local addresses. Implies --net.
+                    Neither works with --deterministic; --fast has no effect during connections
   --events SCRIPT   scheduled input events, see below
   --screenshot OUT  write the last presented frame as PPM at exit
   --tohost          stop when the ELF's `tohost` symbol is written (riscv-tests convention)
@@ -73,6 +77,7 @@ struct Options {
     trace: Option<String>,
     deterministic: bool,
     net: bool,
+    access: HostAccess,
     events: Option<String>,
     screenshot: Option<String>,
     tohost: bool,
@@ -110,6 +115,16 @@ fn main() {
             "--trace" => o.trace = Some(text()),
             "--deterministic" => o.deterministic = true,
             "--net" => o.net = true,
+            "--net-host" => {
+                o.net = true;
+                for p in text().split(',') {
+                    match number(p).and_then(|n| u16::try_from(n).ok()) {
+                        Some(n @ 1..) => o.access.ports.push(n),
+                        _ => die(format!("--net-host: bad port `{p}`")),
+                    }
+                }
+            }
+            "--net-lan" => (o.net, o.access.lan) = (true, true),
             "--events" => o.events = Some(text()),
             "--screenshot" => o.screenshot = Some(text()),
             "--tohost" => o.tohost = true,
@@ -198,7 +213,10 @@ impl Session {
         };
         let mut m = Machine::new(config).unwrap_or_else(|| die("out of memory"));
         if o.net {
-            m.plug_gateway(true);
+            if o.deterministic && (o.access.lan || !o.access.ports.is_empty()) {
+                die("--net-host and --net-lan cannot be used with --deterministic");
+            }
+            m.plug_gateway(o.access.clone());
         }
         let mut tohost = None;
         if let Some(p) = &o.rom {
