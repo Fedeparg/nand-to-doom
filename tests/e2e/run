@@ -57,6 +57,11 @@ class Page:
             else:
                 self.key(c, "", 0, c)
 
+    def compose(self, accent, text):
+        """An accent typed with two keys, as the browser's text input sees it."""
+        self.chrome.call("Input.imeSetComposition", text=accent, selectionStart=len(accent), selectionEnd=len(accent))
+        self.chrome.call("Input.insertText", text=text)
+
     def command(self, line, timeout=30):
         """Type a shell line; return what the console shows from its echo to the next prompt."""
         mark = len(self.js(CONSOLE))
@@ -173,7 +178,7 @@ def introduction(page):
 def scenario(page, url):
     page.chrome.open(url)
     boot(page)
-    if page.js("document.activeElement.id") != "console":
+    if page.js("document.activeElement.id") != "console-keys":
         raise Failure("the console does not have the keyboard at boot")
     step("boot to the shell prompt")
 
@@ -205,6 +210,20 @@ def scenario(page, url):
         raise Failure(f"Backspace: got {page.js(f'{CONSOLE}.slice({mark})')!r}")
     step("Backspace edits the line")
 
+    got = page.command("echo ñandú ¿¡ ç€")
+    if got != "echo ñandú ¿¡ ç€\nñandú ¿¡ ç€\n" + PROMPT:
+        raise Failure(f"characters outside ASCII: got {got!r}")
+    mark = len(page.js(CONSOLE))
+    page.type("echo ")
+    page.compose("´", "é")
+    page.type("ñ")
+    page.key("Backspace", "Backspace", 8)
+    page.type("!")
+    page.command("")
+    if not page.js(f"{CONSOLE}.slice({mark})").startswith("echo é!\né!\n"):
+        raise Failure(f"an accent, and Backspace over ñ: got {page.js(f'{CONSOLE}.slice({mark})')!r}")
+    step("letters outside ASCII, a composed accent, and Backspace over one of them")
+
     page.expect("the speed readout", 'document.getElementById("speed").textContent.includes("% of real time")', 5)
     page.chrome.screenshot(os.path.join(OUT, "shell.png"))
     step("screenshot build/e2e/shell.png")
@@ -221,7 +240,7 @@ def scenario(page, url):
     if "# 0 failed" not in got:
         raise Failure(f"ktest fb: {got!r}")
     page.expect("the canvas", '!document.getElementById("display").hidden', 5)
-    if page.js("document.activeElement.id") != "console":
+    if page.js("document.activeElement.id") != "console-keys":
         raise Failure("the canvas took the keyboard from a user who was typing")
     step("the canvas appears once the guest presents a frame")
 
@@ -232,7 +251,7 @@ def scenario(page, url):
     time.sleep(0.5)  # it must have opened /dev/input before the events are sent
     x, y = page.click_on("screen")
     events = lambda pattern: f"/event {pattern}/.test({CONSOLE}.slice({mark}))"
-    page.expect("the screen to have the focus", 'document.activeElement.id === "screen"', 5)
+    page.expect("the screen to have the focus", 'document.activeElement.id === "screen-keys"', 5)
     page.expect("pointer lock on the canvas", 'document.pointerLockElement?.id === "screen"', 5)
     page.mouse("mouseMoved", x + 7, y + 5)
     page.expect("a mouse move in the guest", events("03007005"), 10)
@@ -242,8 +261,16 @@ def scenario(page, url):
     page.expect("a button press in the guest", events("04000100"), 10)
     page.expect("a button release in the guest", events("04000000"), 10)
     step("pointer lock: mouse motion and buttons reach the guest")
-    page.key("a", "KeyA", 65, "a")
-    page.expect("the A key in the guest", events("01000004"), 10)
+    down = {"key": "a", "code": "KeyA", "windowsVirtualKeyCode": 65}
+    page.chrome.call("Input.dispatchKeyEvent", type="keyDown", text="a", **down)
+    page.expect("the A key in the guest, after what it types", events("06000061\\nevent 01000004"), 10)
+    page.mouse("mousePressed", x + 7, y + 5, button="left", buttons=1, clickCount=1)
+    page.mouse("mouseReleased", x + 7, y + 5, button="left", clickCount=1)
+    page.expect("a click", f"{CONSOLE}.slice({mark}).split('event 04000000').length === 3", 10)
+    if page.js(events("02000004")):
+        raise Failure("a click let go of a key that is held")
+    page.chrome.call("Input.dispatchKeyEvent", type="keyUp", **down)
+    page.expect("the A key's release", events("02000004"), 10)
     page.key("Escape", "Escape", 27)
     page.expect("intest to end", f"{CONSOLE}.slice({mark}).includes('intest: done') && {CONSOLE}.endsWith({json.dumps(PROMPT)})", 10)
     step("keyboard events reach the guest from the canvas")

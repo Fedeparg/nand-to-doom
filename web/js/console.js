@@ -1,6 +1,8 @@
 // Serial console: a plain text pane that understands CR, BS, TAB, the ANSI sequences a line editor
 // and `clear` use (cursor left/right, erase line, erase screen, reset); colours are ignored.
 
+import { textOf, Typing } from "./typing.js";
+
 const MAX_LINES = 2000;
 
 const KEYS = {
@@ -10,8 +12,9 @@ const KEYS = {
 };
 
 export class SerialConsole {
-  constructor(element) {
+  constructor(element, keys) {
     this.element = element;
+    this.keys = keys; // the element that has the keyboard: typing.js
     this.done = document.createTextNode(""); // finished lines
     this.live = document.createTextNode(""); // line being written, left of the cursor
     this.after = document.createTextNode(""); // and right of it
@@ -26,26 +29,47 @@ export class SerialConsole {
     this.decoder = new TextDecoder();
     this.encoder = new TextEncoder();
     this.typed = [];
-    element.addEventListener("keydown", (e) => this.key(e));
-    element.addEventListener("paste", (e) => {
-      e.preventDefault();
-      this.type(e.clipboardData.getData("text").replace(/\r?\n/g, "\r"));
+    new Typing(keys, { down: (e, text) => this.key(e, text), composed: (text) => this.type(text) });
+    // The text can be selected: only a click that selects nothing passes the keyboard on. A key pressed
+    // while the selection has the keyboard is typed all the same, unless it copies.
+    element.addEventListener("mouseup", () => {
+      if (!String(getSelection())) this.focus();
     });
+    element.addEventListener("keydown", (e) => {
+      if (!this.key(e, textOf(e))) return;
+      e.preventDefault();
+      this.focus();
+    });
+    for (const target of [element, keys]) {
+      target.addEventListener("paste", (e) => {
+        e.preventDefault();
+        this.type(e.clipboardData.getData("text").replace(/\r?\n/g, "\r"));
+      });
+    }
   }
 
-  key(e) {
-    if (e.metaKey || e.altKey || e.isComposing) return;
-    let text = KEYS[e.key];
-    if (e.ctrlKey) {
-      // Paste, and copy (Ctrl-Shift-C, or Ctrl-C with a selection), stay with the browser.
-      if (e.key === "v" || e.key === "V" || e.key === "C" || (e.key === "c" && String(getSelection()))) return;
-      text = /^[a-z[\]\\]$/i.test(e.key) ? String.fromCharCode(e.key.toUpperCase().charCodeAt(0) & 31) : undefined;
-    } else if ([...e.key].length === 1) {
-      text = e.key;
+  focus() {
+    this.keys.focus({ preventScroll: true });
+  }
+  get focused() {
+    return document.activeElement === this.keys || document.activeElement === this.element;
+  }
+
+  // A keydown, and the character that it types (typing.js). Returns true if it was for the machine.
+  key(e, character) {
+    if (character === "") return false; // more to come
+    let text = character ?? KEYS[e.key];
+    if (character === null) {
+      if (e.metaKey || e.altKey) return false;
+      if (e.ctrlKey) {
+        // Paste, and copy (Ctrl-Shift-C, or Ctrl-C with a selection), stay with the browser.
+        if (e.key === "v" || e.key === "V" || e.key === "C" || (e.key === "c" && String(getSelection()))) return false;
+        text = /^[a-z[\]\\]$/i.test(e.key) ? String.fromCharCode(e.key.toUpperCase().charCodeAt(0) & 31) : undefined;
+      }
     }
-    if (text === undefined) return;
-    e.preventDefault();
+    if (text === undefined) return false;
     this.type(text);
+    return true;
   }
 
   type(text) {

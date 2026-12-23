@@ -7,13 +7,15 @@
 import { AudioOut } from "./audio.js";
 import { SerialConsole } from "./console.js";
 import { EscapeRule, SETTLE } from "./escape.js";
-import { buttonEvent, hidUsage, keyEvent, moveEvents, wheelEvent } from "./keys.js";
+import { buttonEvent, hidUsage, keyEvent, moveEvents, NO_KEY, textEvent, typesText, wheelEvent } from "./keys.js";
 import { Machine, STATUS } from "./machine.js";
 import { fit } from "./scale.js";
+import { Typing } from "./typing.js";
 
 const $ = (id) => document.getElementById(id);
 const screen = $("screen");
-const serial = new SerialConsole($("console"));
+const screenKeys = $("screen-keys"); // has the keyboard on behalf of the canvas: typing.js
+const serial = new SerialConsole($("console"), $("console-keys"));
 const audio = new AudioOut();
 const query = new URLSearchParams(location.search);
 
@@ -143,7 +145,7 @@ class Runner {
         this.frameSeq = 0;
         this.releaseMouse();
         showDisplay(false);
-        serial.element.focus();
+        serial.focus();
         this.window = { start: performance.now(), busy: 0, mtime: 0 };
         this.debt = 0;
         return;
@@ -167,7 +169,7 @@ class Runner {
       if (this.frameSeq === 0) {
         showDisplay(true);
         // A guest that draws at once wants the keyboard; a user already typing keeps it.
-        if (!serial.used && document.activeElement === serial.element) screen.focus();
+        if (!serial.used && serial.focused) screenKeys.focus({ preventScroll: true });
       }
       this.frameSeq = seq;
       this.blit();
@@ -211,20 +213,42 @@ class Runner {
 function connectInput(runner) {
   const m = runner.machine;
   const held = new Set();
-  const key = (e, down) => {
+  // The key's position, preceded by the character that it types if it types one.
+  const press = (usage, text) => {
+    if (text !== null) m.input(textEvent(text));
+    m.input(keyEvent(usage, true));
+  };
+  const down = (e, text) => {
+    const usage = hidUsage(e.code);
+    if (usage === undefined) {
+      if (text) composed(text); // a key that is on no keyboard, as those of a telephone
+      return Boolean(text);
+    }
+    // Inside a composition Backspace, Enter and the arrows work on that, not on the machine.
+    if (text === "" && !typesText(usage)) return false;
+    // Its press may have been kept by the browser and sent by the rule below.
+    if (e.code === "Escape" && e.repeat) return true;
+    if (held.has(usage)) return true; // auto-repeat
+    held.add(usage);
+    // Ctrl and a letter: the letter of the user's layout, which may be elsewhere on ours.
+    const shortcut = e.ctrlKey && !e.altKey && /^[a-z]$/i.test(e.key) ? e.key.toLowerCase() : null;
+    press(usage, text ?? shortcut);
+    return true;
+  };
+  const up = (e) => {
     const usage = hidUsage(e.code);
     if (usage === undefined) return;
     e.preventDefault();
-    // Its press may have been kept by the browser and sent by the rule below.
-    if (e.code === "Escape" && e.repeat) return;
-    if (down === held.has(usage)) return; // auto-repeat, or a release we already sent
-    if (down) held.add(usage);
-    else held.delete(usage);
-    m.input(keyEvent(usage, down));
+    if (held.delete(usage)) m.input(keyEvent(usage, false)); // else a release we already sent
   };
-  screen.addEventListener("keydown", (e) => key(e, true));
-  screen.addEventListener("keyup", (e) => key(e, false));
-  screen.addEventListener("blur", () => {
+  const composed = (text) => {
+    for (const character of text) {
+      press(NO_KEY, character);
+      m.input(keyEvent(NO_KEY, false));
+    }
+  };
+  new Typing(screenKeys, { down, up, composed });
+  screenKeys.addEventListener("blur", () => {
     for (const usage of held) m.input(keyEvent(usage, false));
     held.clear();
   });
@@ -252,6 +276,8 @@ function connectInput(runner) {
   };
   const BUTTONS = [0, 2, 1]; // DOM left, middle, right -> guest left 0, right 1, middle 2
   screen.addEventListener("mousedown", (e) => {
+    e.preventDefault(); // it would take the keyboard away for a moment, and held keys would be let go
+    screenKeys.focus({ preventScroll: true });
     if (!locked()) {
       // The first click only captures the mouse.
       Promise.resolve(screen.requestPointerLock()).catch(() => {});
@@ -275,7 +301,7 @@ function connectInput(runner) {
 
   const buttons = new Set();
   const showFocus = () => {
-    const to = document.activeElement === screen ? "screen" : document.activeElement === serial.element ? "serial console" : null;
+    const to = document.activeElement === screenKeys ? "screen" : serial.focused ? "serial console" : null;
     $("focus").textContent = locked() ? "mouse captured (Esc releases)" : to ? `keyboard → ${to}` : "";
   };
   document.addEventListener("focusin", showFocus);
@@ -320,7 +346,7 @@ async function main() {
   }
   const runner = new Runner(machine);
   connectInput(runner);
-  serial.element.focus();
+  serial.focus();
   window.n2d = { machine, runner, serial, audio }; // for the browser console and the tests
   runner.start();
 }

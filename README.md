@@ -10,7 +10,8 @@ contains the game too: type `doom`. `desktop &` starts the desktop.
 
 ![The kernel's shell running in the browser tab](docs/img/shell.png)
 
-More pictures: [Doom in the page](docs/img/doom-browser.png), the [desktop](docs/img/desktop.png), its
+More pictures: [Doom in the page](docs/img/doom-browser.png), the [desktop](docs/img/desktop-browser.png) there and
+[on its own](docs/img/desktop.png), its
 [editor](docs/img/editor.png) and [web browser](docs/img/browser.png), and
 [Doom on the simulated circuit](docs/img/doom-circuit.png).
 
@@ -96,7 +97,10 @@ reload, so there it lasts until then).
 In the page, click the console to type into the serial port. `help` repeats the introduction that is shown at
 boot; try `ls /bin`, `echo hi | cat`. The screen appears when a program presents a frame (`ktest fb` does); click it to
 give it the keyboard and capture the mouse (`intest` prints the events, Escape ends it). Esc releases the mouse and
-reaches the machine as well.
+reaches the machine as well: Doom opens its menu, and on the desktop the window in front gets an Esc too.
+
+Your own keyboard layout works without configuration, on the console and on the desktop: `ñ`, `ç`, accents
+typed with two keys, the symbols behind AltGr or the Mac's Option. Games go by the position of the keys.
 
 `tools/heavy` is for the shared development machine: it queues for one of three slots and caps memory and CPU
 through `systemd-run --user`. On a machine of your own, leave out `tools/heavy timeout N` from any command in
