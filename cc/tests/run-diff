@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+"""Differential runs of self-contained C programs (each prints a transcript).
+usage: run-diff [--ref] [--keep] file.c...
+Every program is compiled by ncc1 with each flag set below; all transcripts must be
+equal and the exit status 0. --ref also compiles with the reference GCC (container) and
+compares with it. Used by the review generators in cc/tests/gen/."""
+import os
+import sys
+
+import harness
+
+FLAGSETS = ["-O0", "-O1", "-O2", "-O2 -regs=2", "-O1 -regs=3"]
+args = sys.argv[1:]
+ref = "--ref" in args
+files = [a for a in args if not a.startswith("-")]
+tests = [{"name": os.path.basename(f)[:-2], "srcs": [os.path.abspath(f)], "timeout": 20} for f in files]
+outs = {}
+for k, fl in enumerate(FLAGSETS):
+    harness.CFLAGS = fl.split()
+    outs[fl] = harness.run_tests("diff", tests, reference=ref and k == 0)
+bad = 0
+for t in tests:
+    n = t["name"]
+    base = outs[FLAGSETS[0]][n]
+    want = base["ref"] if "ref" in base else base
+    wname = "gcc" if "ref" in base else FLAGSETS[0]
+    if want["stage"] != "run" or want["rc"]:
+        print(f"SKIP {n}: {wname}: {harness.describe(want)}")
+        if wname == "gcc":
+            continue
+    for fl in FLAGSETS:
+        r = outs[fl][n]
+        if r["stage"] != "run" or r["rc"] != want["rc"] or r["out"] != want["out"]:
+            bad += 1
+            why = harness.describe(r)
+            if r["stage"] == "run":
+                for i, (a, b) in enumerate(zip(r["out"].split("\n"), want["out"].split("\n"))):
+                    if a != b:
+                        why = f"line {i + 1}: got '{a}' want '{b}' ({wname})"
+                        break
+            print(f"FAIL {n} [{fl}]: {why}")
+print(f"diff: {len(tests)} programs, {bad} mismatches")
+sys.exit(1 if bad else 0)
