@@ -782,6 +782,47 @@ def files(d, tmp):
 
 
 @desktop()
+def files_asked_about(d, tmp):
+    """What is deleted, renamed or copied is what the question names, whatever is chosen meanwhile."""
+    os.mkdir(d.home + "/sub")
+    for name in "a", "b", "c", "d", "sub/a", "sub/b":
+        open(f"{d.home}/{name}", "w").write(name)
+
+    def ask(name, item, question):
+        d.click(d.see("row", name))
+        d.menu("File", item)
+        d.see("question", re.compile(question))
+    d.ctl("run", "files")
+    ask("a", "Delete", "Delete a")
+    d.click(d.see("row", "sub/"))
+    d.menu("File", "Copy...")                               # this asks nothing: the question stays
+    d.see("label", re.compile("cannot be copied"))
+    d.click(d.see("row", "b"))
+    d.click(d.see("button", "Delete"))
+    d.gone("question")
+    d.see("row", "b")
+    equal(sorted(os.listdir(d.home)), ["b", "c", "d", "sub"], "files after deleting a")
+    ask("b", "Rename...", "New name")
+    d.click(d.see("row", "c"))
+    d.click(d.see("field", "b"))
+    d.key("ctrl+a")
+    d.type("new\n")
+    d.see("row", "new")
+    equal(sorted(os.listdir(d.home)), ["c", "d", "new", "sub"], "files after renaming b")
+    ask("d", "Copy...", "Copy to")
+    row = d.see("row", "sub/")
+    d.click(row)
+    d.button(1)
+    d.button(0)
+    d.see("row", "a")                                       # another directory
+    d.click(d.see("field", "d"))
+    d.key("ctrl+a")
+    d.type("copy\n")
+    d.see("row", "copy")
+    equal(open(d.home + "/sub/copy").read(), "d", "the copy of d")
+
+
+@desktop()
 def rude_programs(d, tmp):
     """Neither nonsense nor a program that hangs or dies disturbs the server."""
     d.ctl("run", "about")
