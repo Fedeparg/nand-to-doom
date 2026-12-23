@@ -78,6 +78,16 @@ static int copy_file(const char *from, const char *to, unsigned mode)
     return status;
 }
 
+char *path_into(const char *dir, const char *path)
+{
+    char *last = path_last(path), *r;
+
+    /* the contents of "." and ".." go straight into dir, not into dir/.. */
+    r = !strcmp(last, ".") || !strcmp(last, "..") ? xstrdup(dir) : path_join(dir, last);
+    free(last);
+    return r;
+}
+
 static int same_file(const struct stat *a, const struct stat *b)
 {
     return a->st_dev == b->st_dev && a->st_ino == b->st_ino;

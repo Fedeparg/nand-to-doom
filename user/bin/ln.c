@@ -6,6 +6,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "fsutil.h"
 #include "util.h"
 
 int main(int argc, char **argv)
@@ -36,7 +37,7 @@ int main(int argc, char **argv)
     if (argc - i > 1)
         argc--;
     for (; i < argc; i++) {
-        char *name = into ? path_join(last, path_base(argv[i])) : xstrdup(last);
+        char *name = into ? path_into(last, argv[i]) : xstrdup(last);
         struct stat from, to;
 
         if (force && !stat(name, &to)) {

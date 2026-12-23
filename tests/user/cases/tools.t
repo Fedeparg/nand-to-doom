@@ -188,3 +188,9 @@ rm -r top/sub; cp -r ./top/ top/k 2>/dev/null; echo $?; test -e top/k/top/k/top/
 cp -r top top 2>/dev/null; echo $?; test -e top/top/top/top; echo $?; cat top/f
 #### cp-dir-onto-file
 mkdir d; echo x > f; cp -r d f 2>/dev/null; echo $?; cat f
+#### trailing-slashes
+mkdir -p a/b t u; echo x > a/b/f; cp -r a/b/ t; find t | sort
+mv a/b// t/ 2>/dev/null; echo $?; mv a/b/ u; echo $?; find a u | sort
+cp -r u/. t/..; echo $?; ls
+# what GNU cp has copied when it notices depends on the order of the directory
+cd u; cp -r .. ../t 2>/dev/null; echo $?; cd ..; test -e t/t/t; echo $?; ls -a; find a u | sort
