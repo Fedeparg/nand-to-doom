@@ -5,8 +5,8 @@
 //! any, else in their scratch slots. Results used outside the block are compared with the previous value and,
 //! if different, stored and announced by setting flag bits, all inline.
 //!
-//! On other targets, or if the system refuses executable memory, `Code::new` returns None and the
-//! interpreter in `fast` does the same work.
+//! Only built for x86-64 Linux; `nojit` replaces it elsewhere. There, or if the system refuses executable
+//! memory, `Code::new` returns None and the interpreter in `fast` does the same work.
 
 use crate::fast::{Ins, Tape, K};
 use crate::sim::SparseMem;
@@ -22,7 +22,6 @@ pub(crate) struct Code {
 // SAFETY: the mapping is owned, and immutable once built.
 unsafe impl Send for Code {}
 
-#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
 mod sys {
     extern "C" {
         fn mmap(addr: *mut u8, len: usize, prot: i32, flags: i32, fd: i32, off: i64) -> *mut u8;
@@ -55,14 +54,6 @@ mod sys {
     pub unsafe fn unmap(p: *mut u8, len: usize) {
         munmap(p, len);
     }
-}
-
-#[cfg(not(all(target_arch = "x86_64", target_os = "linux")))]
-mod sys {
-    pub fn map(_: &[u8]) -> Option<*mut u8> {
-        None
-    }
-    pub unsafe fn unmap(_: *mut u8, _: usize) {}
 }
 
 impl Drop for Code {
@@ -468,7 +459,7 @@ impl Code {
     /// Compiles all blocks. The code keeps the addresses of `t.tables` and `mems`: neither may be reallocated
     /// while the code lives.
     pub fn new(t: &Tape, mems: &[SparseMem]) -> Option<Code> {
-        if !cfg!(all(target_arch = "x86_64", target_os = "linux")) || t.probe0 as usize * 8 > i32::MAX as usize {
+        if t.probe0 as usize * 8 > i32::MAX as usize {
             return None;
         }
         let mut asm = Asm { b: vec![] };

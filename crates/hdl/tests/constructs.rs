@@ -460,3 +460,30 @@ fn unused_signals_can_be_peeked() {
     let mut m = Both::src(src, "M");
     m.set("a", 5).is("dead", 15).is("w[1]", 16).set("a", 6).is("w[1]", 19).is("w", 0x1312);
 }
+
+#[test]
+fn loop_ranges() {
+    let src = "module M(out a: bits<8>, out b: bits<8>, out c: bits<8>, out d: [bits<4>; 4]) {
+          logic {
+            var x: bits<8> = 0; for i in 2..5 { x = x + i; } a = x;
+            var y: bits<8> = 0; for i in 2..=5 { y = y + i; } b = y;
+            var z: bits<8> = 1; for i in 5..5 { z = 99; } for i in 3..2 { z = 98; } for i in 5..=4 { z = 97; } c = z;
+          }
+          for i in 1..=4 { d[i - 1] = i; }
+        }";
+    Both::src(src, "M").is("a", 9).is("b", 14).is("c", 1).is("d", 0x4321);
+}
+
+/// Long chains on one value become table lookups in the fast simulator; overlapping arms must keep their priority.
+#[test]
+fn overlapping_arms_in_long_chains() {
+    let src = "module M(in x: bits<3>, out m: bits<4>, out i: bits<4>, out e: bits<4>) {
+          m = match x { 1 => 1, 1 | 2 => 2, 2 | 3 => 3, 3 | 4 | 1 => 4, _ => 5 };
+          i = if x == 1 { 1 } else if x == 1 || x == 2 { 2 } else if x == 2 || x == 3 { 3 } else if x == 3 || x == 4 { 4 } else { 5 };
+          logic { e = 9; if x == 6 { e = 1; } if x == 6 || x == 5 { e = 2; } if x == 5 || x == 0 { e = 3; } if x == 7 { e = 4; } }
+        }";
+    let mut b = Both::src(src, "M");
+    for (x, m, e) in [(0, 5, 3), (1, 1, 9), (2, 2, 9), (3, 3, 9), (4, 4, 9), (5, 5, 3), (6, 5, 2), (7, 5, 4)] {
+        b.set("x", x).is("m", m).is("i", m).is("e", e);
+    }
+}

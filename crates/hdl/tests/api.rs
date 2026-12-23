@@ -102,7 +102,7 @@ fn nhdl(args: &[&str]) -> (bool, String) {
 
 #[test]
 fn command_line() {
-    let tmp = std::env::temp_dir().join(format!("nhdl-test-{}", std::process::id()));
+    let tmp = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("command-line");
     std::fs::create_dir_all(&tmp).unwrap();
     let file = |n: &str, text: &str| {
         let p = tmp.join(n);
@@ -133,4 +133,40 @@ fn command_line() {
     let (ok, _) = nhdl(&["frobnicate"]);
     assert!(!ok);
     std::fs::remove_dir_all(&tmp).unwrap();
+}
+
+/// Compiles a module with a 6-word ROM initialised from a file with the given contents.
+fn rom(name: &str, hex: &str) -> Result<Design, String> {
+    let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("rom.hex"), hex).unwrap();
+    let src = dir.join("rom.nhdl");
+    // The path is relative to the source file, not to the working directory.
+    std::fs::write(&src, "module M(in a: bits<3>, out y: bits<12>) { mem m: [bits<12>; 6] = file(\"rom.hex\"); y = m[a]; }").unwrap();
+    n2d_hdl::compile_files(&[src], "M", &[]).map(|c| c.design)
+}
+
+#[test]
+fn memory_from_a_file() {
+    let d = std::sync::Arc::new(rom("rom-good", "// comment 999\n12 abc // 1 2 3\n@4 7\n8\n@1 FFF\n").unwrap());
+    let mut b = Both::new(&d);
+    for (a, v) in [(0, 0x12), (1, 0xFFF), (2, 0), (3, 0), (4, 7), (5, 8), (6, 0)] {
+        b.set("a", a).is("y", v);
+    }
+    check_equiv(&d, 200, 1);
+}
+
+#[test]
+fn bad_memory_files() {
+    for (name, hex, want) in [
+        ("rom-long", "1 2 3 4 5 6 7", "beyond the 6 words"),
+        ("rom-address", "@6 1", "beyond the 6 words"),
+        ("rom-wide", "1 1000", "wider than 12 bits"),
+        ("rom-digit", "1 xyz", "bad hexadecimal word"),
+    ] {
+        let e = rom(name, hex).map(|_| ()).unwrap_err();
+        assert!(e.contains("rom.hex") && e.contains(want), "{e}");
+    }
+    let e = n2d_hdl::compile_str("module M() { mem m: [bit; 4] = file(\"missing.hex\"); let x = m[0]; }", "M").map(|_| ()).unwrap_err();
+    assert!(e.contains("input.nhdl:1:") && e.contains("missing.hex"), "{e}");
 }

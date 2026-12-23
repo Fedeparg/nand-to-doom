@@ -14,6 +14,10 @@ pub mod fast;
 pub mod gates;
 pub mod gatesim;
 pub mod ir;
+#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+mod jit;
+#[cfg(not(all(target_arch = "x86_64", target_os = "linux")))]
+#[path = "nojit.rs"]
 mod jit;
 pub mod lexer;
 mod narrow;
