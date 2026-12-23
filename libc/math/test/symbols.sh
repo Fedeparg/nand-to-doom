@@ -24,4 +24,13 @@ if [ -n "$absent" ]; then
     echo "symbols: declared but not defined: $absent" >&2
     exit 1
 fi
+# the functions of <math.h> that nobody has written yet
+todo='(erf|erfc|lgamma|tgamma|fma)f?'
+sed -n 's/^[a-z][a-z_ ]* \**\([a-z0-9_]*\)(.*);.*/\1/p' "$5" | grep -vxE "$todo" |
+    sort -u > "$tmp/libc"
+absent=$(comm -23 "$tmp/libc" "$tmp/defm")
+if [ -n "$absent" ]; then
+    echo "symbols: declared by math.h but not defined: $absent" >&2
+    exit 1
+fi
 echo "symbols: $(wc -l < "$tmp/api") functions defined, nothing needed beyond libm, librt and mem*"

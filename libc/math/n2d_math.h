@@ -1,6 +1,6 @@
-/* What libm.a implements. Temporary stand-in for <math.h> (libc/include,
- * owned by the libc team): same names and FP_* values, to be reconciled at
- * merge. N2D_M(name) lets the host tests reach the functions under a prefix.
+/* What libm.a implements, for the library itself and its tests: programs use
+ * <math.h> (libc/include), which test/header.c checks against this file.
+ * N2D_M(name) lets the host tests reach the functions under a prefix.
  * errno is never set. */
 #ifndef N2D_MATH_H
 #define N2D_MATH_H

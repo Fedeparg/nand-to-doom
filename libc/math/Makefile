@@ -90,7 +90,8 @@ check-host: $(HOBJ)/host_test
 	$(PYTHON) -B test/adjudicate.py $(HOBJ)/samples > $(HOBJ)/check-exact.md
 
 check-target: $(TOBJ)/smoke.elf
-	sh test/symbols.sh "$(NM)" $(LIB) $(LIBRT) n2d_math.h
+	$(CC) $(TFLAGS) -I. -I../include -fsyntax-only test/header.c
+	sh test/symbols.sh "$(NM)" $(LIB) $(LIBRT) n2d_math.h ../include/math.h
 	$(QEMU) $(TOBJ)/smoke.elf
 
 check: check-gen check-host check-target
