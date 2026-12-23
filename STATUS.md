@@ -48,35 +48,26 @@ Updated by the orchestrator at every merge. A new session must be able to contin
 - Contracts v1 fixed: `docs/contracts/{MACHINE,SOFTWARE,WASM,HDL}.md`, `contracts/n2d.def`, `include/n2d/abi.h`. `tools/gendefs --check`.
 
 ## In progress
-As of 2026-12-23 ~11:15, after the VM reboot (10 cores; three heavy slots). Agents work on branches `worktree-agent-<id>` (pushed at the stop); resume with SendMessage to the id.
-- **integration** `ac0ce87a3dd511d63` (Opus medium): gates at ncc -O2 on the merged tree, convert desktop, flip default to `TOOLCHAIN=n2d`, desktop into the image (console boot stays default).
-- optimiser follow-up `a537c816eb4c95750`: merged (ncc1 compiles itself at -O2 in 9.7 s at 100 MIPS; c-torture 1593/0 and Csmith 0 failures per level, team-reported, partly from before the two review fixes with an assembly diff as the bridge).
-- **suites table + CI** `a093b5bcaa792e32b` (Sonnet): merged once; completing runs (fs-long, libc-math, kernel, doom, e2e, emu-web, chip-kernel, desktop), kernel `tty` ^C timeout at -O0.
-- reviews → `docs/reviews/`: compiler `a1b2fea73535a2377` (Fable high); HDL `a24e3c4b1b7c0c58d` (Opus high); fs + net + shell `a27ee71407367c4c2` (Opus high; first the data-loss suspects `rm -r ../`, `cp -r . sub`).
-- wave 4 (launched 23 Dec ~12:15, all effort xhigh, mostly reading; they yield the heavy queue to the teams above): kernel isolation review `a725798a0762cd04c` (Fable) → `docs/reviews/kernel-isolation.md`, incl. gating `/dev/kstat`; second independent optimiser review `ab0677c1d8df0590d` (Fable) → `docs/reviews/compiler-optimiser-2.md`; desktop + browser review `ae26b1cc539c4b16f` (Opus) → `docs/reviews/desktop.md`; designs only: net reassembly/window scale/SACK `a1a3d86c3c2e59432` (Opus) → `docs/design/`, chip write buffer `a37ac9249fcde8c5b` (Opus) → `docs/design/`; README walkthrough from a clean clone `a4b97e7c852ecb909` (Opus) → `docs/reviews/readme-walkthrough.md`.
-
-## Pacing note
-The 5-hour usage window was exhausted at ~02:00 on 2026-12-23 with 12 agents in parallel; all agents were resumed at 04:40 (their transcripts survive: resume with SendMessage to the agent id, do not respawn). The three reviewers (kernel, emulator, libc+toolchain; branches with no commits yet) are held back until the producing teams report, to keep the window for the demo path.
+As of 2026-12-23, evening. Everything approved is merged and pushed except the closing pass.
+- **closing pass** (Opus high, own worktree): README, screenshots and honest limits brought up to date, and `make demo` followed from a clean clone. Not merged yet.
+- No other agent is running. No port is open; the demo is served only when Fede asks for it.
 
 ## Next
-The chip, D1, D2, D5 and the pieces of wave 2 are merged (see "Works"). Left of the demo ladder (decision 13), each with its owner in "In progress":
-- D0 `hello.c` through every layer, circuit included, as one test: `main` has none; `tests/skeleton/run` is on the integration branch.
-- D3 everything built by `ncc`: the default is still GNU gcc (integration).
-- D4 the desktop in the demo image (integration).
-- Current recorded runs for the suites that have none: see "External suites".
+- Merge the closing pass after `make check` and a look at the README.
+- Open questions for Fede (none blocks): turn on the emulator's built-in gateway in the page so that the desktop browser has something to open.
+- Not approved, design only: chip write buffer and 1-cycle store port, SACK, TCP window scaling.
 
 ## Crutches currently in use
-- Default builds of libc, kernel, userland, Doom still use GNU gcc (Docker) as the compiler; `ncc` can already build libc and the kernel. Switching the default is the integration team's job.
-- GNU gcc/as/ld (Docker) build the kernel, ROM, `user/mini` and librt. `kernel/compat/std{int,def}.h` is only a fallback for a tree without `libc/include` (`kernel/Makefile`).
+- GCC, binutils and QEMU (Docker) are judges and the `TOOLCHAIN=gnu` reference build; the default build uses none of them for the target. Host `gcc` and `cargo` build the host tools (our compiler's generation 0, the emulator, the HDL tools).
+- `tests/toolchains/run` builds everything with both toolchains and compares what the two builds print.
 
 ## Known problems
 - Kernel fuzz hang: fixed (writer wake-before-sleep livelock; `ktest writers_sleep`). The `tty` ^C timeout was a race in `ttytest`, fixed. Not reproduced: fuzz seed 9 timeout on the emulator. Unproven suspicions in `docs/reviews/kernel-isolation.md` (`vm_fork` for a process without a stack; long uninterruptible `mmap`).
 - fs/net/shell review done (`docs/reviews/fs-net-userland.md`). Still open: full fsck repair (specified only), no `expr`/umask/`getopts`/`readonly`, make sees whole-second file times, `tests/user/host.py` silently falls back to host tools; long `make -C fs test` / `make -C net test` not re-run after the fixes.
-- Compiler review (in progress) found two silent miscompiles at -O1/-O2 that c-torture and Csmith missed (fixed on main, `cc/tests/regress/rv-escape-phi.c`, `rv-param-narrow.c`); anything built with ncc -O1/-O2 before that must be rebuilt, and more may exist until the review ends.
-- Doom in a real (headed) browser untested: first Esc probably releases pointer lock before reaching the game; nobody has listened to the audio/music.
+- Compiler: three reviews found and fixed silent miscompiles at -O1/-O2 that c-torture and Csmith had missed (`docs/reviews/compiler.md`, `compiler-optimiser-2.md`); more may exist. Open and not fixed: packed bit-field of 9 bytes, overlapping case ranges, O(depth³) on nested loops, complex division, setjmp recognised by name, dead stores to block-local arrays never removed.
+- Doom in a real browser: checked by Fede on 23 Dec in his own browser (plays, sound and music, first Esc releases the mouse). Firefox and Safari untested; the real Esc key path is only unit-tested.
 - Chip: no write buffer and no 1-cycle store port (design only, `docs/design/chip-write-buffer.md`); `make -C rtl check` alone misses TLB bugs (the TLB model test runs under `cargo test`).
-- Network stack lacks IP reassembly, window scaling, SACK, IPv6. WASM gateway compiled but not yet run in a browser.
-- `/dev/kstat` lets any process halt the machine (test hook): restrict before release.
+- Network stack lacks window scaling, SACK and IPv6; one source can starve reassembly. In the page every guest frame is dropped (the WASM gateway is compiled but not connected).
 - Kernel device tests (disk, fb, audio, /mnt) return early on QEMU and count as ok; only emulator runs exercise them.
 - riscv-arch-test is fetched as a subset (I, M, A, Zifencei, privilege, pmp32), and 3.10.0 has no rv32 Zicsr or Sv32 tests: those rest on riscv-tests and the kernel.
 - `tools/setup` image-build branch untested (image was built with the same command by hand).
