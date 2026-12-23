@@ -445,7 +445,7 @@ static void inode_to_stat(struct inode *ip, struct n2d_stat *st)
     st->st_size = ip->size;
     if (is_dev(ip) && device_get(ip->rdev) && device_get(ip->rdev)->size) st->st_size = device_get(ip->rdev)->size();
     st->st_blksize = PAGE_SIZE;
-    st->st_blocks = (st->st_size + 511) / 512;
+    st->st_blocks = ip->sb->counts_blocks ? ip->blocks : (st->st_size + 511) / 512;
     st->st_atime_sec = ip->atime;
     st->st_mtime_sec = ip->mtime;
     st->st_ctime_sec = ip->ctime;
