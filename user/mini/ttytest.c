@@ -11,6 +11,26 @@ static void expect(const char *step, int got, const char *buf, const char *want)
     dprint(1, "%s - %s (%d)\n", ok ? "ok" : "not ok", step, got);
 }
 
+/* The interrupt step needs the ^C to arrive while this process is blocked in read: one typed
+ * earlier runs the handler first and the read then rightly waits for input that never comes. So
+ * a child asks for the ^C, after it has seen its parent asleep. Returns the child. */
+static int ask_when_asleep(const char *ready)
+{
+    struct n2d_procinfo p;
+    int parent = sys_getpid(), child = sys_fork();
+    u32 i;
+
+    if (child) return child;
+    for (;;) {
+        for (i = 0; SC2(SYS_procinfo, i, &p) == 0; i++)
+            if (p.pid == parent && p.state == N2D_PS_SLEEPING) {
+                dprint(1, ready);
+                sys_exit(0);
+            }
+        msleep(10);
+    }
+}
+
 /* Typing far ahead of the reader: what does not fit is lost by whole lines. */
 static void flood(void)
 {
@@ -37,7 +57,7 @@ int main(void)
     char b[200];
     u32 mode;
     struct n2d_pollfd p;
-    int n, fl;
+    int n, fl, child, st;
 
     on_signal(N2D_SIGINT, on_int, 0);
     dprint(1, "READY line\n");
@@ -54,9 +74,10 @@ int main(void)
     expect("eof after text", n, b, "xyz");
     dprint(1, "READY eof2\n");
     expect("eof", sys_read(0, b, sizeof b), b, "");
-    dprint(1, "READY intr\n");
+    child = ask_when_asleep("READY intr\n");
     n = sys_read(0, b, sizeof b);
     dprint(1, "%s - interrupt (%d)\n", n == -N2D_EINTR && ints == 1 ? "ok" : "not ok", n);
+    sys_wait4(child, &st, 0);
     p.fd = 0;
     p.events = N2D_POLLIN;
     dprint(1, "%s - poll empty\n", sys_poll(&p, 1, 20) == 0 ? "ok" : "not ok");
