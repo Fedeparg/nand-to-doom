@@ -21,6 +21,7 @@ struct ctx {
     int n, cap;
     int split;              /* "$@" and unquoted parameters may make fields */
     int literal;            /* flags of plain characters */
+    int value;              /* the value of an assignment: ~ also after ':' */
 };
 
 void sh_error(const char *fmt, ...)
@@ -75,6 +76,7 @@ static const char *ifs(void)
 }
 
 static void scan(struct ctx *c, const char *s, const char *end, int quoted, int heredoc);
+static const char *tilde(struct ctx *c, const char *s);
 
 /* $@ and $*. */
 static void put_args(struct ctx *c, int star, int quoted)
@@ -465,6 +467,8 @@ static void scan(struct ctx *c, const char *s, const char *end, int quoted, int 
             buf_free(&t);
         } else {
             put(c, ch, quoted ? F_QUOTED : c->literal);
+            if (ch == ':' && c->value && !quoted && !c->literal && s < end)
+                s = tilde(c, s);
         }
     }
 }
@@ -492,6 +496,7 @@ static void expand_into(struct ctx *c, const char *word)
         const char *eq = strchr(word, '=') + 1;
         scan(c, word, eq, 0, 0);
         s = tilde(c, eq);
+        c->value = 1;
     }
     scan(c, s, s + strlen(s), 0, 0);
 }
@@ -563,7 +568,7 @@ void expand_words(char *const *words, int count, struct vec *out)
     int w, i;
 
     for (w = 0; w < count; w++) {
-        struct ctx c = { NULL, 0, 0, 1, 0 };
+        struct ctx c = { NULL, 0, 0, 1, 0, 0 };
         expand_into(&c, words[w]);
         for (i = 0; i < c.n; i++)
             split_field(&c.v[i], out);
@@ -595,7 +600,7 @@ static char *join(struct ctx *c, int pattern)
 
 static char *expand_range(const char *s, const char *end, int pattern, int quoted)
 {
-    struct ctx c = { NULL, 0, 0, 0, 0 };
+    struct ctx c = { NULL, 0, 0, 0, 0, 0 };
     char *r;
 
     new_field(&c);
@@ -607,7 +612,7 @@ static char *expand_range(const char *s, const char *end, int pattern, int quote
 
 static char *expand_one(const char *word, int pattern)
 {
-    struct ctx c = { NULL, 0, 0, 0, 0 };
+    struct ctx c = { NULL, 0, 0, 0, 0, 0 };
     char *r;
 
     expand_into(&c, word);
@@ -621,7 +626,7 @@ char *expand_pattern(const char *word) { return expand_one(word, 1); }
 
 char *expand_heredoc(const char *body)
 {
-    struct ctx c = { NULL, 0, 0, 0, 0 };
+    struct ctx c = { NULL, 0, 0, 0, 0, 0 };
     char *r;
 
     new_field(&c);

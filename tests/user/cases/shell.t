@@ -308,3 +308,5 @@ y='c d'; set -- ${n-"${m-"x} z"}"} ${y+a $y "$y"} "${n-$(echo "}")}" "${n-`echo 
 set -- ${n-a:b\ c 'd e'}; for i; do echo "[$i]"; done; IFS=:; set -- ${n-a:b\:c}; for i; do echo "[$i]"; done
 #### empty-at-braces
 f() { echo $#; }; f "${@}"; f "$@"; f x"$@"; f "" "$@"; f "${@}"y; set -- '' ; f "${@}"
+#### tilde-in-assignments
+HOME=/h; a=~:~/b:/c; echo $a; b=x:~; echo $b; PATH2=~; echo $PATH2; echo a:~
