@@ -4,7 +4,9 @@
   tests/suites/run --list                        suites, parts, and what is already fresh
   tests/suites/run [--quick|--full] [SUITE...]   run the pending parts (default: --quick)
       --part NAME     only this part of the one named suite
-      --budget SECS   do not start a part whose time limit does not fit in what is left
+      --budget SECS   do not start a part that is not expected to fit in what is left, and cut off one that
+                      overruns; then go on with the suites listed in build/suites/fill, if that file exists,
+                      so that a turn already waiting in the queue can be given more work
       --force         run even what has passed and is up to date
 
 Heavy, and never calls tools/heavy itself: run it as
@@ -77,7 +79,7 @@ def interrupted(signum, _):
     sys.exit(128 + signum)
 
 
-def run_part(suite, part):
+def run_part(suite, part, limit):
     global child
     os.makedirs(OUT + "/logs", exist_ok=True)
     log = f"{OUT}/logs/{suite['id']}.{part['name']}.log"
@@ -86,13 +88,13 @@ def run_part(suite, part):
         os.remove(os.path.join(ROOT, summary))
     commit = git("rev-parse", "HEAD").stdout.strip()
     dirty = bool(git("status", "--porcelain", "--", *suite["paths"]).stdout.strip())
-    env = dict(os.environ, DK_TIMEOUT=str(part["timeout"]), PYTHONDONTWRITEBYTECODE="1")
+    env = dict(os.environ, DK_TIMEOUT=str(limit), PYTHONDONTWRITEBYTECODE="1")
     start = time.time()
     with open(log, "wb") as f:
         child = subprocess.Popen(["bash", "-c", part["cmd"]], cwd=ROOT, env=env, stdin=subprocess.DEVNULL,
                                  stdout=f, stderr=subprocess.STDOUT, start_new_session=True)
         try:
-            rc = child.wait(part["timeout"])
+            rc = child.wait(limit)
         except subprocess.TimeoutExpired:
             stop(child)
             rc = "timeout"
@@ -190,6 +192,9 @@ def main():
     if a.part and len(a.suites) != 1:
         ap.error("--part needs exactly one suite")
     todo = [by_id[s] for s in a.suites] or [s for s in SUITES if a.full or s["quick"]]
+    if a.budget and os.path.exists(f"{OUT}/fill"):
+        with open(f"{OUT}/fill") as f:
+            todo += [by_id[x] for x in f.read().split() if x in by_id and by_id[x] not in todo]
     signal.signal(signal.SIGTERM, interrupted)
     signal.signal(signal.SIGINT, interrupted)
     os.makedirs(OUT, exist_ok=True)
@@ -205,10 +210,14 @@ def main():
             if not a.force and reusable(s, p, old) and old["status"] == "pass":
                 print(f"{label}: up to date ({old['passed']} passed at {old['commit'][:7]})")
                 continue
-            if a.budget and time.time() - start + p["timeout"] > a.budget and time.time() - start > 1:
-                left.append(label)
-                continue
-            r = parts[p["name"]] = run_part(s, p)
+            limit = p["timeout"]
+            if a.budget:
+                rest = a.budget - (time.time() - start)
+                if p["expect"] > rest and time.time() - start > 5:
+                    left.append(label)
+                    continue
+                limit = max(1, min(limit, int(rest) + 30))
+            r = parts[p["name"]] = run_part(s, p, limit)
             print(f"{label}: {r['status'].upper()} passed {r['passed']} failed {r['failed']} skipped {r['skipped']} "
                   f"excluded {len(r['exclusions'])} in {r['duration']} s", flush=True)
             for name, why in r["failures"][:10]:

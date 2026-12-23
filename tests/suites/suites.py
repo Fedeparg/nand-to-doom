@@ -197,7 +197,13 @@ SUITES = []
 def suite(id, layer, what, judge, paths, parts, quick=False, unit="tests"):
     SUITES.append({"id": id, "layer": layer, "what": what, "judge": judge, "paths": COMMON + paths,
                    "quick": quick, "unit": unit,
-                   "parts": [{"name": n, "cmd": c, "timeout": t, "parse": p} for n, c, t, p in parts]})
+                   "parts": [{"name": n, "cmd": c, "timeout": t, "parse": p, "expect": EXPECTED.get(id, t // 3)}
+                             for n, c, t, p in parts]})
+
+
+# Seconds a part is expected to take (measured on this machine), for `--budget`; default: a third of its limit.
+EXPECTED = {"cc-c-torture": 150, "cc-c-torture-n2d": 150, "cc-csmith": 250, "kernel": 500, "chip-kernel": 800,
+            "libc-math": 500, "libc-rt": 400, "chip-arch-test": 60, "hdl-tests": 120}
 
 
 L_HW, L_EMU, L_CC, L_OS, L_DESK, L_DOOM = ("HDL and chip", "Emulator", "Compiler, binutils, libc",
