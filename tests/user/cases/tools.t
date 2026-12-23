@@ -194,3 +194,9 @@ mv a/b// t/ 2>/dev/null; echo $?; mv a/b/ u; echo $?; find a u | sort
 cp -r u/. t/..; echo $?; ls
 # what GNU cp has copied when it notices depends on the order of the directory
 cd u; cp -r .. ../t 2>/dev/null; echo $?; cd ..; test -e t/t/t; echo $?; ls -a; find a u | sort
+#### uniq-nul
+printf 'a\0b\na\0c\na\0c\n' | uniq | od -c; printf 'A\0b\na\0B\n' | uniq -ic | od -c; printf 'x a\0b\ny a\0b\ny a\0c\n' | uniq -f 1 | od -c
+#### find-start-slash
+mkdir -p a/b; : > a/b/a; find a/ -name a; find a/b// -name b; find a/ -iname A; find . -name . ; find / -maxdepth 0 -name /
+#### sort-nul
+printf 'a\0c\na\0b\na\0b\n' | sort | od -c; printf 'a\0c\na\0b\na\0b\n' | sort -u | od -c

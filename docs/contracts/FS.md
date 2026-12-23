@@ -120,6 +120,17 @@ write the newest image of each block home; flush; write the header with `start_s
 The +1 guarantees that the sequence number of a half-written transaction is never used again. Replay is idempotent: a power cut during replay just repeats it.
 A read-only mount writes nothing: it reads logged blocks from the log.
 
+**Damaged header** (it is the only sector that is overwritten in place without a second copy): mount takes `start_seq` from the descriptor
+at the beginning of the log if that is intact, and otherwise takes the log for empty, with a number above every one found in it. The
+transactions there are either newer than the last checkpoint or all at home already, and in the second case replaying them can only undo
+data overwritten in place since then and not synced. This relies on the header being on disk before the log is overwritten (step order
+of the checkpoint), so no power cut can leave both a damaged header and a log that is a mixture of old and new. Two independent faults
+can: a header that rots, and a cut that tears the first commit after a checkpoint before the next mount. That case is not covered.
+Every writable mount writes a new header; fsck reports the damage.
+
+An intact descriptor (checksum, `fs_id`, expected seq) whose contents are impossible (home block outside the metadata and data areas,
+more blocks than the log has left) does not come from a power cut: mount returns `-EIO`.
+
 **Block reuse rules** (they replace revoke records):
 1. A block freed by a transaction is not reused until that transaction is durable.
 2. A block with an image in the log is not reused until the next checkpoint.
@@ -129,7 +140,7 @@ When only such blocks are left, the library commits and checkpoints to release t
 
 ## 3. Guarantees
 
-After a power cut at any moment (writes since the last completed flush lost, reordered or torn at sector granularity) and a mount:
+After a power cut at any moment (writes since the last completed flush lost, reordered or torn, also inside a sector) and a mount:
 - The metadata is exactly the state after some prefix of the operations executed, and that prefix includes everything before the last successful `sync`/`fsync`.
   Every operation (create, unlink, rename, truncate of any size, …) is atomic. A `write` is a sequence of atomic pieces:
   up to 16 blocks each (the first one ends at a block boundary), or a single block if the whole piece does not fit in the free space.
@@ -165,4 +176,5 @@ all further modifications and syncs return `-EIO`, and the disk keeps the last c
   journal block and 1 bit per disk block, all allocated at mount. Stack: below 1.5 KiB.
 - `struct n2d_stat` from `struct n2fs_attr`: `st_size = size`, `st_blocks = blocks * 8`, `st_blksize = 4096`. `off_t` is 32-bit signed: the VFS should refuse offsets above 2^31−1.
 - `getdents64`: call `n2fs_readdir` until the user buffer is full; keep the cookie of the last entry that fitted as the file offset.
+- `fsck.n2fs -y` (`n2fs_repair`) restores a damaged superblock copy from the other one and the journal header, nothing else.
 - Tools: `mkfs.n2fs`, `fsck.n2fs`, `n2fs-tool` find the region through the `N2DDISK1` header by themselves; `-o`/`-s` override it. `mkfs.n2fs` output is deterministic.

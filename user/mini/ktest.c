@@ -1292,7 +1292,7 @@ static void t_mnt(void)
 {
     struct n2d_stat a, b;
     char w[64];
-    int fd;
+    int fd, hole;
     if (sys_stat("/mnt", &a) < 0) return;
     EQ(sys_stat("/", &b), 0);
     CHECK(a.st_dev != b.st_dev);
@@ -1305,6 +1305,15 @@ static void t_mnt(void)
     EQ(sys_write(fd, "persistent", 10), 10);
     EQ(SC1(SYS_fsync, fd), 0);
     EQ(sys_rename("/mnt/dir/f", "/tmp/f"), -N2D_EXDEV);
+    EQ(sys_stat("f", &a), 0);
+    EQ(a.st_blocks, 8);
+    hole = sys_open("hole", N2D_O_CREAT | N2D_O_RDWR);
+    EQ(sys_lseek(hole, 1000000, 0), 1000000);
+    EQ(sys_write(hole, "x", 1), 1);
+    sys_close(hole);
+    EQ(sys_stat("hole", &a), 0);
+    EQ(a.st_blocks, 16);                            /* one of data and one of pointers */
+    EQ(sys_unlink("hole"), 0);
     EQ(sys_unlink("f"), 0);
     EQ(sys_lseek(fd, 0, 0), 0);
     EQ(sys_read(fd, w, 64), 10);                    /* still there while open */
