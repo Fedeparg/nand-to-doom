@@ -11,6 +11,7 @@ import os, shutil, subprocess, sys
 ROOT = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../.."))
 OUT, BIN = f"{ROOT}/build/rtl", f"{ROOT}/target/release"
 DEVICES = f"--lockstep --disk {OUT}/disk.img --events {ROOT}/rtl/tests/devices.events {OUT}/devices.elf"
+QUICK = f"{OUT}/emu-diff-quick --halt --max-cycles 20000000"
 
 BUGS = {
     # Harmless while a disk command holds the bus: the same word is read again and again, and the trace stays the same.
@@ -18,6 +19,11 @@ BUGS = {
         "bus.valid = chain || (fetching && reachable);",
         "bus.valid = chain || (fetching && reachable) || (state == State.Mem && !amo_first && reachable);",
         [(f"n2d-chip {DEVICES}", 4, "a request while the bus is busy")]),
+    # Loads and stores go to the same wrong place, so no program can tell and every record is right.
+    "swapped-address-lines": ("machine.nhdl",
+        "ram.addr = trunc(a[30:2]);",
+        "ram.addr = trunc(a[30:23] ++ a[20] ++ a[21] ++ a[22] ++ a[19:2]);",
+        [(f"riscv-tests {QUICK}", 1, "words of memory differ")]),
 }
 
 

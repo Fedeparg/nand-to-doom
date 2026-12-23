@@ -6,13 +6,14 @@
 //! DIR/list names the ELF files (tests/riscv-tests/build.mk writes it); without a list, every *.elf in DIR
 //! is run for the whole budget and only the comparison counts. FILE has lines `NAME REASON`; excluded tests
 //! are run too, and one that passes is reported. `--every N` samples every Nth program.
+//! At the end of every program all of RAM and the framebuffer are compared too.
 //!
 //! NAME.events next to NAME.elf is a script of external events. `--halt`: without a list, a program must also
 //! run to its end and halt the machine with success. `--tally` prints which traps were compared, and how often
 //! each PLIC source was claimed (at the symbols `claim_*`).
 use chip_tb::elf::Elf;
-use chip_tb::{compile_machine, events, Config, Event, Golden, Status, Tb};
-use n2d_hdl::{Design, FastSim, GateSim, Sim};
+use chip_tb::{compile_machine, events, Compared, Config, Event, Golden, Memories, Status, Tb};
+use n2d_hdl::{Design, FastSim, GateSim};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::exit;
@@ -24,6 +25,7 @@ struct Outcome {
     status: Status,
     detail: String,
     cycles: u64,
+    memories: bool,
     records: u64,
     idle: u64,
     /// Traps by cause and mode entered; PLIC claims by symbol and source.
@@ -44,7 +46,7 @@ fn die(m: impl std::fmt::Display) -> ! {
     exit(2)
 }
 
-fn run<S: Sim>(sim: S, j: &Job) -> Result<Outcome, String> {
+fn run<S: Memories>(sim: S, j: &Job) -> Result<Outcome, String> {
     let image = j.image;
     let mut tb = Tb::new(sim);
     tb.load_image(image)?;
@@ -60,15 +62,19 @@ fn run<S: Sim>(sim: S, j: &Job) -> Result<Outcome, String> {
     g.watch = claims.keys().copied().collect();
     tb.follow(g);
     tb.schedule(j.events.iter().copied());
-    let status = tb.run(j.cycles);
+    let mut status = tb.run(j.cycles);
+    let cycles = tb.sim.cycle();
+    let compared = if status == Status::Mismatch { Compared::Different } else { tb.compare_memories() };
+    if compared == Compared::Different {
+        status = Status::Mismatch;
+    }
     let mut detail = std::mem::take(&mut tb.mismatch);
     if let Some((c, m)) = tb.sim.failures().first() {
         detail = format!("assertion failed in cycle {c}: {m}");
     }
-    let cycles = tb.sim.cycle();
     let g = tb.golden().ok_or("no model")?;
     Ok(Outcome {
-        status, detail, cycles, records: g.compared, idle: g.idle_ticks(), traps: g.traps.clone(),
+        status, detail, cycles, memories: compared == Compared::Equal, records: g.compared, idle: g.idle_ticks(), traps: g.traps.clone(),
         claims: g.watched.iter().map(|(&(pc, src), n)| ((claims[&pc].clone(), src), *n)).collect(),
     })
 }
@@ -121,7 +127,7 @@ fn main() {
         .unwrap_or_else(|e| die(e));
     let mut table: BTreeMap<String, [u32; 3]> = BTreeMap::new();
     let (mut notes, mut failures) = (vec![], vec![]);
-    let (mut cycles, mut records, mut cut, mut idle) = (0, 0, 0, 0);
+    let (mut cycles, mut records, mut cut, mut idle, mut memories) = (0, 0, 0, 0, 0);
     let mut traps: BTreeMap<(u32, u8), u64> = BTreeMap::new();
     let mut claims: BTreeMap<(String, u32), u64> = BTreeMap::new();
     for name in names.iter().step_by(every) {
@@ -142,6 +148,7 @@ fn main() {
         cycles += out.cycles;
         records += out.records;
         idle += out.idle;
+        memories += out.memories as u32;
         out.traps.iter().for_each(|(k, n)| *traps.entry(*k).or_default() += n);
         out.claims.iter().for_each(|(k, n)| *claims.entry(k.clone()).or_default() += n);
         cut += (!checked && out.cycles >= budget) as u32;
@@ -189,6 +196,7 @@ fn main() {
     }
     println!("{:<12} {:>6} {:>6} {:>9}", "total", total[0], total[1], total[2]);
     println!("{cycles} cycles, {records} trace records equal to the emulator's, CPI {:.3}", cycles as f64 / records.max(1) as f64);
+    println!("RAM and framebuffer equal to the emulator's at the end of {memories} programs");
     if tally {
         println!("idle in WFI: {idle} ticks");
         let t: Vec<String> = traps.iter().map(|((c, p), n)| {
