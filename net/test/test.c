@@ -632,6 +632,40 @@ static void t_time_wait_reuse(void)
     sim_free(&s);
 }
 
+/* A server that closes first keeps every connection for 30 s: that has a limit, and
+ * the latest ones stay. */
+static void t_time_wait_limit(void)
+{
+    struct sim s;
+    struct n2net_sock *l, *a, *b, *t;
+    int i, newest = 0;
+    char c;
+
+    sim_two(&s, 3, NULL, NULL);
+    EQ(n2net_open(s.h[1].n, N2NET_STREAM, &l), 0);
+    EQ(n2net_bind(l, 0, 80), 0);
+    EQ(n2net_listen(l, 5), 0);
+    for (i = 0; i < 400; i++) {
+        EQ(n2net_open(s.h[0].n, N2NET_STREAM, &a), 0);
+        EQ(n2net_bind(a, 0, 4000 + (uint32_t)i), 0);
+        EQ(n2net_connect(a, IP_B, 80), N2NET_EAGAIN);
+        sim_run(&s, 10);
+        EQ(n2net_accept(l, &b, NULL, NULL), 0);
+        n2net_close(b);
+        sim_run(&s, 10);
+        EQ(n2net_recvfrom(a, &c, 1, NULL, NULL), 0);
+        n2net_close(a);
+        sim_run(&s, 10);
+    }
+    CHECK(n2net_tcp_count(s.h[1].n) >= 100);
+    CHECK(n2net_tcp_count(s.h[1].n) <= 256);
+    for (t = s.h[1].n->socks; t; t = t->next)
+        if (t->rport == 4399) newest = 1;
+    CHECK(newest);
+    n2net_close(l);
+    sim_free(&s);
+}
+
 static void t_loopback(void)
 {
     struct sim s;
@@ -1497,6 +1531,7 @@ static void dns_tap(struct sim *s, const uint8_t *f, uint32_t len)
         put16(r + at, 0xc000 | at);
         at += 40;
     }
+    if (dns_mode == 5) r[2] |= 2;       /* cut short: the address did not fit */
     if (dns_mode == 4) {        /* wrong identifier: must be ignored */
         r[0] ^= 1;
         put16(r + 6, 1);
@@ -1517,8 +1552,8 @@ static void t_dns(void)
     s.tap = dns_tap;
     n = s.h[0].n;
     dns_asked = 0;
-    for (i = 0; i < 5; i++) {
-        static const int want[] = { N2NET_ETIMEDOUT, 0, N2NET_ENOENT, N2NET_ENOENT, N2NET_ETIMEDOUT };
+    for (i = 0; i < 6; i++) {
+        static const int want[] = { N2NET_ETIMEDOUT, 0, N2NET_ENOENT, N2NET_ENOENT, N2NET_ETIMEDOUT, N2NET_ECONNREFUSED };
         dns_mode = i;
         id = n2net_dns_start(n, "Www.Example");
         EQ(n2net_dns_result(n, id, &ip), N2NET_EAGAIN);
@@ -1526,7 +1561,7 @@ static void t_dns(void)
         EQ(n2net_dns_result(n, id, &ip), want[i]);
         if (i == 1) EQ(ip, N2NET_IP(1, 2, 3, 4));
     }
-    EQ(dns_asked, 4 + 1 + 1 + 1 + 4);
+    EQ(dns_asked, 4 + 1 + 1 + 1 + 4 + 1);
     id = n2net_dns_start(n, "192.168.1.20");
     EQ(n2net_dns_result(n, id, &ip), 0);
     EQ(ip, N2NET_IP(192, 168, 1, 20));
@@ -1636,7 +1671,7 @@ int main(int argc, char **argv)
         T(refused_and_errors), T(listen_accept), T(eof_epipe_poll), T(loopback), T(udp_ping), T(arp),
         T(rto_backoff), T(fast_retransmit), T(segments_in), T(blind_attacks), T(ack_war), T(blind_ack), T(syn_flood), T(simultaneous),
         T(reset_every_state), T(nagle_sws), T(fin_and_window), T(icmp_and_garbage), T(zero_window), T(dead_peer),
-        T(time_wait_reuse), T(address_change), T(dhcp), T(dns), T(close_orders), T(bulk_configs),
+        T(time_wait_reuse), T(time_wait_limit), T(address_change), T(dhcp), T(dns), T(close_orders), T(bulk_configs),
         T(bulk_no_memory), T(bulk_one_way), T(bulk),
     };
     unsigned i;

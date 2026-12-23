@@ -106,8 +106,25 @@ static void finish(struct n2net_sock *s, int err)
     wake(s);
 }
 
+/* Whoever makes a server close first could fill the memory with these. */
+#define TIME_WAIT_MAX 256u
+
+static void limit_time_wait(struct n2net *n)
+{
+    struct n2net_sock *t, *oldest = NULL;
+    uint32_t count = 0;
+
+    for (t = n->socks; t; t = t->next) {
+        if (t->dead || !t->orphan || t->state != T_TIME_WAIT) continue;
+        count++;
+        if (!oldest || seq_lt(t->life.at, oldest->life.at)) oldest = t;
+    }
+    if (count >= TIME_WAIT_MAX) finish(oldest, 0);
+}
+
 static void enter_time_wait(struct n2net_sock *s)
 {
+    limit_time_wait(s->n);
     s->state = T_TIME_WAIT;
     s->rexmt.on = 0;
     ring_free(s->n, &s->snd);
