@@ -286,3 +286,12 @@ printf 'oct \101 %%\n'
 printf '%s\n' "$(echo -n x)"
 #### kill-self
 sh -c 'kill -TERM $$; echo no'; echo $?
+#### pipeline-reaping
+# the stages end in any order; the status is the last one's
+i=0; bad=0
+while [ $i -lt 100 ]; do
+    false | true || bad=$((bad+1))
+    true | false && bad=$((bad+1))
+    i=$((i+1))
+done
+echo $bad
