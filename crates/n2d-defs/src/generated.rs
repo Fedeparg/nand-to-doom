@@ -80,6 +80,7 @@ pub const N2D_EV_KEY_UP: u32 = 2;
 pub const N2D_EV_MOUSE_MOVE: u32 = 3;
 pub const N2D_EV_MOUSE_BTN: u32 = 4;
 pub const N2D_EV_MOUSE_WHEEL: u32 = 5;
+pub const N2D_EV_KEY_TEXT: u32 = 6;
 pub const N2D_NET_MAC_LO: u32 = 0x00;
 pub const N2D_NET_MAC_HI: u32 = 0x04;
 pub const N2D_NET_TX_LEN: u32 = 0x08;

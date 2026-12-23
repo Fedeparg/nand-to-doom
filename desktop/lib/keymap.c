@@ -127,3 +127,10 @@ unsigned keymap_key(struct keymap *k, int usage, int down)
     }
     return c;
 }
+
+int keymap_told(struct keymap *k, unsigned text)
+{
+    k->dead = 0;
+    if (text && (k->mods & (MOD_ALT | MOD_ALTGR))) return k->mods & ~(MOD_CTRL | MOD_ALT | MOD_ALTGR);
+    return k->mods;
+}

@@ -97,6 +97,7 @@ N2D_EV_KEY_UP      = 2
 N2D_EV_MOUSE_MOVE  = 3
 N2D_EV_MOUSE_BTN   = 4
 N2D_EV_MOUSE_WHEEL = 5
+N2D_EV_KEY_TEXT    = 6
 
 # ---- NET registers ----
 N2D_NET_MAC_LO = 0x00
