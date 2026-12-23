@@ -14,6 +14,7 @@ pub mod fast;
 pub mod gates;
 pub mod gatesim;
 pub mod ir;
+mod jit;
 pub mod lexer;
 mod narrow;
 pub mod parser;

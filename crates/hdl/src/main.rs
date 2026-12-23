@@ -206,8 +206,9 @@ fn run_script(p: &Path, sims: &mut [&mut dyn Sim], vcd: &mut VcdFile) -> Result<
 fn sim(d: Arc<Design>, a: &Args) -> Result<(), String> {
     let mut s: Box<dyn Sim> = match a.engine.as_deref() {
         None | Some("fast") => Box::new(FastSim::new(d.clone())),
+        Some("interpreter") => Box::new(FastSim::interpreted(d.clone())),
         Some("gate") => Box::new(GateSim::new(d.clone())),
-        Some(e) => return Err(format!("unknown engine `{e}` (fast or gate)")),
+        Some(e) => return Err(format!("unknown engine `{e}` (fast, interpreter or gate)")),
     };
     let mut vcd: VcdFile = None;
     if let Some(p) = &a.vcd {
@@ -256,10 +257,10 @@ fn bench(d: Arc<Design>, a: &Args) -> Result<(), String> {
         }
         Ok(n as f64 / t.elapsed().as_secs_f64())
     };
-    let mut f = FastSim::new(d.clone());
-    let (blocks, ins, _, shared) = f.tape_size();
-    let hz = run(&mut f, n)?;
-    println!("fast: {:.0} kHz, {blocks} blocks, {ins} instructions, {shared} shared values, {:.0} instructions run per cycle", hz / 1e3, f.ran.1 as f64 / n as f64);
+    for (name, mut f) in [("fast", FastSim::new(d.clone())), ("fast, interpreted", FastSim::interpreted(d.clone()))] {
+        let hz = run(&mut f, n)?;
+        println!("{name}: {:.0} kHz; {}", hz / 1e3, f.profile());
+    }
     let mut g = GateSim::new(d.clone());
     println!("gate: {:.2} kHz", run(&mut g, (n / 100).max(100))? / 1e3);
     Ok(())

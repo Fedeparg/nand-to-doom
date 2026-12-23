@@ -391,6 +391,7 @@ fn one_design(seed: u64, nodes: usize, cycles: u64) {
                 let x = Bits::from_u128(w, inputs[i]);
                 b.gate.poke_bits(&format!("n{i}"), &x);
                 b.fast.poke_bits(&format!("n{i}"), &x);
+                b.interp.poke_bits(&format!("n{i}"), &x);
             }
         }
         let mut v = vec![];
@@ -402,8 +403,8 @@ fn one_design(seed: u64, nodes: usize, cycles: u64) {
         let names = show.iter().map(|n| (format!("n{n}"), *n)).chain(outs.iter().map(|n| (format!("o{n}"), *n)));
         for (name, n) in names {
             let want = Bits::from_u128(g.w(n), v[n]);
-            let (a, c) = (b.gate.peek_bits(&name), b.fast.peek_bits(&name));
-            assert!(a == want && c == want, "seed {seed} cycle {cycle}: {name} = {:?}: want {want}, gate {a}, fast {c}\n{text}", g.nodes[n]);
+            let (a, c, e) = (b.gate.peek_bits(&name), b.fast.peek_bits(&name), b.interp.peek_bits(&name));
+            assert!(a == want && c == want && e == want, "seed {seed} cycle {cycle}: {name} = {:?}: want {want}, gate {a}, fast {c}, interpreter {e}\n{text}", g.nodes[n]);
         }
         b.step();
         for (r, x) in g.regs.iter().zip(&mut regs) {

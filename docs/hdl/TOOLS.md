@@ -9,7 +9,7 @@ Build with `tools/heavy timeout 300 cargo build --release -p n2d-hdl`; the binar
 nhdl check FILE...              parse and elaborate every module whose parameters all have defaults (or just --top)
 nhdl stats FILE... --top M      NAND, flip-flop and memory macro counts, logic depth
 nhdl elab  FILE... --top M      write the flat netlist                       [-o FILE]
-nhdl sim   FILE... --top M      simulate   [--engine fast|gate] [--script S] [--cycles N] [--vcd F] [--dump PREFIX]...
+nhdl sim   FILE... --top M      simulate   [--engine fast|interpreter|gate] [--script S] [--cycles N] [--vcd F] [--dump PREFIX]...
 nhdl equiv FILE... --top M      compare both simulators   [--cycles N] [--lanes 1..64] [--seed N] [--script S] [--no-scramble]
 nhdl bench FILE... --top M      speed of both simulators  [--cycles N] [--script S, run first]
 ```
@@ -91,3 +91,8 @@ assert!(sim.failures().is_empty(), "{:?}", sim.failures());
 4. **`gatesim`** evaluates every NAND of that netlist in dependency order, once per cycle, on 64 independent stimuli per machine word.
 5. **`fast`** splits values into 64-bit pieces, turns `match` chains into tables and compiles the graph to 16-byte instructions, grouped in small blocks.
    A block runs only when one of its inputs changed. Idle logic costs nothing, so speed depends on activity, not on size.
+   On x86-64 Linux, `jit` translates the blocks to machine code; elsewhere (or with `FastSim::interpreted`) they are interpreted, about three times slower.
+   The test suite runs both.
+
+`Acc16Cluster` (seven busy 16-bit computers, 50,027 gates, 973 flip-flops, no idle logic) on a Ryzen 5 5600X: about 930 kHz with machine code, 300 kHz interpreted,
+18 kHz on the gate simulator. Reproduce with `nhdl bench rtl/examples/acc16_cluster.nhdl --top Acc16Cluster --script rtl/examples/acc16_cluster.sim`.
