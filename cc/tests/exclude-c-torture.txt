@@ -1,0 +1,133 @@
+# Tests of gcc.c-torture/execute that we do not run: NAME REASON
+# Everything not listed here must pass.
+pr47237 GNU __builtin_apply
+built-in-setjmp GNU __builtin_setjmp/__builtin_longjmp
+pr60003 GNU __builtin_setjmp/__builtin_longjmp
+pr64242 GNU __builtin_setjmp/__builtin_longjmp
+pr84521 GNU __builtin_setjmp/__builtin_longjmp
+va-arg-pack-1 GNU __builtin_va_arg_pack
+960416-1 GNU cast to a union type
+920501-3 GNU computed goto
+20040302-1 GNU labels as values
+20041214-1 GNU labels as values
+20071210-1 GNU labels as values
+20071220-1 GNU labels as values
+20071220-2 GNU labels as values
+920302-1 GNU labels as values
+920501-4 GNU labels as values
+920501-5 GNU labels as values
+980526-1 GNU labels as values
+990208-1 GNU labels as values
+comp-goto-1 GNU labels as values
+pr70460 GNU labels as values
+pr71494 GNU labels as values
+20000822-1 GNU nested functions
+20010209-1 GNU nested functions
+20010605-1 GNU nested functions
+20030501-1 GNU nested functions
+20040520-1 GNU nested functions
+20061220-1 GNU nested functions
+20090219-1 GNU nested functions
+920415-1 GNU nested functions
+920428-2 GNU nested functions
+920501-7 GNU nested functions
+920612-2 GNU nested functions
+920721-4 GNU nested functions
+921017-1 GNU nested functions
+921215-1 GNU nested functions
+931002-1 GNU nested functions
+comp-goto-2 GNU nested functions
+nest-align-1 GNU nested functions
+nest-stdar-1 GNU nested functions
+nestfunc-1 GNU nested functions
+nestfunc-2 GNU nested functions
+nestfunc-3 GNU nested functions
+nestfunc-5 GNU nested functions
+nestfunc-6 GNU nested functions
+nestfunc-7 GNU nested functions
+pr103405 GNU nested functions
+pr22061-3 GNU nested functions
+pr22061-4 GNU nested functions
+pr24135 GNU nested functions
+pr51447 GNU nested functions
+pr105984 GNU overflow builtins on 64-bit or mixed types
+pr84169 GNU overflow builtins on 64-bit or mixed types
+pr91450-1 GNU overflow builtins on 64-bit or mixed types
+pr91450-2 GNU overflow builtins on 64-bit or mixed types
+pr91635 GNU overflow builtins on 64-bit or mixed types
+pr93494 GNU overflow builtins on 64-bit or mixed types
+20230630-2 GNU scalar_storage_order
+20230630-4 GNU scalar_storage_order
+pr86659-1 GNU scalar_storage_order
+pr86659-2 GNU scalar_storage_order
+pr87623 GNU scalar_storage_order
+20050316-1 GNU vector types
+20050316-2 GNU vector types
+20050316-3 GNU vector types
+20050604-1 GNU vector types
+20050607-1 GNU vector types
+20060420-1 GNU vector types
+ieee/fp-cmp-cond-1 GNU vector types
+ieee/pr72824-2 GNU vector types
+pr105613 GNU vector types
+pr108292 GNU vector types
+pr109040 GNU vector types
+pr110817-1 GNU vector types
+pr110817-2 GNU vector types
+pr110817-3 GNU vector types
+pr23135 GNU vector types
+pr42833 GNU vector types
+pr53645 GNU vector types
+pr53645-2 GNU vector types
+pr60960 GNU vector types
+pr65427 GNU vector types
+pr70903 GNU vector types
+pr71626-1 GNU vector types
+pr71626-2 GNU vector types
+pr85169 GNU vector types
+pr85331 GNU vector types
+pr92618 GNU vector types
+pr94412 GNU vector types
+pr94524-1 GNU vector types
+pr94524-2 GNU vector types
+pr94591 GNU vector types
+scal-to-vec1 GNU vector types
+scal-to-vec2 GNU vector types
+scal-to-vec3 GNU vector types
+simd-1 GNU vector types
+simd-2 GNU vector types
+simd-4 GNU vector types
+simd-5 GNU vector types
+simd-6 GNU vector types
+20020412-1 GNU: struct member of variable size
+20040308-1 GNU: struct member of variable size
+20040423-1 GNU: struct member of variable size
+20041218-2 GNU: struct member of variable size
+20070919-1 GNU: struct member of variable size
+align-nest GNU: struct member of variable size
+pr41935 GNU: struct member of variable size
+pr82210 GNU: struct member of variable size
+pr84748 __int128
+pr93213 __int128
+pr92904 automatic objects aligned to 32 bytes or more: not implemented
+pr80692 decimal floating point
+20021127-1 defines its own llabs and expects the compiler to ignore it (GCC builtin folding)
+ieee/fp-cmp-7 expects x > infinity to be folded away: needs the optimiser
+pr105777 includes a file from gcc.dg that we do not fetch
+pr109938 includes a file from gcc.dg that we do not fetch
+pr109986 includes a file from gcc.dg that we do not fetch
+pr30314 includes a file from gcc.dg that we do not fetch
+pr98304-2 includes a file from gcc.dg that we do not fetch
+990413-2 inline assembly for another machine (x87)
+eeprof-1 needs -finstrument-functions
+20010122-1 needs __builtin_return_address(1) (fails with the reference GCC too)
+fprintf-2 needs fscanf/freopen: enable when libm is merged
+printf-2 needs fscanf/freopen: enable when libm is merged
+user-printf needs fscanf/freopen: enable when libm is merged
+loop-2f needs mmap: enable when libm is merged
+loop-2g needs mmap: enable when libm is merged
+980709-1 needs pow: enable when libm is merged
+ieee/mzero4 needs tan, atan: enable when libm is merged
+ieee/cdivchkd needs fmax, ilogb, scalbn: enable when libm is merged
+ieee/cdivchkf needs fmax, ilogb, scalbn: enable when libm is merged
+ieee/cdivchkld needs fmaxl, ilogbl, scalbnl: enable when libm is merged

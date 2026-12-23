@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""gcc.c-torture/execute (with ieee/): every program must exit 0.
+usage: run-c-torture [--part K/N] [--ref] [name...]
+Exclusions with reasons: exclude-c-torture.txt. --ref also builds each test with GCC."""
+import os
+import re
+import sys
+
+from harness import HERE, describe, read_exclusions, report, run_tests, third_party
+
+DIR = os.path.join(third_party("gcc-c-torture"), "gcc.c-torture/execute")
+excluded = read_exclusions(os.path.join(HERE, "exclude-c-torture.txt"))
+args = sys.argv[1:]
+part, ref = None, False
+only = []
+while args:
+    a = args.pop(0)
+    if a == "--part":
+        part = [int(x) for x in args.pop(0).split("/")]
+    elif a == "--ref":
+        ref = True
+    else:
+        only.append(a)
+names = []
+for sub in ("", "ieee/"):
+    names += sorted(sub + f[:-2] for f in os.listdir(os.path.join(DIR, sub)) if f.endswith(".c"))
+names = [n for n in names if (n in only if only else n not in excluded)]
+if part:
+    names = names[part[0] - 1::part[1]]
+
+
+def flags(path):
+    """-D and -std options from the dejagnu header; the rest are optimiser flags."""
+    text = open(path, encoding="latin-1").read()
+    out = []
+    for m in re.finditer(r'dg-(?:additional-)?options "([^"]*)" *}', text):
+        out += [f for f in m.group(1).split() if f.startswith("-D")]
+    return out
+
+
+tests = []
+for n in names:
+    p = os.path.join(DIR, n + ".c")
+    tests.append({"name": n, "srcs": [p], "flags": flags(p), "timeout": 20})
+res = run_tests("c-torture", tests, reference=ref)
+
+
+def judge(name, r):
+    if r["stage"] == "run" and r["rc"] == 0:
+        return None
+    note = ""
+    if "ref" in r and not (r["ref"]["stage"] == "run" and r["ref"]["rc"] == 0):
+        note = " [GCC fails too: " + describe(r["ref"]) + "]"
+    return describe(r) + note
+
+
+sys.exit(report("c-torture", res, judge, excluded))

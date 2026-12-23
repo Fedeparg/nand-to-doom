@@ -1,0 +1,41 @@
+#!/usr/bin/env python3
+"""ABI check against the RISC-V GCC: generated caller/callee pairs (abi_gen.py) are built
+ours+ours, ours+GCC and GCC+ours; all must print what GCC+GCC prints.
+usage: run-abi [count [first-seed]]"""
+import os
+import shutil
+import subprocess
+import sys
+
+from harness import HERE, TOP, describe, report, run_tests
+
+count = int(sys.argv[1]) if len(sys.argv) > 1 else 10
+first = int(sys.argv[2]) if len(sys.argv) > 2 else 1
+gen = os.path.join(TOP, "build/abi")
+shutil.rmtree(gen, ignore_errors=True)
+tests = []
+for s in range(first, first + count):
+    d = f"{gen}/{s}"
+    os.makedirs(d)
+    subprocess.check_call([sys.executable, os.path.join(HERE, "abi_gen.py"), str(s), d])
+    c, f = d + "/call.c", d + "/def.c"
+    for kind, by_gcc in (("ours", {}), ("callee-gcc", {f: 1}), ("caller-gcc", {c: 1})):
+        tests.append({"name": f"{s}-{kind}", "srcs": [c, f], "gcc_srcs": by_gcc})
+res = run_tests("abi", tests, reference=True)
+
+
+def judge(name, r):
+    ref = r["ref"]
+    if ref["stage"] != "run" or ref["rc"]:
+        return "REFERENCE " + describe(ref)
+    if r["stage"] != "run" or r["rc"]:
+        return describe(r)
+    if r["out"] == ref["out"]:
+        return None
+    for a, b in zip(r["out"].split("\n"), ref["out"].split("\n")):
+        if a != b:
+            return f"got '{a[:300]}' want '{b[:300]}'"
+    return "length"
+
+
+sys.exit(report("abi", res, judge, {}))
