@@ -102,7 +102,8 @@ fn main() {
         // Random programs have no verdict of their own: agreeing with the emulator is all.
         let agrees = out.status != Status::Mismatch && out.detail.is_empty();
         let pass = agrees && (!checked || matches!(out.status, Status::ToHost(1)));
-        let row = if checked { name.rsplitn(2, '-').last().unwrap_or(name) } else { "random" };
+        let suite = name.match_indices('-').nth(1).map_or(name.as_str(), |(i, _)| &name[..i]);
+        let row = if checked { suite } else { "random" };
         let row = table.entry(row.to_string()).or_default();
         let verdict = match (reasons.get(name), pass) {
             (Some(why), false) if agrees => {
