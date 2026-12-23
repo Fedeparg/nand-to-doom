@@ -93,7 +93,8 @@ $(TARGET)/%: $(LIB_SRC) $(HDR) $(TC_DEPS) | libc
 target: $(TARGET)/mkfs.n2fs $(TARGET)/fsck.n2fs $(TARGET)/n2fs-tool
 
 # The same workload on the target and on the host must print the same; and each side
-# checks and reads the file system that the other one's tools made.
+# checks and reads the file system that the other one's tools made. The tools run on our
+# emulator whoever built them: our lseek is not the one of Linux, which QEMU's user mode has.
 target-test: all target
 	$(CC) $(CFLAGS) -DHOST -o $(BUILD)/smoke_host tests/smoke32.c $(LIB_SRC)
 	$(TC_CC) $(TFLAGS) -I../include $(if $(filter gnu,$(TOOLCHAIN)),,-nostdinc -isystem ../libc/include) \
@@ -101,7 +102,7 @@ target-test: all target
 	$(BUILD)/smoke_host > $(TARGET)/smoke_host.txt
 	$(TC_USER) $(TARGET)/smoke | tee $(TARGET)/smoke.txt
 	cmp $(TARGET)/smoke_host.txt $(TARGET)/smoke.txt
-	tests/target_tools.sh $(BIN) $(TARGET) "$(TC_USER)"
+	tests/target_tools.sh $(BIN) $(TARGET) "$(EMU) --user"
 
 clean:
 	rm -rf $(BUILD) $(TARGET)
