@@ -57,7 +57,7 @@ check: all $(TESTS:%=$(BUILD)/san_%) $(BUILD)/test_diff $(BUILD)/test_crash
 	$(BUILD)/san_fuzz -n 6000
 
 # Long runs. SECS = seconds for each randomised part, SEED = first seed.
-test: check test-unit test-diff test-crash test-fuzz test-mutants
+test: check test-unit test-diff test-crash test-fuzz test-mutants target-test
 
 test-unit: $(BUILD)/test_unit
 	$(BUILD)/test_unit long
