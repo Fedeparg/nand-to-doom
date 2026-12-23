@@ -1,0 +1,12 @@
+--- a/m_config.c
++++ b/m_config.c
+@@ -2042,6 +2042,9 @@
+ 
+ static char *GetDefaultConfigDir(void)
+ {
++#ifdef DOOM_CONFIG_DIR
++    return DOOM_CONFIG_DIR;
++#endif
+     char *result = (char *)malloc(2);
+     result[0] = '.';
+     result[1] = '\0';
