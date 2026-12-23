@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""Generated differential tests: programs from cc/tests/gen/*.py, each compiled by ncc1
+at every option set of run-diff; all transcripts must agree.
+usage: run-gen [--validate] [--ref] [count [first-seed]] [generator...]
+--validate first runs every program on the host under ASan/UBSan (host gcc): one that is
+not clean is a generator bug, to be fixed, never a compiler failure. What the program
+printed there is then compared too (the programs do not depend on the data model).
+--ref also compares with the reference GCC (container)."""
+import glob
+import os
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+
+from harness import HERE, JOBS, TOP
+
+args = sys.argv[1:]
+validate, ref = "--validate" in args, "--ref" in args
+nums = [int(a) for a in args if a.isdigit()]
+only = [a for a in args if not a.startswith("-") and not a.isdigit()]
+count = nums[0] if nums else 40
+first = nums[1] if len(nums) > 1 else 1
+out = os.path.join(TOP, "build/cctest/gen")
+os.makedirs(out, exist_ok=True)
+for f in glob.glob(out + "/*"):
+    os.remove(f)
+progs = []
+for gen in sorted(glob.glob(os.path.join(HERE, "gen/*.py"))):
+    name = os.path.basename(gen)[:-3]
+    if only and name not in only:
+        continue
+    for seed in range(first, first + count):
+        path = os.path.join(out, f"{name}{seed}.c")
+        with open(path, "w") as f:
+            subprocess.check_call([sys.executable, gen, str(seed)], stdout=f)
+        progs.append(path)
+
+
+def clean(path):
+    exe = path[:-2] + ".host"
+    cc = subprocess.run(["gcc", "-w", "-O1", "-fsanitize=undefined,address,float-cast-overflow", "-fno-sanitize-recover=all",
+                         "-o", exe, path], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if cc.returncode:
+        return "host compiler: " + cc.stdout.decode(errors="replace")[:300]
+    try:
+        r = subprocess.run([exe], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
+    except subprocess.TimeoutExpired:
+        return "timeout on the host"
+    finally:
+        os.remove(exe)
+    if r.returncode:
+        return (r.stderr + r.stdout[-200:]).decode(errors="replace")[:300]
+    with open(path + ".hostout", "wb") as f:
+        f.write(r.stdout)
+    return None
+
+
+dropped = 0
+if validate:
+    with ThreadPoolExecutor(JOBS) as ex:
+        for path, why in zip(progs, list(ex.map(clean, progs))):
+            if why:
+                print(f"INVALID {os.path.basename(path)}: {why.strip()}")
+                dropped += 1
+    if dropped:
+        sys.exit(f"run-gen: {dropped} generated programs are not clean: fix the generator")
+sys.exit(subprocess.call([os.path.join(HERE, "run-diff"), *(["--ref"] if ref else []), *(["--host"] if validate else []), *progs]))

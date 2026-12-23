@@ -401,15 +401,17 @@ static int statement_or_label(void)
 
 static void statement(void)
 {
+    nest_in(tok.loc);
     while (statement_or_label()) {
         /* extension: a declaration or the end of the block may follow a label */
         if (tok.kind == '}')
-            return;
+            break;
         if (starts_decl()) {
             local_declaration();
-            return;
+            break;
         }
     }
+    nest_out();
 }
 
 struct stmt *parse_body(void)

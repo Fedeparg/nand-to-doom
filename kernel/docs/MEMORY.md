@@ -39,8 +39,10 @@ One hart, and the **kernel is not preemptible: it runs with interrupts disabled*
 (10 ms slices, round robin). Kernel code is therefore atomic except where it calls `sleep_on`, `sleep_until`,
 `sleep_uninterruptible`, `yield` or `schedule`: no locks anywhere. File systems and interrupt handlers must not sleep.
 
-With nothing to run, `schedule()` idles in place: `wfi`, then `irq_poll()`. The kernel is tickless: `stimecmp` is armed
-for the next timer or, only when somebody else is waiting for the CPU, the end of the slice.
+Interrupts that arrive in kernel mode wait until `schedule()` or `breathe()` looks for them with `irq_poll()`, or until
+the return to user mode: processes that only sleep and wake each other cannot keep them out. With nothing to run,
+`schedule()` idles in place: `wfi`, then `irq_poll()`. The kernel is tickless: `stimecmp` is armed for the next timer
+or, only when somebody else is waiting for the CPU, the end of the slice.
 
 User memory is touched only by the functions in `uaccess.S`. A fault inside them is first given to the normal fault
 handler (demand zero, COW, stack growth) and otherwise makes the function return `-EFAULT`. File data takes a shorter
@@ -49,4 +51,6 @@ path: `vm_pin` resolves the user page and the file system copies straight to its
 ## Failure codes given to the test finisher
 
 `init` exiting with status *n* ≠ 0: *n* (killed by signal *s*: 64+*s*) · 101 kernel panic · 102 trap to M mode ·
-103 kernel stack overflow. `echo panic|fault|overflow > /dev/kstat` provokes the kernel ones on purpose.
+103 kernel stack overflow. `echo panic|fault|overflow > /dev/kstat` provokes the kernel ones on purpose, but only in
+`kernel-crash.elf`, the kernel built for the tests of these paths (`crash.c`); in every other kernel the write gives
+`EINVAL` (`crash_none.c`).

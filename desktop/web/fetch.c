@@ -15,7 +15,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#define BODY_MAX (16 << 20)
+#define BODY_MAX (8 << 20)              /* the machine has 128 MiB for everything */
 
 enum { RESOLVING, CONNECTING, READING };
 
@@ -35,7 +35,7 @@ static int room(struct fetch *f, int more)
     char *p;
     if (f->n + more + 1 <= f->cap) return 1;
     while (cap < f->n + more + 1) cap *= 2;
-    p = cap > 2 * BODY_MAX ? NULL : realloc(f->in, (size_t)cap);
+    p = cap > BODY_MAX ? NULL : realloc(f->in, (size_t)cap);
     if (!p) {
         fetch_fail(f, "The document is too big.");
         return 0;
@@ -161,6 +161,10 @@ static void read_file(struct fetch *f, char *path)
     }
     if (S_ISDIR(st.st_mode)) {
         list_directory(f, path);
+        return;
+    }
+    if (!S_ISREG(st.st_mode)) {         /* a device or a pipe: reading may take for ever, or take something away */
+        fetch_fail(f, "This is not a file.");
         return;
     }
     fd = open(path, O_RDONLY);
@@ -310,6 +314,7 @@ static void look(struct fetch *f, int closed)
     const char *h;
     int start = -1, i, len;
 
+    if (f->n) f->in[f->n] = 0;                          /* the end of whatever is looked for below */
     for (i = f->scanned; i + 1 < f->n; i++) {
         if (f->in[i] != '\n') continue;
         if (f->in[i + 1] == '\n') start = i + 2;
@@ -326,7 +331,8 @@ static void look(struct fetch *f, int closed)
         return;
     }
     f->scanned = start - 3 > 0 ? start - 3 : 0;         /* the headers are found again at once next time */
-    f->status = atoi(f->in + strcspn(f->in, " "));
+    i = (int)strcspn(f->in, " \n");
+    f->status = f->in[i] == ' ' ? atoi(f->in + i) : 0;
     len = f->n - start;
     if ((h = header(f, start, "transfer-encoding")) != NULL && !strncmp(h, "chunked", 7)) {
         int whole = dechunk(f->in + start, len, 1);
@@ -344,6 +350,10 @@ static void look(struct fetch *f, int closed)
         snprintf(to, sizeof to, "%.*s", (int)strcspn(h, "\r\n"), h);
         if (++f->redirects > 8 || url_resolve(f->url, to, next) < 0) {
             fetch_fail(f, "The server sends us round in circles.");
+            return;
+        }
+        if (strncmp(next, "http:", 5)) {
+            fetch_fail(f, "The server sends us to a place that this browser does not follow it to.");
             return;
         }
         close(f->fd);

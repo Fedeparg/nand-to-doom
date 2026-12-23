@@ -1,5 +1,6 @@
 /* Interrupts: the PLIC (S-mode context) and the timer. Handlers run with
- * interrupts disabled, from user_trap or from the idle loop. */
+ * interrupts disabled: from user_trap, and where the kernel gives the processor
+ * away or pauses (schedule, breathe). */
 #include "kernel.h"
 #include "proc.h"
 

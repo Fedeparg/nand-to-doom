@@ -61,14 +61,11 @@ static int kstat_read(struct file *f, u32 ubuf, u32 n)
     return (int)n;
 }
 
-static u32 eat_stack(u32 n)
-{
-    volatile u32 a[64];
-    a[n % 64] = n;
-    return n == 0xffffffffu ? 0 : eat_stack(n + 1) + a[n % 64];
-}
+/* A word written here asks the kernel to crash on purpose, for the tests of the
+ * panic paths: only the kernel built for them listens (crash.c); in every other
+ * one crash_none.c answers -EINVAL, whoever asks. */
+int crash_request(const char *how);
 
-/* Deliberate crashes, so that the panic paths can be tested. */
 static int kstat_write(struct file *f, u32 ubuf, u32 n)
 {
     char b[16];
@@ -77,10 +74,7 @@ static int kstat_write(struct file *f, u32 ubuf, u32 n)
     if (n == 0 || n >= sizeof b) return -N2D_EINVAL;
     if (copy_from_user(b, ubuf, n) < 0) return -N2D_EFAULT;
     b[b[n - 1] == '\n' ? n - 1 : n] = 0;
-    if (str_eq(b, "panic")) panic("requested by pid %d", cur->pid);
-    if (str_eq(b, "fault")) mmio_w32(0xfffffff0u, 1);
-    if (str_eq(b, "overflow")) return (int)eat_stack(0);
-    return -N2D_EINVAL;
+    return crash_request(b);
 }
 
 static const struct fileops null_ops = { .read = null_read, .write = sink_write };

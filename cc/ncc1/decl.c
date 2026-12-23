@@ -612,7 +612,9 @@ static struct type *record_spec(int kind)       /* after struct/union */
         if (t->rec->complete || t->rec->being_defined)
             fatal_at(loc, "redefinition of '%s'", tag ? tag->text : "record");
         next();
+        nest_in(loc);
         record_body(t, &ra);
+        nest_out();
     }
     return t;
 }
@@ -945,7 +947,9 @@ static void param_list(struct dmod *m)          /* after '(' */
                 fatal_at(tok.loc, "expected a parameter declaration before '%s'", tok_text(&tok));
             declspecs(&sp, 1);
             array_quals = 0;
+            nest_in(tok.loc);
             declarator(&d, sp.type, 1);
+            nest_out();
             skip_attributes();
             take_attrs(&sp.attrs);
             if (d.type->kind == TY_VOID && !d.name && !m->params && tok.kind == ')')
@@ -1060,7 +1064,9 @@ static void declarator_mods(struct declr *d, struct dmod ***tail, int abstract)
         if (!abstract || !(p->kind == ')' || p->kind == K_REGISTER
                             || (starts_type(p) && p->kind != K_ATTRIBUTE))) {
             next();
+            nest_in(tok.loc);
             declarator_mods(d, tail, abstract);
+            nest_out();
             expect(')', "')'");
         }
     } else if (tok.kind == T_IDENT) {

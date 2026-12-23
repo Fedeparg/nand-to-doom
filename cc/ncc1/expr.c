@@ -1355,7 +1355,7 @@ static struct node *unary_expr(void)
     }
 }
 
-static struct node *cast_expr(void)
+static struct node *cast_expr1(void)
 {
     if (tok.kind == '(' && starts_type(peek())) {
         loc_t loc = tok.loc;
@@ -1368,6 +1368,16 @@ static struct node *cast_expr(void)
         return explicit_cast(cast_expr(), t, loc);
     }
     return unary_expr();
+}
+
+static struct node *cast_expr(void)     /* every nested expression comes through here */
+{
+    struct node *n;
+
+    nest_in(tok.loc);
+    n = cast_expr1();
+    nest_out();
+    return n;
 }
 
 /* ---- binary, conditional, assignment ---------------------------------- */
@@ -1426,7 +1436,9 @@ struct node *cond_expr(void)
         struct node *n;
         struct type *t;
         a = cond_value(a, "condition");
+        nest_in(loc);
         c = rvalue(cond_expr());
+        nest_out();
         if (is_err(a) || is_err(c))
             return error_node(loc);
         if (a->op == N_NUM)
@@ -1437,9 +1449,11 @@ struct node *cond_expr(void)
         n->b = mk_cast(c, t);
         return n;
     }
+    nest_in(loc);
     b = expr();
     expect(':', "':'");
     c = cond_expr();
+    nest_out();
     return mk_cond(a, b, c, loc);
 }
 
@@ -1448,17 +1462,19 @@ struct node *assign_expr(void)
     static const uint8_t ops[] = {
         N_MUL, N_DIV, N_MOD, N_ADD, N_SUB, N_SHL, N_SHR, N_AND, N_XOR, N_OR
     };
-    struct node *a = cond_expr();
+    struct node *a = cond_expr(), *b;
     loc_t loc = tok.loc;
+    int op = -1;
 
-    if (accept_tok('='))
-        return mk_assign(a, assign_expr(), loc);
-    if (tok.kind >= T_MULEQ && tok.kind <= T_OREQ) {
-        int op = ops[tok.kind - T_MULEQ];
-        next();
-        return compound_assign(N_ASSIGNOP, op, a, assign_expr(), loc);
-    }
-    return a;
+    if (tok.kind >= T_MULEQ && tok.kind <= T_OREQ)
+        op = ops[tok.kind - T_MULEQ];
+    else if (tok.kind != '=')
+        return a;
+    next();
+    nest_in(loc);
+    b = assign_expr();
+    nest_out();
+    return op < 0 ? mk_assign(a, b, loc) : compound_assign(N_ASSIGNOP, op, a, b, loc);
 }
 
 struct node *expr(void)

@@ -14,6 +14,7 @@ use crate::design::{Design, SigKind, Target};
 use crate::ir::{Graph, Node, Op};
 use crate::jit::Code;
 use crate::narrow::{narrow, reachable, tabulate};
+use crate::rng::Rng;
 use crate::sim::{assert_writable, overlap, Handle, Sim, SparseMem};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -141,19 +142,19 @@ pub(crate) struct Block {
 
 /// Bits `from..from+w` of `data` go to bits `to..` of one limb of a memory word.
 #[derive(Clone, Copy)]
-struct WriteBits {
-    en: u32,
-    data: u32,
-    limb: u32,
-    from: u8,
-    to: u8,
-    w: u8,
+pub(crate) struct WriteBits {
+    pub en: u32,
+    pub data: u32,
+    pub limb: u32,
+    pub from: u8,
+    pub to: u8,
+    pub w: u8,
 }
 
-struct MemWrite {
-    mem: u32,
-    addr: u32,
-    parts: Vec<WriteBits>,
+pub(crate) struct MemWrite {
+    pub mem: u32,
+    pub addr: u32,
+    pub parts: Vec<WriteBits>,
 }
 
 /// The compiled design.
@@ -166,25 +167,25 @@ pub(crate) struct Tape {
     /// Flag words: one bit per block that must run, then (from this word on) one per register to load.
     pub reg_flags: u32,
     /// Users of input and register leaves, indexed by slot - `input0`.
-    source_wakes: Vec<Wake>,
-    input0: u32,
-    reg0: u32,
+    pub source_wakes: Vec<Wake>,
+    pub input0: u32,
+    pub reg0: u32,
     /// First scratch slot.
     pub scratch: u32,
     /// Blocks that read each memory.
-    mem_wakes: Vec<Vec<u32>>,
+    pub mem_wakes: Vec<Vec<u32>>,
     /// Slot with the next value of each register leaf.
-    next: Vec<u32>,
-    writes: Vec<MemWrite>,
+    pub next: Vec<u32>,
+    pub writes: Vec<MemWrite>,
     /// Slot that is non-zero if any assertion fails.
-    any_fail: u32,
+    pub any_fail: u32,
     /// Instructions that recompute signals without a slot of their own, for `peek`.
-    probes: Vec<Ins>,
-    probe_tables: Vec<u32>,
+    pub probes: Vec<Ins>,
+    pub probe_tables: Vec<u32>,
     pub probe0: u32,
     /// Slots of the limbs of every signal, and of every assertion.
-    signals: Vec<Vec<u32>>,
-    fails: Vec<u32>,
+    pub signals: Vec<Vec<u32>>,
+    pub fails: Vec<u32>,
 }
 
 /// Instruction selection: values are numbered sources first, then instructions.
@@ -770,6 +771,14 @@ unsafe fn exec(ins: &[Ins], tables: &[u32], mems: &[SparseMem], v: &mut [u64], d
     }
 }
 
+/// Runs one instruction; the result goes to the last slot.
+#[cfg(test)]
+pub(crate) fn run_one(i: &Ins, tables: &[u32], v: &mut [u64]) {
+    let last = v.len() - 1;
+    // SAFETY: callers pass valid slots.
+    unsafe { exec(std::slice::from_ref(i), tables, &[], v, last) }
+}
+
 pub struct FastSim {
     d: Arc<Design>,
     t: Tape,
@@ -832,6 +841,65 @@ impl FastSim {
         format!("{size}; per cycle {:.1} blocks, {:.0} instructions", self.ran.0 as f64 / c, self.ran.1 as f64 / c)
     }
 
+    pub(crate) fn tape(&self) -> &Tape {
+        &self.t
+    }
+    pub(crate) fn slot(&self, i: usize) -> u64 {
+        self.v[i]
+    }
+
+    /// Runs the machine code of every block on `rounds` random slot contents and compares its results, and the
+    /// blocks and registers it wakes, with those of the interpreter. Returns the number of blocks tested; 0 if there is no
+    /// machine code. Leaves the simulator in an arbitrary state.
+    pub fn check_code(&mut self, rounds: u32, r: &mut Rng) -> Result<usize, String> {
+        let Some(code) = &self.code else { return Ok(0) };
+        for m in &mut self.mems {
+            for a in 0..m.depth().min(16) {
+                let w = m.width();
+                m.write(a, &r.bits(w));
+            }
+        }
+        let t = &self.t;
+        for (k, b) in t.blocks.iter().enumerate() {
+            let ins = &t.ins[b.i0 as usize..b.i1 as usize];
+            let exports = &t.exports[b.e0 as usize..b.e1 as usize];
+            let mut outside = vec![];
+            ins.iter().for_each(|i| i.args(&t.tables, |s| if s >= t.input0 && s < t.scratch { outside.push(s) }));
+            outside.extend(exports.iter().map(|e| e.to));
+            outside.sort_unstable();
+            outside.dedup();
+            for round in 0..rounds {
+                // Every other time only a few inputs change, so that some results stay the same.
+                for &s in &outside {
+                    if round % 2 == 0 || r.chance(8) {
+                        let w = if r.chance(2) { 64 } else { 1 + r.below(8) as u32 };
+                        self.v[s as usize] = r.bits(w).low();
+                    }
+                }
+                let mut want = self.v.clone();
+                let mut wake = vec![0u64; self.flags.len()];
+                // SAFETY: `Tape::validate` checked all indices, and the code was made for this tape and these memories.
+                unsafe { exec(ins, &t.tables, &self.mems, &mut want, t.scratch as usize) }
+                for e in exports {
+                    if want[e.to as usize] != want[e.from as usize] {
+                        want[e.to as usize] = want[e.from as usize];
+                        t.wakes[e.wake.a as usize..e.wake.c as usize].iter().for_each(|w| wake[*w as usize / 64] |= 1 << (w % 64));
+                    }
+                }
+                let mut flags = vec![0u64; self.flags.len()];
+                unsafe { code.run(k, self.v.as_mut_ptr(), flags.as_mut_ptr()) }
+                // Scratch slots are private to a block: machine code may leave them alone.
+                if self.v[..t.scratch as usize] != want[..t.scratch as usize] || self.v[t.probe0 as usize..] != want[t.probe0 as usize..] {
+                    return Err(format!("machine code of block {k} computes a different result: {ins:?}"));
+                }
+                if flags != wake {
+                    return Err(format!("machine code of block {k} wakes the wrong users"));
+                }
+            }
+        }
+        Ok(t.blocks.len())
+    }
+
     /// Direct access to memory contents (index as in `Design::mems`).
     pub fn mem(&self, mem: u32) -> &SparseMem {
         &self.mems[mem as usize]
@@ -840,6 +908,12 @@ impl FastSim {
     /// Value of register leaf `leaf`.
     pub fn reg(&self, leaf: usize) -> u64 {
         self.v[self.t.reg0 as usize + leaf]
+    }
+
+    /// Whether assertion `i` does not hold, reset or not.
+    pub fn violated(&mut self, i: usize) -> bool {
+        self.run_probes();
+        self.v[self.t.fails[i] as usize] != 0
     }
 
     /// (memory, address) of every write port that has some enable set for the coming clock edge.

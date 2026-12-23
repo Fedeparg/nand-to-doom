@@ -9,6 +9,7 @@
 #include "../lib/gfx.h"
 
 #define MAX_DEPTH 200
+#define MAX_PARTS 100000                /* elements, attributes and texts; the rest of the page is left out */
 
 static const char *const tag_names[] = {
     "",
@@ -22,6 +23,7 @@ struct parser {
     const char *s, *end;
     struct node *at;                    /* new nodes go in here */
     int depth;
+    int parts;
 };
 
 /* ---- entities ---- */
@@ -147,6 +149,7 @@ static struct node *add(struct parser *p, struct node *parent, int tag, const ch
     if (parent->last) parent->last->next = n;
     else parent->first = n;
     parent->last = n;
+    p->parts++;
     return n;
 }
 
@@ -290,6 +293,8 @@ static struct attr *attributes(struct parser *p, int *self_closing)
                 len = (int)(p->s - value);
             }
         }
+        if (p->parts >= MAX_PARTS) continue;
+        p->parts++;
         lower = arena_text(&p->d->mem, name, n);
         for (i = 0; i < n; i++) lower[i] = (char)tolower((unsigned char)lower[i]);
         a = arena_get(&p->d->mem, sizeof *a);
@@ -408,7 +413,14 @@ static void end_tag(struct parser *p)
 
 static void parse(struct parser *p)
 {
+    static const char note[] = "[The page is too big: its rest is missing.]";
     while (p->s < p->end) {
+        if (p->parts >= MAX_PARTS) {
+            need_body(p);
+            p->at = add(p, p->d->body, TAG_p, "p");
+            add_text(p, note, (int)sizeof note - 1, 0);
+            return;
+        }
         const char *s = p->s, *q;
         if (*s != '<') {
             q = memchr(s, '<', (size_t)(p->end - s));
