@@ -12,7 +12,7 @@ Design study, December 2026, for `rtl/` at `3f9617c`. No RTL has changed. Line n
   instruction, as much as all loads together and twice as much as all stores. 64 + 64 entries bring CPI from 1.706 to 1.472.
   It is a change of one constant and a register's shape.
 - **Second step: a port of their own for stores.** They then take one cycle: CPI −0.125 in Doom, −0.186 in the kernel's boot,
-  where a scratch prototype ran the same instructions in 16 % less time.
+  where a scratch prototype needed 16 % less time for the same instructions (two short runs each, on a busy machine).
 - **With a slow RAM (`RAM_LATENCY > 0`) a write buffer does help**: at latency 10, CPI 3.30 → 3.04 in Doom and 2.86 → 2.77 in the
   boot. Only tests use that configuration. The buffer is still worth building *together with* the store port, which needs
   somewhere to put a store while the slow RAM is busy. Sections 2 and 3 specify it: four words, first in first out, behind
@@ -149,7 +149,7 @@ updated in the same cycle, as today. Then:
 ready = !missing && !full        // full: all WBUF slots live
 ```
 
-The store that takes the last slot is accepted, and the *next* request waits. `ready` may fall only in the cycle after a request,
+The store that takes the last slot is accepted, but it retires only when a slot is free again: its Mem state waits for `ready`. `ready` may fall only in the cycle after a request,
 never on its own, because `WalkReq` and `AmoWrite` issue requests without looking at it (`core.nhdl:256-263`). Draining
 only frees slots, so this holds. It gets an assertion.
 
@@ -204,7 +204,7 @@ at most 600,000 cycles each, without a difference. That is a sign of life, not a
 | 2 | The line is evicted while a store to it is still buffered, then read again | The same comparison | It is made when the fill starts, not when the store arrives |
 | 3 | Two stores to the same word | First in, first out; no merging | Order is kept by construction |
 | 4 | Device registers: side effects, no reordering, no forwarding | They never enter the buffer | `ram.en` requires `Sel.Ram`; the decision is made on the physical address, after translation |
-| 5 | A device store overtakes earlier RAM stores | Allowed | No device reads RAM: BLK, NET and audio have memories of their own, filled by the core through registers. **If a DMA device is ever added, its command must wait for `!pending`** |
+| 5 | A device access, load or store, overtakes earlier RAM stores | Allowed | No device reads RAM: BLK, NET and audio have memories of their own, filled by the core through registers. **If a DMA device is ever added, its command must wait for `!pending`** |
 | 6 | Framebuffer: `PRESENT` with pixels still buffered | Framebuffer stores are not buffered | `fbmem` is another macro (`machine.nhdl:102`), written at the end of the request cycle |
 | 7 | `fence` | Nothing to do, 1 cycle | One hart and no other master: nobody can see the order. DMA or a second hart would make it wait for `!pending` |
 | 8 | `fence.i`, self-modifying code | Nothing to do | Stores update the I-cache as well, and an I-cache fill obeys the line rule. New code is visible at once, as today, even without the fence |
@@ -228,10 +228,10 @@ reordered shows only if a later load, fetch or walk misses the cache and reads t
 
 | Seeded bug | Seen by | Not seen by |
 |---|---|---|
-| Fills do not wait for their line | `devices`, `directed/code.S`, the boot | `hello`, all eight random programs |
-| Stores do not update the I-cache | `directed/code.S` only | `hello`, `devices`, all eight random programs, 2.59 M instructions of the boot |
+| Fills do not wait for their line | `devices`, `directed/code.S`, the boot | `hello`, the eight random programs |
+| Stores do not update the I-cache | `directed/code.S` only | `hello`, `devices`, the eight random programs, 2.59 M instructions of the boot |
 
-`make check` never runs `directed/code.S` with caches, so the second bug would pass it today. Section 5 therefore compares memories as well.
+The programs are those of `emu-diff-quick`, cut at 600,000 cycles, with latency 7. `make check` never runs `directed/code.S` with caches, so the second bug would pass it today. Section 5 therefore compares memories as well.
 
 ## 4. Effect, cost and alternatives
 
@@ -241,10 +241,10 @@ reordered shows only if a later load, fetch or walk misses the cache and reads t
 |---|---|---|---|
 | CPI, Doom [model] | 3.301 | 3.042 | −7.8 % |
 | CPI, boot [model] | 2.856 | 2.771 | −3.0 % |
-| CPI, first 2.8 M instructions of the boot | 2.131 [chip] | 2.116 [scratch], model 2.116 | −0.7 % |
+| CPI, first 2.79 M instructions of the boot | 2.124 [model] | 2.116 [scratch], 2.116 [model] | −0.4 % |
 | Whole machine, NAND / flip-flops | 140,323 / 11,774 | 141,976 / 11,990 [scratch] | +1.2 % / +1.8 % |
-| Simulator work per cycle ("instructions" of `--stats`) | 919 | 903 | |
-| … per retired instruction | 919 × 2.131 = 1958 | 903 × 2.116 = 1911 | −2.4 % |
+| Simulator work per cycle ("instructions" of `--stats`), first 6.0 and 5.9 M cycles of the boot | 919 [chip] | 903 [scratch] | |
+| … per retired instruction | 919 × 2.131 = 1958 | 903 × 2.116 = 1911 | about −2 % |
 
 In Doom: 0.449 cycles of waiting per instruction become 0.137, which is −0.312. Fills wait a little more behind
 the writes: fetch misses +0.024, load misses +0.022, walks +0.007. The balance is −0.259.
@@ -280,7 +280,7 @@ Ranked by gain against risk. CPI [model]; gates [scratch].
 
 | | Change | Doom | Boot | Gates | Risk |
 |---|---|---|---|---|---|
-| **1** | **TLB of 64 + 64 entries** instead of 16 + 16 | −0.234 | −0.021 | −6,601 NAND, −1,280 flip-flops: at this size the table becomes a memory macro | Low. The size is not architectural (MACHINE.md §8); the text there names 16 + 16 |
+| **1** | **TLB of 64 + 64 entries** instead of 16 + 16 | −0.234 | −0.021 | −6,601 NAND, −1,280 flip-flops: at this size the table becomes a memory macro | Low. The size is not architectural (MACHINE.md §8); the text there names 16 + 16. Stale entries live longer, so a missing `sfence.vma` is more likely to show; the emulator's TLB is larger still |
 | 2 | Divider with 4 quotient bits per cycle (`STEP = 4`) | −0.018 | 0.000 | not measured | Very low: a parameter that exists |
 | **3** | **Store port**: a store to RAM or framebuffer retires in Exec while the next instruction is fetched | −0.125 | −0.186 | +731 NAND | Medium, see below |
 | 4 | Loads in one cycle | −0.254 | −0.124 | not measured: second register write port, bypass | High: two instructions overlap |
@@ -307,7 +307,7 @@ Changes 1 to 3 together: Doom 1.706 → 1.33, about 1.17 M instructions per seco
   through Fetch. So "FENCE.I has nothing to do" stays true.
 - **Stores to devices keep their two cycles.** An audio `PUSH` takes effect at the end of Exec and the instruction's tick at the
   end of Mem. In one cycle the tick's consumption would see the queue without the new frame, and `LEVEL` would differ from the emulator's.
-- With L > 0 a store and a fetch arrive together, and the store needs a place while the RAM is busy: the write buffer. The caches need a second lookup.
+- With L > 0 a store and a fetch arrive together, and the store needs a place while the RAM is busy: the write buffer. The caches need a second lookup. At L = 10 it brings Doom from 3.042 to 2.962 [model].
 
 **One-cycle loads** would retire in Exec, with the value arriving in the next cycle and bypassed to the instruction then in Exec. `retire` stays
 at most one per cycle. The trace port, being registered, can still show the value. Loads from devices must keep two cycles. It is the largest gain left after the TLB and deserves a design of its own.
@@ -328,7 +328,7 @@ What exists helps less than it seems: of the programs in `make check` only `hell
 
 **Against a model** (`crates/chip-tb/tests/modules.rs`), the main defence: `main_memory_against_a_model`. Random requests that respect
 `ready`, on 6 lines of which 3 share a cache index, all byte enables, fetches and loads mixed, with random gaps. Every read is compared with an array;
-at the end the test clocks until `pending` = 0 and compares `words`. For `LATENCY` 1, 2, 5, 10 and `WBUF` 1, 2, 4, 8, with 16 lines.
+at the end the test clocks until `pending` = 0 and compares `words`. For `LATENCY` 1, 2, 5, 10 and `WBUF` 2, 4, 8 (2 is the smallest), with 16 lines.
 
 **Memories at the end of a lock-step run** (`Tb`, `Golden`): after a halt, clock until `ram.pending` = 0, then compare all of `ram.words` with the emulator's RAM
 (`Machine::peek`). This closes the blind spot of section 3 for every program that halts. It is worth having today, buffer or not.
@@ -365,8 +365,8 @@ one word of the `ABUSE_EXEC` pages with one of two valid instructions, then `fen
 
 Each step is a commit or a few, and ends with `make -C rtl check` green.
 
-1. **Measure.** `n2d-chip --stats` prints idle cycles apart and cycles per state (reading `core.state` when asked). The breakdown of section 1 becomes a command, and 1.583 gets a window. *Half a day.*
-2. **TLB 64 + 64.** `TLB_BITS = 6` in `core/mmu.nhdl`; valid bits as two vectors of 64, the most a signal can index. Update README and the sentence in MACHINE.md §8. Full `emu-diff` and `torture`. `STEP = 4` in the divider. *Half a day.*
+1. **Measure.** `n2d-chip --stats` prints idle cycles apart and cycles per state (reading `core.state` when asked). The breakdown of section 1 becomes a command, and 1.583 gets a window.
+2. **TLB 64 + 64.** `TLB_BITS = 6` in `core/mmu.nhdl`; valid bits as two vectors of 64, the most a signal can index. Update README and the sentence in MACHINE.md §8. Full `emu-diff` and `torture`. `STEP = 4` in the divider. Then one Doom run on the circuit to confirm the −0.234, which today is only modelled.
 3. **Memory comparison at halt, assertions in the exit status, L > 0 in `make check`.** No RTL. Finds what exists before anything is added.
 4. **Write buffer** in `MainMemory`, parameter `WBUF = 4`: first the module test, seen to fail with the seeded bugs; then the RTL, `wbuf.S`, `burst` and `patch` in the generator. Correct the sentence about stores in README.
 5. **Store port**, both latencies in one core: split TLB, `WritePort` in `defs.nhdl`, second lookup in the caches. Directed tests for the store to the next instruction and for `PUSH` on the tick that consumes.
