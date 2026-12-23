@@ -60,7 +60,7 @@ The chip, D1, D2, D5 and the pieces of wave 2 are merged (see "Works"). Left of 
 - GNU gcc/as/ld (Docker) build the kernel, ROM, `user/mini` and librt. `kernel/compat/std{int,def}.h` is only a fallback for a tree without `libc/include` (`kernel/Makefile`).
 
 ## Known problems
-- **Kernel fuzz hangs** (open): `fuzz 1 10` and `fuzz 100 10` hang in QEMU, also with a GCC-built kernel, so `make -C kernel check` can time out; seen by three agents; suspected in the new shm/pty/AF_LOCAL code, unproven. Assigned to the kernel isolation reviewer.
+- Kernel fuzz hang: fixed (writer wake-before-sleep livelock on a full pipe / AF_LOCAL / pty; test `ktest writers_sleep`). Still open: the kernel `tty` test intermittently times out at the `^C` step (1 of 4 runs on main at host load 21; seen before the fix too); cause unknown, with the kernel isolation reviewer.
 - fs/net/shell review done (`docs/reviews/fs-net-userland.md`). Still open: full fsck repair (specified only), no `expr`/umask/`getopts`/`readonly`, make sees whole-second file times, `tests/user/host.py` silently falls back to host tools; long `make -C fs test` / `make -C net test` not re-run after the fixes.
 - Compiler review (in progress) found two silent miscompiles at -O1/-O2 that c-torture and Csmith missed (fixed on main, `cc/tests/regress/rv-escape-phi.c`, `rv-param-narrow.c`); anything built with ncc -O1/-O2 before that must be rebuilt, and more may exist until the review ends.
 - Doom in a real (headed) browser untested: first Esc probably releases pointer lock before reaching the game; nobody has listened to the audio/music.
