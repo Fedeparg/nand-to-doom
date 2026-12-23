@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Esc rule test</title>
+<pre id="result">RUNNING</pre>
+<script type="module">
+// The rule of js/escape.js over sequences of events: [ms, event]. What each browser really sends, and in
+// which order, is an assumption here: headless Chrome does not release the lock on a simulated Esc.
+import { EscapeRule, SETTLE } from "./js/escape.js";
+
+const EVENTS = {
+  lock: (r) => r.locked(),
+  unlock: (r, t) => r.lost(t),
+  release: (r) => r.release(),
+  away: (r, t) => r.attention(false, t),
+  back: (r, t) => r.attention(true, t),
+  down: (r, t) => r.key(true, false, t),
+  repeat: (r, t) => r.key(true, true, t),
+  up: (r, t) => r.key(false, false, t),
+};
+
+// How many times the rule sends an Esc, with verdicts asked for as the page does.
+function sent(events) {
+  const rule = new EscapeRule();
+  let due = Infinity;
+  let count = 0;
+  for (const [t, name] of [...events, [Infinity, null]]) {
+    if (due <= t) {
+      due = Infinity;
+      if (rule.verdict()) count++;
+    }
+    if (name && EVENTS[name](rule, t) === true) due = t + SETTLE;
+  }
+  return count;
+}
+
+const L = [0, "lock"];
+const cases = [
+  ["Esc kept by the browser", 1, [L, [1000, "unlock"]]],
+  ["Esc kept, its release delivered", 1, [L, [1000, "unlock"], [1070, "up"]]],
+  ["Esc kept, its release delivered late", 1, [L, [1000, "unlock"], [1300, "up"]]],
+  ["Esc kept and held down until it repeats", 1, [L, [1000, "unlock"], [1050, "repeat"], [1500, "repeat"], [1530, "repeat"], [1600, "up"]]],
+  ["lock lost on the release of a kept Esc", 1, [L, [1000, "up"], [1000, "unlock"]]],
+  ["twice: Esc, a click, Esc", 2, [L, [1000, "unlock"], [3000, "lock"], [4000, "unlock"]]],
+  ["Esc long after coming back to the page", 1, [[0, "away"], [500, "back"], [900, "lock"], [2000, "unlock"]]],
+  ["Esc delivered earlier while locked, then a kept one", 1, [L, [500, "down"], [560, "up"], [2000, "unlock"]]],
+
+  ["Esc delivered before the loss", 0, [L, [1000, "down"], [1001, "unlock"], [1080, "up"]]],
+  ["Esc delivered after the loss", 0, [L, [1000, "unlock"], [1002, "down"], [1080, "up"]]],
+  ["Esc delivered, lock lost on its release", 0, [L, [1000, "down"], [1400, "up"], [1400, "unlock"]]],
+  ["Esc delivered and held, lock lost late", 0, [L, [1000, "down"], [1700, "unlock"], [1900, "up"]]],
+
+  ["the page lets go", 0, [L, [1000, "release"], [1005, "unlock"]]],
+  ["the page lets go, then Esc after a new lock", 1, [L, [1000, "release"], [1005, "unlock"], [2000, "lock"], [3000, "unlock"]]],
+  ["release() without a lock does not excuse a later Esc", 1, [[0, "release"], [10, "lock"], [1000, "unlock"]]],
+  ["alt-tab: blur, then the loss", 0, [L, [1000, "away"], [1003, "unlock"]]],
+  ["alt-tab: the loss, then blur", 0, [L, [1000, "unlock"], [1030, "away"]]],
+  ["alt-tab and back at once", 0, [L, [1000, "unlock"], [1010, "away"], [1040, "back"]]],
+  ["blur long before the loss", 0, [L, [1000, "away"], [5000, "unlock"]]],
+  ["away for long, back just before the loss", 0, [L, [1000, "away"], [4990, "back"], [5000, "unlock"]]],
+  ["Esc delivered, let go in another window, and a kept one later", 1,
+    [L, [1000, "down"], [1010, "unlock"], [1200, "away"], [2000, "back"], [3000, "lock"], [4000, "unlock"]]],
+  ["a request that failed", 0, [[1000, "unlock"]]],
+  ["a new lock before the verdict", 0, [L, [1000, "unlock"], [1050, "lock"]]],
+  ["two notices of one loss", 1, [L, [1000, "unlock"], [1500, "unlock"]]],
+];
+const lines = [];
+let failed = 0;
+for (const [name, want, events] of cases) {
+  const got = sent(events);
+  if (got !== want) failed++;
+  lines.push(`${got === want ? "ok" : "not ok"} ${name}${got === want ? "" : `: ${got} sent, want ${want}`}`);
+}
+lines.push(failed ? `FAIL ${failed} of ${cases.length}` : `PASS ${cases.length}`);
+document.getElementById("result").textContent = lines.join("\n");
+</script>

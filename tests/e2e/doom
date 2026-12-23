@@ -125,9 +125,10 @@ def scenario(page, url, wad, picture):
     until(page, "the title page, equal to the reference", lambda p: p == title, 60)
     step("title page equals the reference")
 
-    page.click_on("screen")
+    page.capture()
     page.expect("the screen to have the focus", 'document.activeElement.id === "screen"', 5)
-    press(page, "Escape")
+    page.js("document.exitPointerLock()")  # what a user's Esc looks like to the page (tests/e2e/run); it must open the menu
+    time.sleep(0.6)
     for _ in range(3):  # new game, first episode, default skill
         press(page, "Enter")
     seen = set()
