@@ -183,7 +183,7 @@ static void use(struct n2fs *fs, struct rng *g, int clean)
             nl = 1 + below(g, 255);
             memset(nn, 'q', nl);
         }
-        switch (below(g, 15)) {
+        switch (below(g, 16)) {
         case 0: fine(n2fs_read(fs, ino, below(g, 100000), buf, sizeof buf), clean); break;
         case 1: fine(n2fs_write(fs, ino, below(g, 5000000), buf, below(g, sizeof buf)), clean); break;
         case 2: fine(n2fs_truncate(fs, ino, below(g, 3) ? below(g, 100000) : 0), clean); break;
@@ -196,6 +196,13 @@ static void use(struct n2fs *fs, struct rng *g, int clean)
         case 10: fine(n2fs_rmdir(fs, dir, last.name, last.namelen), clean); break;
         case 11: case 12: fine(n2fs_rename(fs, dir, last.name, last.namelen, dir2, nn, nl), clean); break;
         case 13: fine(n2fs_sync(fs), clean); break;
+        case 14:
+            a.mode = rnd(g);
+            a.uid = rnd(g);
+            a.gid = rnd(g);
+            a.atime = a.mtime = a.ctime = (int64_t)((uint64_t)rnd(g) << 32 | rnd(g));
+            fine(n2fs_setattr(fs, ino, &a, rnd(g)), clean);
+            break;
         default:
             if (held) {
                 fine(n2fs_release(fs, held), clean);
