@@ -1,0 +1,11 @@
+# Loads the demo program into every core. Usage: nhdl bench|sim|equiv acc16_cluster.nhdl --script acc16_cluster.sim
+load core[0].ram.words acc16_demo.hex
+load core[1].ram.words acc16_demo.hex
+load core[2].ram.words acc16_demo.hex
+load core[3].ram.words acc16_demo.hex
+load core[4].ram.words acc16_demo.hex
+load core[5].ram.words acc16_demo.hex
+load core[6].ram.words acc16_demo.hex
+reset
+step 1000
+expect halted 0

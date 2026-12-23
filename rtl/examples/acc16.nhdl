@@ -1,0 +1,160 @@
+// ACC16: a 16-bit accumulator computer, the stress design of the test suite.
+//
+// Instruction: op[15:12] mode[11:10] imm[9:0].  Operand address = imm (mode 0), imm + X (mode 1), mem[imm] (mode 2);
+// mode 3 uses imm itself, sign-extended, as the operand.
+// Multi-cycle: Fetch, Decode, (Indirect), Execute, (Return). All memory reads are synchronous.
+
+enum Op: bits<4> {
+  Halt = 0, Load, Store, Add, Sub, And, Or, Xor, Shift, Mul, Jump, Branch, Setx, Call, Io, Test,
+}
+enum Phase { Fetch, Decode, Indirect, Execute, Return, Halted }
+
+struct Insn { op: Op, mode: bits<2>, imm: bits<10> }
+struct Flags { zero: bit, neg: bit, carry: bit }
+
+const STACK_TOP: bits<10> = 0x3FF;
+
+bundle Ram<AW: nat> {
+  out addr:  bits<AW>,
+  out write: bit,
+  out wdata: bits<16>,
+  in  rdata: bits<16>,
+}
+
+module Storage(port p: flip Ram<10>) {
+  mem words: [bits<16>; 1024];
+  reg q: bits<16>;
+  logic {
+    q <- words[p.addr];
+    if p.write { words[p.addr] <- p.wdata; }
+  }
+  p.rdata = q;
+}
+
+module AccAlu(in op: Op, in a: bits<16>, in b: bits<16>, out y: bits<16>, out f: Flags) {
+  logic {
+    var r: bits<17> = 0b0 ++ a;
+    match op {
+      Op.Add   => { r = zext(a) + zext(b); }
+      Op.Sub | Op.Test => { r = zext(a) - zext(b); }
+      Op.And   => { r = 0b0 ++ (a & b); }
+      Op.Or    => { r = 0b0 ++ (a | b); }
+      Op.Xor   => { r = 0b0 ++ (a ^ b); }
+      Op.Mul   => { let p = umul(a, b); r = any(p[31:16]) ++ p[15:0]; }
+      Op.Load | Op.Io => { r = 0b0 ++ b; }
+      Op.Shift => {
+        // b[5:4] selects left, logical right, arithmetic right, rotate right
+        let n = b[3:0];
+        r = 0b0 ++ match b[5:4] {
+          0 => a << n,
+          1 => a >> n,
+          2 => a >>> n,
+          3 => (a >> n) | (a << (16u5 - zext(n))),
+        };
+      }
+      _ => {}
+    }
+    y = r[15:0];
+    f = Flags(carry: r[16], zero: r[15:0] == 0, neg: r[15]);
+  }
+}
+
+module Acc16(
+  in  io_in: bits<16>,
+  out reg io_out: bits<16> = 0,
+  out reg io_strobe: bit = 0,
+  out halted: bit,
+  out retired: bits<32>,
+) {
+  inst ram = Storage();
+  inst alu = AccAlu();
+
+  reg phase: Phase = Phase.Fetch;
+  reg pc:    bits<10> = 0;
+  reg acc:   bits<16> = 0;
+  reg x:     bits<16> = 0;
+  reg sp:    bits<10> = STACK_TOP;
+  reg flags: Flags = zero();
+  reg ir:    Insn = zero();
+  reg count: bits<32> = 0;
+
+  // The instruction is on the RAM output during Decode and held in `ir` afterwards.
+  let insn = if phase == Phase.Decode { ram.p.rdata as Insn } else { ir };
+  let taken = match insn.imm[9:7] {
+    0 => flags.zero,
+    1 => !flags.zero,
+    2 => flags.neg,
+    3 => !flags.neg,
+    4 => flags.carry,
+    5 => !flags.carry,
+    _ => 1,
+  };
+
+  halted = phase == Phase.Halted;
+  retired = count;
+  alu.op = insn.op;
+  alu.a = acc;
+  alu.b = if insn.mode == 3 { sext(insn.imm) } else { ram.p.rdata };
+
+  logic {
+    ram.p.addr = pc;
+    ram.p.write = 0;
+    ram.p.wdata = acc;
+    io_strobe <- 0;
+
+    var finish: bit = 0;
+    match phase {
+      Phase.Fetch => { phase <- Phase.Decode; }
+      Phase.Decode => {
+        ir <- insn;
+        pc <- pc + 1;
+        ram.p.addr = if insn.mode == 1 { insn.imm + x[9:0] } else { insn.imm };
+        phase <- if insn.mode == 2 { Phase.Indirect } else { Phase.Execute };
+      }
+      Phase.Indirect => {
+        ram.p.addr = ram.p.rdata[9:0];
+        ir.imm <- ram.p.rdata[9:0];        // Store needs the final address
+        phase <- Phase.Execute;
+      }
+      Phase.Execute => {
+        finish = 1;
+        var next: Phase = Phase.Fetch;
+        match insn.op {
+          Op.Halt => { next = Phase.Halted; finish = 0; }
+          Op.Store => {
+            ram.p.addr = if insn.mode == 1 { insn.imm + x[9:0] } else { insn.imm };
+            ram.p.write = 1;
+          }
+          Op.Jump => { pc <- if insn.mode == 3 { insn.imm } else { ram.p.rdata[9:0] }; }
+          Op.Branch => { if taken { pc <- pc + sext(insn.imm[6:0]); } }
+          Op.Setx => { x <- if insn.mode == 2 { acc } else { x + sext(insn.imm) }; }
+          Op.Call => {
+            // Mode 3 pushes the return address and jumps to imm; any other mode returns.
+            if insn.mode == 3 {
+              ram.p.addr = sp;
+              ram.p.write = 1;
+              ram.p.wdata = zext(pc);
+              sp <- sp - 1;
+              pc <- insn.imm;
+            } else {
+              ram.p.addr = sp + 1;
+              sp <- sp + 1;
+              finish = 0;
+              next = Phase.Return;
+            }
+          }
+          Op.Io => {
+            if insn.mode == 3 && insn.imm[0] { acc <- io_in; } else { io_out <- acc; io_strobe <- 1; }
+          }
+          Op.Test => { flags <- alu.f; }
+          _ => { acc <- alu.y; flags <- alu.f; }
+        }
+        phase <- next;
+      }
+      Phase.Return => { pc <- ram.p.rdata[9:0]; finish = 1; phase <- Phase.Fetch; }
+      Phase.Halted => {}
+    }
+    if finish { count <- count + 1; }
+  }
+  assert(sp != 0, "stack overflow");
+}

@@ -1,0 +1,5 @@
+hello, world
+direct write
+buffered ok
+atexit: second registered, runs first
+atexit: first registered, runs last
