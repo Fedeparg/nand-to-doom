@@ -61,6 +61,8 @@ static int app_pump(struct sim *sim, struct app *a)
     return any;
 }
 
+static int half_open;          /* times that make_pair ended with only the client connected */
+
 /* A connected pair: a on host 0 (client), b on host 1 (server). */
 static int make_pair(struct sim *s, uint16_t port, struct n2net_sock **a, struct n2net_sock **b, uint32_t limit)
 {
@@ -85,6 +87,7 @@ static int make_pair(struct sim *s, uint16_t port, struct n2net_sock **a, struct
     n2net_close(l);
     if (ra != 0 || rb != 0) {
         printf("  connect %d, accept %d\n", ra, rb);
+        if (ra == 0 && rb == N2NET_EAGAIN) half_open++;
         if (*a) n2net_close(*a);
         if (!rb) n2net_close(*b);
         return 0;
@@ -98,13 +101,21 @@ static int transfer(uint64_t seed, const struct link_cfg *l, const struct n2net_
     struct sim s;
     struct app a, b;
     uint32_t start, end;
-    int ok = 0;
+    int ok = 0, was, up;
 
     sim_two(&s, seed, l, c);
     memset(&a, 0, sizeof a);
     memset(&b, 0, sizeof b);
     start = s.now;
-    if (make_pair(&s, 5001, &a.s, &b.s, 600000)) {
+    was = half_open;
+    up = make_pair(&s, 5001, &a.s, &b.s, 600000);
+    /* The server gives up when seven SYN-ACKs, or the client's answers to them, get lost
+     * in a row: correct, and about 1 in 2000 at the worst rates. Only then, one more try. */
+    if (!up && l->loss && half_open != was) {
+        printf("  seed %lu: half open, trying again\n", (unsigned long)seed);
+        up = make_pair(&s, 5002, &a.s, &b.s, 600000);
+    }
+    if (up) {
         s.h[0].alloc_fail = s.h[1].alloc_fail = alloc_fail;
         a.tx_total = b.rx_total = ab;
         b.tx_total = a.rx_total = ba;

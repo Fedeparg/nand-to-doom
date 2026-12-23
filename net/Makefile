@@ -1,7 +1,7 @@
 # n2net, our TCP/IP stack. The library is built by whoever embeds it (the kernel
 # compiles SRCS itself); here are the host tests.
 #   all        libn2net.a for the host, the test programs and the TAP host
-#   check      quick suite + short random and fuzz runs, with ASan and UBSan (< 1 min)
+#   check      quick suite + short random and fuzz runs, with ASan and UBSan (< 2 min)
 #   test       full suite, long random and fuzz runs
 #   check-tap  the Linux kernel's stack as judge, in a container with NET_ADMIN and
 #              no other network (tools/dk cannot grant that); part of test
