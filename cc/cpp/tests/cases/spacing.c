@@ -16,3 +16,5 @@ X([ID( E)]) X([ID( ID())]) X([G(,ID() x)]) X([ID(ID() x)]) X((ID(ID(E E))))
 XV(C( x)) XV(C(x)) X([D(ID())]) X([D( E)])
 #define STAR *
 X([ID(ID() STAR)]) X([G(,ID() STAR)])
+#define SL(p) p /
+X([SL(SL())]) X([SL(SL(E))])

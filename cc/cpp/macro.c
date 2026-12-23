@@ -276,8 +276,8 @@ static void substitute(Macro *m, Arg *args, int va_given, const Tok *name) {
         } else if (is_paste(t)) {
             const Tok *r = &m->body[++i];
             int rp = m->param_of[i];
-            if (rp >= 0 && m->variadic && rp == m->nparams - 1 && i >= 2 &&
-                is_punct(&m->body[i - 2], ",") && m->param_of[i - 2] < 0 &&
+            if (rp >= 0 && m->variadic && rp == m->nparams - 1 && out.n &&
+                is_punct(&out.v[out.n - 1], ",") &&
                 !(i + 1 < m->nbody && is_paste(&m->body[i + 1]))) {
                 /* GNU ", ## __VA_ARGS__": drop the comma when there is nothing.
                  * Followed by another "##" it is an ordinary (invalid) paste. */
@@ -325,6 +325,7 @@ static void substitute(Macro *m, Arg *args, int va_given, const Tok *name) {
             t.flags = (unsigned char)((t.flags & (TF_NOEXPAND | TF_REPLACED)) |
                                       /* its own space counts after something empty */
                                       (own ? t.flags & TF_SPACE : 0) |
+                                      (i ? TF_AFTERGONE : 0) |
                                       (name->flags & (TF_SPACE | TF_BOL | TF_AFTERGONE)));
         t.flags |= (unsigned char)space;
         space = 0;
