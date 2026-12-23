@@ -245,8 +245,9 @@ static void substitute(Macro *m, Arg *args, int va_given, const Tok *name, TokVe
                  * Followed by another "##" it is an ordinary (invalid) paste. */
                 if (!va_given)
                     out.n--;
-                else
-                    append_expanded(&out, &args[rp], r);
+                else /* as they are: like any operand of "##", not expanded first */
+                    for (n = 0; n < args[rp].raw.n; n++)
+                        tv_push(&out, args[rp].raw.v[n]);
             } else if (rp >= 0) {
                 TokVec rhs = {NULL, 0, 0};
                 int k;
