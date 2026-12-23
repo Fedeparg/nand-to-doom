@@ -365,7 +365,7 @@ static void finish(int r)               /* write a spilled result back */
 }
 
 /* Caller-saved registers that keep their value across the call. Calls that were removed
- * after allocation (unreachable code, tail calls) still have their entries: skip them. */
+ * after allocation (unreachable code) still have their entries: skip them. */
 static void save_for_call(int call, int after)
 {
     int k = next_save;
