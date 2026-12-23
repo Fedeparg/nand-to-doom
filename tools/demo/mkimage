@@ -37,3 +37,8 @@ size=$(stat -c %s "$out.tmp/disk.img")
 rm -rf "$out"
 mv "$out.tmp" "$out"
 echo "demo image in $out: $(du -sh "$out" | cut -f1)"
+if [ -x "$tree/bin/doom" ] && [ -s "$tree/usr/share/doom/freedoom1.wad" ]; then
+    echo "Doom: included (type 'doom' in the shell)"
+else
+    echo "Doom: NOT included; run 'tools/third_party/fetch doomgeneric freedoom', then 'make image' again"
+fi
