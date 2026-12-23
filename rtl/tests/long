@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""Long programs on the circuit, in lock-step with the emulator, in several bounded runs.
+
+  long kernel|doom SECONDS [n2d-chip options]
+
+Every call simulates for SECONDS and leaves a checkpoint in build/rtl/long, from which the next one goes on;
+the call that reaches the end says so. Boot is from the ROM and the disk, whose root is an n2fs file system.
+
+  kernel   the full kernel test suite (`ktest full`)
+  doom     the game as a user starts it: title screen, then demos; ends only with its budget. After each run
+           the last frame presented by the circuit is in build/rtl/long/doom.png, compared with the emulator's
+
+Needs `make -C kernel all`, `make -C fs all` and, for doom, `make -C ports/doom target`.
+Delete build/rtl/long after changing the chip: a checkpoint of another design is refused, but one with the same
+registers and other logic is not. Exit status: 0 = the end was reached and all is well, 124 = to be continued,
+anything else = failure."""
+import os, re, shutil, struct, subprocess, sys, zlib
+
+ROOT = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../.."))
+OUT, T = f"{ROOT}/build/rtl/long", f"{ROOT}/build/target"
+
+
+def third_party():
+    g = subprocess.run(["git", "-C", ROOT, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                       check=True, capture_output=True, text=True).stdout.strip()
+    return os.environ.get("N2D_THIRD_PARTY") or f"{os.path.dirname(g)}/third_party"
+
+
+def make_disk(what, path):
+    tree = f"{OUT}/{what}-tree"
+    shutil.rmtree(tree, ignore_errors=True)
+    for d in ("bin", "dev", "etc", "home", "tmp", "usr/share/doom"):
+        os.makedirs(f"{tree}/{d}")
+    for p in "init sh echo cat ls hello ktest ttytest intest nettest".split():
+        shutil.copy(f"{T}/mini/{p}", f"{tree}/bin/{p}")
+    shutil.copy(f"{ROOT}/kernel/initrd/script.sh", f"{tree}/bin/script")
+    os.chmod(f"{tree}/bin/script", 0o755)
+    shutil.copy(f"{ROOT}/kernel/initrd/motd", f"{tree}/etc/motd")
+    run = "/bin/ktest full\n"
+    if what == "doom":
+        shutil.copy(f"{T}/ports/doom/doom", f"{tree}/bin/doom")
+        os.chmod(f"{tree}/bin/doom", 0o755)
+        shutil.copyfile(f"{third_party()}/freedoom/freedoom1.wad", f"{tree}/usr/share/doom/freedoom1.wad")
+        run = "/bin/doom\n"
+    with open(f"{tree}/etc/autorun", "w") as f:
+        f.write(run)
+    subprocess.run([f"{ROOT}/build/host/bin/mkdisk", "-k", f"{T}/kernel.elf", "-s", "64" if what == "doom" else "16",
+                    "-o", path], check=True)
+    subprocess.run([f"{ROOT}/build/fs/bin/mkfs.n2fs", "-d", tree, path], check=True, stdout=subprocess.DEVNULL)
+
+
+def write_png(ppm, png):
+    data = open(ppm, "rb").read()
+    m = re.match(rb"P6\s+(\d+)\s+(\d+)\s+255\s", data)
+    w, h, px = int(m[1]), int(m[2]), data[m.end():]
+    raw = b"".join(b"\0" + px[y * w * 3:(y + 1) * w * 3] for y in range(h))
+    chunk = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+    with open(png, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+                + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+
+
+def main():
+    if len(sys.argv) < 3 or sys.argv[1] not in ("kernel", "doom"):
+        sys.exit(__doc__)
+    what, seconds, more = sys.argv[1], sys.argv[2], sys.argv[3:]
+    os.makedirs(OUT, exist_ok=True)
+    disk, checkpoint, log = f"{OUT}/{what}.img", f"{OUT}/{what}.ckpt", f"{OUT}/{what}.log"
+    resume = ["--resume", checkpoint] if os.path.exists(checkpoint) else []
+    if not resume:
+        # The disk and the ROM must stay the same from the first run to the last.
+        make_disk(what, disk)
+        shutil.copy(f"{T}/rom.bin", f"{OUT}/{what}.rom")
+        open(log, "w").close()
+    shot = ["--screenshot", f"{OUT}/{what}.ppm"] if what == "doom" else []
+    r = subprocess.run([f"{ROOT}/target/release/n2d-chip", "--lockstep", "--stats", "--rom", f"{OUT}/{what}.rom",
+                        "--disk", disk, "--max-cycles", str(10**15), "--max-seconds", seconds, "--save", checkpoint,
+                        *resume, *shot, *more, "-"], stdout=subprocess.PIPE, stdin=subprocess.DEVNULL)
+    with open(log, "ab") as f:
+        f.write(r.stdout)
+    if shot and os.path.exists(shot[1]):
+        write_png(shot[1], f"{OUT}/{what}.png")
+    out = open(log, "rb").read().decode("latin-1").replace("\r", "")
+    print("\n".join(out.splitlines()[-6:]))
+    code = r.returncode
+    if what == "kernel":
+        ok = len(re.findall(r"^ok ", out, re.M))
+        bad = re.findall(r"^not ok .*$", out, re.M)
+        plan = re.search(r"^1\.\.(\d+)$", out, re.M)
+        print(f"{ok} ok, {len(bad)} not ok, plan {plan[1] if plan else '?'}", *bad, sep="\n")
+        if code == 0 and (bad or not plan or int(plan[1]) != ok):
+            code = 1
+    if code != 124 and os.path.exists(checkpoint):
+        os.rename(checkpoint, checkpoint + ".last")
+    sys.exit(code)
+
+
+main()

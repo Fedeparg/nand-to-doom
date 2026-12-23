@@ -18,6 +18,7 @@ struct sigaction {          /* same layout as struct n2d_sigaction */
 #define SIG_UNBLOCK N2D_SIG_UNBLOCK
 #define SIG_SETMASK N2D_SIG_SETMASK
 #define NSIG N2D_NSIG
+#define SIGWINCH N2D_SIGWINCH
 #define SIGTSTP N2D_SIGTSTP
 #define SIGSTOP N2D_SIGSTOP
 #define SIGCONT N2D_SIGCONT

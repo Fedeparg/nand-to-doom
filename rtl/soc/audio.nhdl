@@ -1,18 +1,18 @@
 import "../defs.nhdl";
 import "fifo.nhdl";
 
-// Divides mtime: `pulse` is 1 in the cycle whose tick makes mtime a multiple of PERIOD.
-module Every<PERIOD: nat = 1000>(in tick: bit, out pulse: bit) {
-  reg n: bits<clog2(PERIOD)> = 0;
-  let last = n == PERIOD - 1;
-  pulse = tick && last;
-  logic { if tick { n <- if last { 0 } else { n + 1 }; } }
+// `pulse` is 1 in the cycle whose tick makes mtime a multiple of PERIOD. Not a counter: `last` is the value of
+// mtime before the next multiple. It is never further away than PERIOD, so these low bits identify it.
+module Every<PERIOD: nat = 1000>(in tick: bit, in mtime: bits<64>, out pulse: bit) {
+  reg last: bits<clog2(PERIOD) + 1> = PERIOD - 1;
+  pulse = tick && mtime[clog2(PERIOD):0] == last;
+  logic { if pulse { last <- last + PERIOD; } }
 }
 
 // Audio FIFO. One frame is consumed whenever mtime reaches a multiple of TIMEBASE_HZ / RATE; `out_valid`
 // pulses with it.
 module Audio<TIMEBASE_HZ: nat = 100000000>(
-  port regs: flip RegPort<12>, in tick: bit, out irq: bit,
+  port regs: flip RegPort<12>, in tick: bit, in mtime: bits<64>, out irq: bit,
   out reg out_valid: bit = 0, out reg out_frame: bits<32> = 0, out rate: bits<16>,
 ) {
   reg rate_sel: bits<2> = 1;                       // 0: 11025, 1: 22050, 2: 44100
@@ -20,9 +20,9 @@ module Audio<TIMEBASE_HZ: nat = 100000000>(
   reg enable: bit = 0;
 
   // The three periods run all the time, so that a rate change keeps the phase defined by mtime.
-  inst d0 = Every<TIMEBASE_HZ / 11025>(tick: tick);
-  inst d1 = Every<TIMEBASE_HZ / 22050>(tick: tick);
-  inst d2 = Every<TIMEBASE_HZ / 44100>(tick: tick);
+  inst d0 = Every<TIMEBASE_HZ / 11025>(tick: tick, mtime: mtime);
+  inst d1 = Every<TIMEBASE_HZ / 22050>(tick: tick, mtime: mtime);
+  inst d2 = Every<TIMEBASE_HZ / 44100>(tick: tick, mtime: mtime);
   let pulse = match rate_sel { 0 => d0.pulse, 1 => d1.pulse, _ => d2.pulse };
 
   inst fifo = Queue<32, 8192>(push: regs.write && regs.addr == 0x04, din: regs.wdata, pop: pulse);

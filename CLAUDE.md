@@ -15,8 +15,8 @@ Read `docs/BRIEF.md` once, then the contract(s) for your layer in `docs/contract
 - **Contracts**: do not diverge silently. If the contract is wrong or incomplete, do the sensible thing, and flag it in your final report under "CONTRACT:".
 - **N2D-C**: all C must follow `docs/contracts/SOFTWARE.md` §1 (C99, no GNU extensions, no inline asm).
 - **Never weaken a test to make it pass.** Failures and exclusions are listed with reasons.
-- **The machine is small** (6 cores, ~4 GB free, shared with another project):
-  - Anything heavy — `cargo`, `docker`/`tools/dk` runs longer than a few seconds, test suites, simulations, Chrome — runs as `tools/heavy timeout <secs> <cmd>`. Always with `timeout`. At most two heavy jobs at a time per project (1.8 GB and 2 threads each; `HEAVY_MEM=2500M` for a job that needs more): keep each one short (minutes), split long suites into chunks.
+- **The machine is small** (10 cores, ~10 GB free, shared with another project):
+  - Anything heavy — `cargo`, `docker`/`tools/dk` runs longer than a few seconds, test suites, simulations, Chrome — runs as `tools/heavy timeout <secs> <cmd>`. Always with `timeout`. At most three heavy jobs at a time per project (1.8 GB and 2 threads each; `HEAVY_MEM=2700M` only for a job that really needs it): keep each one short (minutes), split long suites into chunks.
   - Never call `tools/heavy` from inside a script or Makefile (nesting deadlocks). Quick single-file host `gcc` compiles need no turn.
   - RISC-V GCC, QEMU, Csmith live in the Docker image: `tools/dk <cmd>` (see `docs/INFRA.md`).
   - Never stop processes you did not start; never `docker system prune`; no sudo; nothing outside this repo.

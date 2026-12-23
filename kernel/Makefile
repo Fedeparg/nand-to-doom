@@ -54,9 +54,9 @@ HOSTCFLAGS := -std=c99 -pedantic -Wall -Wextra -Werror -O2 -static -I$(TOP)/incl
 
 # entry.S must stay first: execution starts at the first byte of .text.
 SRCS := entry.S trap.S switch.S csr.S uaccess.S string.S varargs.S tramp.S \
-	util.c fmt.c page.c time.c irq.c vm.c trap.c console.c random.c \
+	util.c fmt.c page.c time.c irq.c vm.c trap.c tty.c console.c pty.c random.c \
 	proc.c signal.c exec.c syscall.c file.c vfs.c ramfs.c devfs.c initrd.c \
-	memdev.c n2ddev.c netdev.c socket.c main.c
+	shm.c memdev.c n2ddev.c netdev.c local.c socket.c main.c
 # _s: trap.S and trap.c would collide
 OBJS := $(patsubst %.S,$(KOUT)/%_s.o,$(filter %.S,$(SRCS))) $(patsubst %.c,$(KOUT)/%.o,$(filter %.c,$(SRCS)))
 HDRS := $(wildcard *.h) $(TOP)/include/n2d/abi.h $(TOP)/include/n2d/defs.h

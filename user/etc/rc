@@ -1,2 +1,8 @@
 # Run by init before the first shell.
 cat /etc/motd
+
+# The desktop, on a machine that is to have it: `touch /etc/start-desktop`. Without that file, or
+# without a screen, only this console.
+if [ -e /etc/start-desktop ] && [ -c /dev/fb0 ] && [ -x /bin/desktop ]; then
+    (cd /home; exec desktop) </dev/null >/tmp/desktop.log 2>&1 &
+fi
