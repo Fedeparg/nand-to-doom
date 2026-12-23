@@ -96,7 +96,7 @@ sound 4 %, the kernel under 1 %. A compiler that produces slower code needs a fa
 ## Known issues
 
 - The music is a plain synthesizer, one sound for each family of eight instruments, and ignores MUS lumps.
-- In a browser `Esc` first releases the mouse; the game sees the next one.
+- In a browser `Esc` opens the menu and also releases the mouse: click the screen to capture it again.
 - `Ctrl`+`W` closes a browser tab: with `-wasd` in the browser, fire with the mouse.
 - No networked games.
 - `^C` on the console restores the video mode and ends the game without saving the settings.

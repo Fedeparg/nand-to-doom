@@ -91,6 +91,62 @@ def boot(page):
         raise Failure("the canvas is visible although the guest has drawn nothing")
 
 
+def escapes(page):
+    """The Esc that releases the mouse reaches the machine, once; other ways to lose the mouse send none.
+
+    A simulated Esc does not release the lock in headless Chrome. For the page, though, a lock that goes
+    away by itself while the page keeps the focus is what a user's Esc looks like: document.exitPointerLock()
+    behind the page's back does that. The order of a real browser's events is only in web/test/escape.html.
+    """
+    page.js("window.words = []; { const m = n2d.machine, input = m.input; "
+            "m.input = (w) => { words.push(w.toString(16).padStart(8, '0')); input.call(m, w); }; }")
+    keys = lambda: page.js("words.splice(0).filter((w) => /^0[12]/.test(w)).join(' ')")
+
+    def capture():
+        if not page.js("!!document.pointerLockElement"):
+            page.click_on("screen")
+        # Not pointerLockElement, which changes before the page is told.
+        page.expect("the page to know that it has the mouse", 'document.getElementById("focus").textContent.startsWith("mouse captured")', 5)
+
+    def lose(how):
+        page.js(how)
+        page.expect(f"the mouse to be released by {how}", "!document.pointerLockElement", 5)
+        time.sleep(0.4)     # longer than the page takes to decide
+
+    page.js("n2d.runner.releaseMouse()")        # captured, a click on the console would go to the screen
+    page.expect("the mouse to be released", "!document.pointerLockElement", 5)
+    page.click_on("console")
+    mark = len(page.js(CONSOLE))
+    page.type("intest\n")
+    page.expect("intest to start", f"{CONSOLE}.slice({mark}).includes('intest\\n')", 5)
+    time.sleep(0.5)
+    capture()
+    keys()
+    lose("n2d.runner.releaseMouse()")
+    if keys():
+        raise Failure("an Esc was sent although the page itself released the mouse")
+    capture()
+    lose("window.dispatchEvent(new Event('blur')); document.exitPointerLock()")
+    if keys():
+        raise Failure("an Esc was sent although the window lost the focus")
+    page.js("window.dispatchEvent(new Event('focus'))")
+    time.sleep(0.2)
+    capture()
+    lose("document.exitPointerLock()")
+    got = keys()
+    if got != "01000029 02000029":
+        raise Failure(f"the Esc that releases the mouse: the machine got {got!r}, not one press and release "
+                      f"(page has the focus: {page.js('document.hasFocus()')})")
+    page.expect("intest to end", f"{CONSOLE}.slice({mark}).includes('intest: done') && {CONSOLE}.endsWith({json.dumps(PROMPT)})", 10)
+    capture()
+    page.key("Escape", "Escape", 27)    # a browser that delivers the key as well
+    lose("document.exitPointerLock()")
+    got = keys()
+    if got != "01000029 02000029":
+        raise Failure(f"an Esc that was delivered: the machine got {got!r}, not one press and release")
+    step("the Esc that releases the mouse reaches the machine, once; other releases send none")
+
+
 def scenario(page, url):
     page.chrome.open(url)
     boot(page)
@@ -167,8 +223,8 @@ def scenario(page, url):
     page.expect("intest to end", f"{CONSOLE}.slice({mark}).includes('intest: done') && {CONSOLE}.endsWith({json.dumps(PROMPT)})", 10)
     step("keyboard events reach the guest from the canvas")
     page.chrome.screenshot(os.path.join(OUT, "screen.png"))
+    escapes(page)
 
-    page.js("document.exitPointerLock()")
     page.js('window.before_reset = 1')
     page.click_on("reset")
     page.expect("the reload", "window.before_reset === undefined && window.n2d !== undefined", 30)

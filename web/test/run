@@ -43,3 +43,5 @@ $chrome "${url}index.html?kernel=pattern.elf&deterministic=1" --until 'n2d.seria
     --print 'document.getElementById("console").textContent' --shot "$site/page.png"
 $chrome "${url}test.html" --until "/PASS|FAIL/.test($result)" --print "$result" | tee "$site/result.txt"
 grep -q '^PASS' "$site/result.txt"
+$chrome "${url}escape.html" --until "/PASS|FAIL/.test($result)" --print "$result" | tee "$site/escape.txt"
+grep -q '^PASS' "$site/escape.txt"

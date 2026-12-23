@@ -6,6 +6,7 @@
 //   ?timebase=HZ  default 100000000            ?deterministic=1  fixed clock
 import { AudioOut } from "./audio.js";
 import { SerialConsole } from "./console.js";
+import { EscapeRule, SETTLE } from "./escape.js";
 import { buttonEvent, hidUsage, keyEvent, moveEvents, wheelEvent } from "./keys.js";
 import { Machine, STATUS } from "./machine.js";
 
@@ -65,6 +66,7 @@ class Runner {
     this.paused = false;
     this.finished = false;
     this.last = performance.now();
+    this.releaseMouse = () => {}; // connectInput() knows how
     this.debt = 0; // guest ticks owed to real time
     this.window = { start: this.last, busy: 0, mtime: 0 };
   }
@@ -115,6 +117,7 @@ class Runner {
       if (status === STATUS.RESET) {
         m.reset();
         this.frameSeq = 0;
+        this.releaseMouse();
         showDisplay(false);
         serial.element.focus();
         this.window = { start: performance.now(), busy: 0, mtime: 0 };
@@ -187,6 +190,8 @@ function connectInput(runner) {
     const usage = hidUsage(e.code);
     if (usage === undefined) return;
     e.preventDefault();
+    // Its press may have been kept by the browser and sent by the rule below.
+    if (e.code === "Escape" && e.repeat) return;
     if (down === held.has(usage)) return; // auto-repeat, or a release we already sent
     if (down) held.add(usage);
     else held.delete(usage);
@@ -200,6 +205,26 @@ function connectInput(runner) {
   });
 
   const locked = () => document.pointerLockElement === screen;
+  // The Esc that releases the mouse goes to the machine too: escape.js has the rule.
+  const rule = new EscapeRule();
+  const attention = () => rule.attention(document.hasFocus() && !document.hidden, performance.now());
+  const giveEscape = () => {
+    attention();
+    if (rule.verdict()) for (const down of [true, false]) m.input(keyEvent(hidUsage("Escape"), down));
+  };
+  window.addEventListener("blur", () => rule.attention(false, performance.now()));
+  window.addEventListener("focus", attention);
+  document.addEventListener("visibilitychange", attention);
+  for (const type of ["keydown", "keyup"]) {
+    document.addEventListener(type, (e) => {
+      if (e.code === "Escape") rule.key(type === "keydown", e.repeat, performance.now());
+    }, { capture: true });
+  }
+  // The only way in which the page itself lets go of the mouse.
+  runner.releaseMouse = () => {
+    rule.release();
+    document.exitPointerLock();
+  };
   const BUTTONS = [0, 2, 1]; // DOM left, middle, right -> guest left 0, right 1, middle 2
   screen.addEventListener("mousedown", (e) => {
     if (!locked()) {
@@ -231,8 +256,12 @@ function connectInput(runner) {
   document.addEventListener("focusin", showFocus);
   document.addEventListener("focusout", () => setTimeout(showFocus));
   document.addEventListener("pointerlockchange", () => {
-    // Releases that happen outside the lock are not seen: let go of everything now.
-    if (!locked()) {
+    if (locked()) {
+      rule.locked();
+    } else {
+      attention();
+      if (rule.lost(performance.now())) setTimeout(giveEscape, SETTLE);
+      // Releases that happen outside the lock are not seen: let go of everything now.
       for (const b of buttons) m.input(buttonEvent(b, false));
       buttons.clear();
     }
