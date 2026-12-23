@@ -1,4 +1,5 @@
-// Serial console: a plain text pane that understands CR, BS, TAB and discards ANSI escapes.
+// Serial console: a plain text pane that understands CR, BS, TAB, the ANSI sequences a line editor
+// and `clear` use (cursor left/right, erase line, erase screen, reset); colours are ignored.
 
 const MAX_LINES = 2000;
 
@@ -12,8 +13,12 @@ export class SerialConsole {
   constructor(element) {
     this.element = element;
     this.done = document.createTextNode(""); // finished lines
-    this.live = document.createTextNode(""); // line being written
-    element.append(this.done, this.live);
+    this.live = document.createTextNode(""); // line being written, left of the cursor
+    this.after = document.createTextNode(""); // and right of it
+    const cursor = document.createElement("span");
+    cursor.className = "cursor";
+    element.append(this.done, this.live, cursor, this.after);
+    this.used = false; // has the user typed here?
     this.line = [];
     this.column = 0;
     this.lines = 0;
@@ -32,7 +37,8 @@ export class SerialConsole {
     if (e.metaKey || e.altKey || e.isComposing) return;
     let text = KEYS[e.key];
     if (e.ctrlKey) {
-      if (e.key === "v" || (e.key === "c" && String(getSelection()))) return; // paste, copy
+      // Paste, and copy (Ctrl-Shift-C, or Ctrl-C with a selection), stay with the browser.
+      if (e.key === "v" || e.key === "V" || e.key === "C" || (e.key === "c" && String(getSelection()))) return;
       text = /^[a-z[\]\\]$/i.test(e.key) ? String.fromCharCode(e.key.toUpperCase().charCodeAt(0) & 31) : undefined;
     } else if ([...e.key].length === 1) {
       text = e.key;
@@ -43,6 +49,7 @@ export class SerialConsole {
   }
 
   type(text) {
+    this.used = true;
     this.typed.push(...this.encoder.encode(text));
   }
 
@@ -59,7 +66,7 @@ export class SerialConsole {
         this.escape += c;
         // ESC x, or ESC [ parameters final-byte
         if (this.escape.length === 2 ? c !== "[" : c >= "@" && c <= "~") {
-          this.control(this.escape);
+          if (this.control(this.escape)) finished = "";
           this.escape = "";
         }
       } else if (c === "\x1b") {
@@ -87,7 +94,8 @@ export class SerialConsole {
         this.lines = MAX_LINES;
       }
     }
-    this.live.data = this.line.join("");
+    this.live.data = this.line.slice(0, this.column).join("").padEnd(Math.min(this.column, this.line.length));
+    this.after.data = this.line.slice(this.column).join("");
     if (follow) this.element.scrollTop = this.element.scrollHeight;
   }
 
@@ -98,12 +106,27 @@ export class SerialConsole {
     }
   }
 
-  // The few sequences a line editor needs.
+  clear() {
+    this.done.data = "";
+    this.line = [];
+    this.column = 0;
+    this.lines = 0;
+  }
+
+  // Returns true if the screen was cleared.
   control(sequence) {
     const [, count, kind] = /^\x1b\[(\d*)[\d;?]*(.)$/.exec(sequence) ?? [];
     const n = Number(count) || 1;
-    if (kind === "K") this.line.length = Math.min(this.line.length, this.column);
-    else if (kind === "C") this.column += n;
+    if (sequence === "\x1bc" || (kind === "J" && Number(count) >= 2)) {
+      this.clear();
+      return true;
+    }
+    if (kind === "K") {
+      if (count === "2") this.line = [];
+      else this.line.length = Math.min(this.line.length, this.column);
+    } else if (kind === "C") this.column += n;
     else if (kind === "D") this.column = Math.max(0, this.column - n);
+    else if (kind === "H" || kind === "G") this.column = 0; // no screen grid: line start only
+    return false;
   }
 }

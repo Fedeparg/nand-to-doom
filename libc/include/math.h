@@ -1,6 +1,7 @@
 #ifndef _MATH_H
 #define _MATH_H
-/* Declarations only: the implementations belong to libc/math. */
+/* Declarations only: the implementations are in libc/math (libm.a), except
+ * erf, erfc, lgamma, tgamma, fma and their float forms, not written yet. */
 typedef float float_t;
 typedef double double_t;
 #define HUGE_VAL (1e300 * 1e300)
@@ -13,8 +14,21 @@ typedef double double_t;
 #define FP_ZERO 2
 #define FP_SUBNORMAL 3
 #define FP_NORMAL 4
-#define M_PI 3.14159265358979323846
+#define FP_ILOGB0 (-2147483647 - 1)
+#define FP_ILOGBNAN 2147483647
 #define M_E 2.7182818284590452354
+#define M_LOG2E 1.4426950408889634074
+#define M_LOG10E 0.43429448190325182765
+#define M_LN2 0.69314718055994530942
+#define M_LN10 2.30258509299404568402
+#define M_PI 3.14159265358979323846
+#define M_PI_2 1.57079632679489661923
+#define M_PI_4 0.78539816339744830962
+#define M_1_PI 0.31830988618379067154
+#define M_2_PI 0.63661977236758134308
+#define M_2_SQRTPI 1.12837916709551257390
+#define M_SQRT2 1.41421356237309504880
+#define M_SQRT1_2 0.70710678118654752440
 int __fpclassify(double x);
 int __fpclassifyf(float x);
 int __signbit(double x);
@@ -65,7 +79,7 @@ double nearbyint(double x);
 double rint(double x);
 double round(double x);
 double trunc(double x);
-double atan2(double x, double y);
+double atan2(double y, double x);
 double pow(double x, double y);
 double hypot(double x, double y);
 double fmod(double x, double y);
@@ -121,7 +135,7 @@ float nearbyintf(float x);
 float rintf(float x);
 float roundf(float x);
 float truncf(float x);
-float atan2f(float x, float y);
+float atan2f(float y, float x);
 float powf(float x, float y);
 float hypotf(float x, float y);
 float fmodf(float x, float y);

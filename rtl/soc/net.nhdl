@@ -1,0 +1,110 @@
+import "../defs.nhdl";
+
+// Ethernet interface. Registers and TX buffer in the first page, RX buffer in the second.
+//
+// Receiving: `rx_start` announces a frame of `rx_word[10:0]` bytes, then every `rx_data` brings the next four
+// bytes. Complete frames wait in a queue of 64; the oldest one is copied to the RX buffer as soon as that is
+// free. `settling` is 1 while a frame is on its way, `busy` while the guest must not look at the buffers.
+// Transmitting: the first `tx_len` bytes of the TX buffer leave on `tx_data`, a word per cycle.
+module Net(
+  port regs: flip RegPort<13>, out irq: bit, out busy: bit, out settling: bit,
+  in rx_start: bit, in rx_data: bit, in rx_word: bits<32>,
+  out tx_valid: bit, out tx_first: bit, out tx_len: bits<11>, out tx_data: bits<32>,
+) {
+  mem tx_buf: [bits<32>; 512];
+  mem rx_buf: [bits<32>; 512];
+  mem frames: [bits<32>; 32768];                   // 64 slots of 512 words
+  mem lengths: [bits<11>; 64];
+  reg enable: bit = 0;
+
+  // ---- arrival into the queue ----
+  reg head: bits<6> = 0;
+  reg tail: bits<6> = 0;
+  reg queued: bits<7> = 0;
+  reg receiving: bit = 0;
+  reg discard: bit = 0;
+  reg in_len: bits<11> = 0;
+  reg in_index: bits<9> = 0;
+  let in_last = zext(in_index, 11) == (in_len - 1) >> 2;
+  let commit = receiving && rx_data && in_last && !discard;
+
+  // ---- queue to RX buffer ----
+  reg rx_len: bits<11> = 0;
+  reg copying: bit = 0;
+  reg copy_index: bits<9> = 0;
+  let load = !copying && rx_len == 0 && queued != 0;
+  let copy_len = lengths[head];
+  let copy_last = zext(copy_index, 11) == (copy_len - 1) >> 2;
+  let copy_word = frames[head ++ copy_index];
+  let copy_done = copying && copy_last;
+
+  // ---- transmission ----
+  reg sending: bit = 0;
+  reg send_len: bits<11> = 0;
+  reg send_index: bits<9> = 0;
+  let send_last = zext(send_index, 11) == (send_len - 1) >> 2;
+  tx_valid = sending;
+  tx_first = sending && send_index == 0;
+  tx_len = send_len;
+  tx_data = tx_buf[send_index];
+
+  busy = load || copying || sending;
+  settling = receiving || load || copying;
+  irq = enable && rx_len != 0;
+
+  let a = regs.addr;
+  let word = a[10:2];
+  regs.rdata = if a[12] { if a[11] { 0 } else { rx_buf[word] } }
+    else if a[11] { tx_buf[word] }
+    else {
+      match a[10:0] {
+        0x00 => 0x1200_5452,                       // 52:54:00:12:34:56
+        0x04 => 0x0000_5634,
+        0x0c => zext(rx_len),
+        0x14 => zext(enable),
+        _ => 0,
+      }
+    };
+
+  logic {
+    if rx_start {
+      receiving <- 1;
+      discard <- queued[6];
+      in_len <- rx_word[10:0];
+      in_index <- 0;
+    } else if receiving && rx_data {
+      if !discard { frames[tail ++ in_index] <- rx_word; }
+      in_index <- in_index + 1;
+      if in_last { receiving <- 0; }
+    }
+    if commit { lengths[tail] <- in_len; tail <- tail + 1; }
+    if commit && !copy_done { queued <- queued + 1; }
+    if copy_done && !commit { queued <- queued - 1; }
+
+    if load { copying <- 1; copy_index <- 0; }
+    if copying {
+      // Only the bytes of the frame are replaced.
+      let left = copy_len - (copy_index ++ 0b00);
+      for i in 0..4 { if left > i { rx_buf[copy_index][8 * i +: 8] <- copy_word[8 * i +: 8]; } }
+      copy_index <- copy_index + 1;
+      if copy_last { copying <- 0; rx_len <- copy_len; head <- head + 1; }
+    }
+
+    if sending {
+      send_index <- send_index + 1;
+      if send_last { sending <- 0; send_index <- 0; }
+    }
+
+    if regs.write && !a[12] {
+      if a[11] { tx_buf[word] <- regs.wdata; }
+      else {
+        match a[10:0] {
+          0x08 => { if regs.wdata >= 14 && regs.wdata <= 1514 { sending <- 1; send_len <- regs.wdata[10:0]; } }
+          0x10 => { rx_len <- 0; }
+          0x14 => { enable <- regs.wdata[0]; }
+          _ => {}
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,79 @@
+import "../defs.nhdl";
+
+// M extension. `start` latches the operands; `done` rises when `result` is valid and stays until the next
+// start. A multiplication takes one cycle (array multiplier on unsigned magnitudes with a correction of the
+// high half); a division takes 32 / STEP + 1 (restoring, STEP quotient bits per cycle).
+module MulDiv<STEP: nat = 2>(
+  in start: bit, in op: bits<3>, in a: bits<32>, in b: bits<32>,
+  out done: bit, out result: bits<32>,
+) {
+  static_assert(32 % STEP == 0, "STEP must divide 32");
+
+  reg busy: bit = 0;
+  reg count: bits<6> = 0;
+  reg f: bits<3> = 0;
+  reg x: bits<32> = 0;            // multiplicand, or dividend shifting out and quotient shifting in
+  reg y: bits<32> = 0;            // multiplier, or divisor magnitude
+  reg rem: bits<32> = 0;
+  reg neg_quot: bit = 0;
+  reg neg_rem: bit = 0;
+
+  // ---- multiplier ----
+  // signed(x) = unsigned(x) - 2^32 * x[31], so only the high half of the product changes.
+  let product = umul(x, y);
+  let x_signed = f == 0b001 || f == 0b010;           // MULH, MULHSU
+  let y_signed = f == 0b001;                         // MULH
+  let fix_x: bits<32> = if x_signed && x[31] { y } else { 0 };
+  let fix_y: bits<32> = if y_signed && y[31] { x } else { 0 };
+  let high = product[63:32] - fix_x - fix_y;
+
+  // ---- divider ----
+  let signed_div = !op[0];
+  wire next_x: bits<32>;
+  wire next_rem: bits<32>;
+  logic {
+    var q: bits<32> = x;
+    var r: bits<33> = 0b0 ++ rem;
+    for i in 0..STEP {
+      r = r[31:0] ++ q[31];
+      let d = r - (0b0 ++ y);
+      q = q[30:0] ++ !d[32];
+      if !d[32] { r = d; }
+    }
+    next_x = q;
+    next_rem = r[31:0];
+  }
+
+  logic {
+    if start {
+      f <- op;
+      if op[2] {
+        busy <- 1;
+        count <- 32 / STEP;
+        x <- if signed_div && a[31] { -a } else { a };
+        y <- if signed_div && b[31] { -b } else { b };
+        rem <- 0;
+        // Division by zero yields all ones naturally if the quotient is not negated; the remainder is `a`.
+        neg_quot <- signed_div && (a[31] ^ b[31]) && b != 0;
+        neg_rem <- signed_div && a[31];
+      } else {
+        busy <- 0;
+        x <- a;
+        y <- b;
+      }
+    } else if busy {
+      x <- next_x;
+      rem <- next_rem;
+      count <- count - 1;
+      if count == 1 { busy <- 0; }
+    }
+  }
+
+  done = !busy;
+  result = match f {
+    0b000 => product[31:0],
+    0b001 | 0b010 | 0b011 => high,
+    0b100 | 0b101 => if neg_quot { -x } else { x },
+    _ => if neg_rem { -rem } else { rem },
+  };
+}

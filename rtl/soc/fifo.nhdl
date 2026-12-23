@@ -1,0 +1,24 @@
+import "../defs.nhdl";
+
+// Queue of DEPTH words of W bits; a push while full is dropped, a pop while empty does nothing.
+module Queue<W: nat = 32, DEPTH: nat = 256>(
+  in push: bit, in din: bits<W>, in pop: bit,
+  out count: bits<clog2(DEPTH + 1)>, out dout: bits<W>,      // `dout` is 0 when empty
+) {
+  static_assert(1 << clog2(DEPTH) == DEPTH, "DEPTH must be a power of two");
+  mem slots: [bits<W>; DEPTH];
+  reg head: bits<clog2(DEPTH)> = 0;
+  reg tail: bits<clog2(DEPTH)> = 0;
+  reg n: bits<clog2(DEPTH + 1)> = 0;
+
+  let take = pop && n != 0;
+  let add = push && n != DEPTH;
+  logic {
+    if add { slots[tail] <- din; tail <- tail + 1; }
+    if take { head <- head + 1; }
+    if add && !take { n <- n + 1; }
+    if take && !add { n <- n - 1; }
+  }
+  count = n;
+  dout = if n == 0 { 0 } else { slots[head] };
+}

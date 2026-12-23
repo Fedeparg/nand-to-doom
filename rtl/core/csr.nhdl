@@ -1,0 +1,250 @@
+import "../defs.nhdl";
+
+// Privileged state: CSRs, the current mode, trap entry and return, interrupt selection.
+//
+// At most one of `commit`, `trap`, `mret` and `sret` is 1 in a cycle. `retire` is 1 in the single cycle in
+// which an instruction retires (together with `commit`, `mret` and `sret`, never with `trap`).
+
+const SSI: nat = 1;
+const MSI: nat = 3;
+const STI: nat = 5;
+const MTI: nat = 7;
+const SEI: nat = 9;
+const MEI: nat = 11;
+const S_INTS:       bits<32> = 0x222;
+const ALL_INTS:     bits<32> = 0xaaa;
+const MEDELEG_MASK: bits<32> = 0xb3ff;         // every defined cause except ecall from M
+const MISA:         bits<32> = 0x4014_1101;    // RV32 A I M S U
+const MARCHID:      bits<32> = 0x4e32_4431;
+
+struct Status {
+  tsr: bit, tw: bit, tvm: bit, mxr: bit, sum: bit, mprv: bit,
+  mpp: bits<2>, spp: bit, mpie: bit, spie: bit, mie: bit, sie: bit,
+}
+
+fn status_bits(s: Status) -> bits<32> {
+  0u9 ++ s.tsr ++ s.tw ++ s.tvm ++ s.mxr ++ s.sum ++ s.mprv ++ 0u4 ++ s.mpp ++ 0u2 ++ s.spp
+    ++ s.mpie ++ 0b0 ++ s.spie ++ 0b0 ++ s.mie ++ 0b0 ++ s.sie ++ 0b0
+}
+fn sstatus_bits(s: Status) -> bits<32> { status_bits(s) & 0x000c_0122 }
+
+module CsrFile(
+  // CSR instruction: `op` is funct3[1:0] (1 write, 2 set, 3 clear); `writes` = 0 suppresses the write.
+  in addr: bits<12>, in op: bits<2>, in src: bits<32>, in writes: bit, in commit: bit,
+  out legal: bit, out rdata: bits<32>,
+
+  in trap: bit, in cause: bits<32>, in epc: bits<32>, in tval: bits<32>,
+  out trap_pc: bits<32>, out trap_priv: bits<2>,
+  in mret: bit, in sret: bit, out mepc_out: bits<32>, out sepc_out: bits<32>,
+
+  in retire: bit, in mtime: bits<64>,
+  in msip: bit, in mtip: bit, in meip: bit, in seip: bit,
+  out wake: bit,                                   // mip & mie != 0
+  out irq: bit, out irq_cause: bits<32>,           // interrupt to take before the next instruction
+
+  out priv: bits<2>, out status: Status,
+  out paging: bit, out root_ppn: bits<22>,
+) {
+  reg prv: bits<2> = PRV_M;
+  reg st: Status = zero();
+  reg medeleg: bits<32> = 0;
+  reg mideleg: bits<32> = 0;
+  reg mie: bits<32> = 0;
+  reg sw_ssip: bit = 0;
+  reg sw_stip: bit = 0;
+  reg sw_seip: bit = 0;
+  reg mtvec: bits<32> = 0;
+  reg stvec: bits<32> = 0;
+  reg mcounteren: bits<3> = 0;
+  reg scounteren: bits<3> = 0;
+  reg stce: bit = 0;
+  reg mscratch: bits<32> = 0;
+  reg sscratch: bits<32> = 0;
+  reg mepc: bits<32> = 0;
+  reg sepc: bits<32> = 0;
+  reg mcause: bits<32> = 0;
+  reg scause: bits<32> = 0;
+  reg mtval: bits<32> = 0;
+  reg stval: bits<32> = 0;
+  reg satp_mode: bit = 0;
+  reg satp_ppn: bits<22> = 0;
+  reg stimecmp: bits<64> = 0;
+  reg mcycle: bits<64> = 0;
+  reg minstret: bits<64> = 0;
+
+  // ---- interrupts ----
+  let stip = if stce { mtime >= stimecmp } else { sw_stip };
+  let mip: bits<32> = 0u20 ++ meip ++ 0b0 ++ (seip | sw_seip) ++ 0b0 ++ mtip ++ 0b0 ++ stip ++ 0b0 ++ msip ++ 0b0 ++ sw_ssip ++ 0b0;
+  let pending = mip & mie;
+  let m_on = prv != PRV_M || st.mie;
+  let s_on = prv == PRV_U || (prv == PRV_S && st.sie);
+  let for_m = if m_on { pending & ~mideleg } else { 0u32 };
+  let for_s = if s_on { pending & mideleg } else { 0u32 };
+  let set = if any(for_m) { for_m } else { for_s };
+  wake = any(pending);
+  irq = any(set);
+  irq_cause = if set[MEI] { 0x8000_000bu32 }
+    else if set[MSI] { 0x8000_0003 }
+    else if set[MTI] { 0x8000_0007 }
+    else if set[SEI] { 0x8000_0009 }
+    else if set[SSI] { 0x8000_0001 }
+    else { 0x8000_0005 };
+
+  // ---- reads and legality ----
+  wire exists: bit;
+  wire permitted: bit;
+  logic {
+    exists = 1;
+    permitted = 1;
+    match addr {
+      0x100 => { rdata = sstatus_bits(st); }
+      0x104 => { rdata = mie & mideleg; }
+      0x105 => { rdata = stvec; }
+      0x106 => { rdata = zext(scounteren); }
+      0x10a => { rdata = 0; }
+      0x140 => { rdata = sscratch; }
+      0x141 => { rdata = sepc; }
+      0x142 => { rdata = scause; }
+      0x143 => { rdata = stval; }
+      0x144 => { rdata = mip & mideleg; }
+      0x14d => { rdata = stimecmp[31:0];  permitted = prv == PRV_M || (stce && mcounteren[1]); }
+      0x15d => { rdata = stimecmp[63:32]; permitted = prv == PRV_M || (stce && mcounteren[1]); }
+      0x180 => { rdata = satp_mode ++ 0u9 ++ satp_ppn; permitted = !(prv == PRV_S && st.tvm); }
+      0x300 => { rdata = status_bits(st); }
+      0x301 => { rdata = MISA; }
+      0x302 => { rdata = medeleg; }
+      0x303 => { rdata = mideleg; }
+      0x304 => { rdata = mie; }
+      0x305 => { rdata = mtvec; }
+      0x306 => { rdata = zext(mcounteren); }
+      0x30a | 0x310 => { rdata = 0; }
+      0x31a => { rdata = stce ++ 0u31; }
+      0x340 => { rdata = mscratch; }
+      0x341 => { rdata = mepc; }
+      0x342 => { rdata = mcause; }
+      0x343 => { rdata = mtval; }
+      0x344 => { rdata = mip; }
+      0xb00 => { rdata = mcycle[31:0]; }
+      0xb80 => { rdata = mcycle[63:32]; }
+      0xb02 => { rdata = minstret[31:0]; }
+      0xb82 => { rdata = minstret[63:32]; }
+      0xc00 | 0xc01 | 0xc02 | 0xc80 | 0xc81 | 0xc82 => {
+        let v = match addr[1:0] { 0 => mcycle, 1 => mtime, _ => minstret };
+        rdata = if addr[7] { v[63:32] } else { v[31:0] };
+        permitted = (prv == PRV_M || mcounteren[addr[1:0]]) && (prv != PRV_U || scounteren[addr[1:0]]);
+      }
+      0xf11 | 0xf14 | 0xf15 => { rdata = 0; }
+      0xf12 => { rdata = MARCHID; }
+      0xf13 => { rdata = 1; }
+      _ => { rdata = 0; exists = 0; }
+    }
+  }
+  legal = exists && permitted && prv >= addr[9:8] && !(writes && addr[11:10] == 0b11);
+
+  // Set and clear on mip act on the software-writable bits, not on the lines OR-ed into them.
+  let base = if addr == 0x344 { 0u22 ++ sw_seip ++ 0u3 ++ sw_stip ++ 0u3 ++ sw_ssip ++ 0b0 } else { rdata };
+  let wdata = match op { 0b10 => base | src, 0b11 => base & ~src, _ => src };
+
+  // ---- trap entry ----
+  let is_int = cause[31];
+  let deleg = if is_int { mideleg } else { medeleg };
+  let to_s = prv != PRV_M && deleg[cause[4:0]];
+  let tvec = if to_s { stvec } else { mtvec };
+  let vector: bits<32> = if is_int && tvec[0] { zext(cause[4:0] ++ 0b00) } else { 0 };
+  trap_pc = (tvec[31:2] ++ 0b00) + vector;
+  trap_priv = if to_s { PRV_S } else { PRV_M };
+
+  // ---- writes ----
+  logic {
+    if retire { mcycle <- mcycle + 1; minstret <- minstret + 1; }
+
+    if trap {
+      prv <- trap_priv;
+      if to_s {
+        sepc <- epc;
+        scause <- cause;
+        stval <- tval;
+        st.spie <- st.sie;
+        st.sie <- 0;
+        st.spp <- prv[0];
+      } else {
+        mepc <- epc;
+        mcause <- cause;
+        mtval <- tval;
+        st.mpie <- st.mie;
+        st.mie <- 0;
+        st.mpp <- prv;
+      }
+    } else if mret {
+      prv <- st.mpp;
+      st.mie <- st.mpie;
+      st.mpie <- 1;
+      st.mpp <- PRV_U;
+      if st.mpp != PRV_M { st.mprv <- 0; }
+    } else if sret {
+      prv <- 0b0 ++ st.spp;
+      st.sie <- st.spie;
+      st.spie <- 1;
+      st.spp <- 0;
+      st.mprv <- 0;
+    } else if commit && writes {
+      match addr {
+        0x100 | 0x300 => {
+          st.mxr <- wdata[19];
+          st.sum <- wdata[18];
+          st.spp <- wdata[8];
+          st.spie <- wdata[5];
+          st.sie <- wdata[1];
+          if addr[9] {
+            st.tsr <- wdata[22];
+            st.tw <- wdata[21];
+            st.tvm <- wdata[20];
+            st.mprv <- wdata[17];
+            if wdata[12:11] != 0b10 { st.mpp <- wdata[12:11]; }      // reserved mode: keep the old one
+            st.mpie <- wdata[7];
+            st.mie <- wdata[3];
+          }
+        }
+        0x104 => { mie <- (mie & ~mideleg) | (wdata & mideleg); }
+        0x105 => { stvec <- wdata[31:2] ++ 0b0 ++ wdata[0]; }
+        0x106 => { scounteren <- wdata[2:0]; }
+        0x140 => { sscratch <- wdata; }
+        0x141 => { sepc <- wdata[31:2] ++ 0b00; }
+        0x142 => { scause <- wdata; }
+        0x143 => { stval <- wdata; }
+        0x144 => { if mideleg[SSI] { sw_ssip <- wdata[SSI]; } }
+        0x14d => { stimecmp[31:0] <- wdata; }
+        0x15d => { stimecmp[63:32] <- wdata; }
+        0x180 => { satp_mode <- wdata[31]; satp_ppn <- wdata[21:0]; }
+        0x302 => { medeleg <- wdata & MEDELEG_MASK; }
+        0x303 => { mideleg <- wdata & S_INTS; }
+        0x304 => { mie <- wdata & ALL_INTS; }
+        0x305 => { mtvec <- wdata[31:2] ++ 0b0 ++ wdata[0]; }
+        0x306 => { mcounteren <- wdata[2:0]; }
+        0x31a => { stce <- wdata[31]; }
+        0x340 => { mscratch <- wdata; }
+        0x341 => { mepc <- wdata[31:2] ++ 0b00; }
+        0x342 => { mcause <- wdata; }
+        0x343 => { mtval <- wdata; }
+        0x344 => {
+          sw_ssip <- wdata[SSI];
+          sw_seip <- wdata[SEI];
+          if !stce { sw_stip <- wdata[STI]; }
+        }
+        // A counter write replaces the increment of the writing instruction.
+        0xb00 => { mcycle <- mcycle[63:32] ++ wdata; }
+        0xb80 => { mcycle <- wdata ++ mcycle[31:0]; }
+        0xb02 => { minstret <- minstret[63:32] ++ wdata; }
+        0xb82 => { minstret <- wdata ++ minstret[31:0]; }
+        _ => {}                                    // hardwired
+      }
+    }
+  }
+
+  mepc_out = mepc;
+  sepc_out = sepc;
+  priv = prv;
+  status = st;
+  paging = satp_mode;
+  root_ppn = satp_ppn;
+}

@@ -1,0 +1,35 @@
+import "../defs.nhdl";
+
+// Test finisher: a write stops the machine. `status`: 0 running, 2 halt OK, 3 halt with `code`, 4 reset request.
+module Finisher(port regs: flip RegPort<12>, out halted: bit, out status: bits<3>, out code: bits<16>) {
+  reg state: bits<3> = 0;
+  reg exit_code: bits<16> = 0;
+  logic {
+    if regs.write && regs.addr == 0 {
+      match regs.wdata[15:0] {
+        0x5555 => { state <- 2; }
+        0x3333 => { state <- 3; exit_code <- regs.wdata[31:16]; }
+        0x7777 => { state <- 4; }
+        _ => {}
+      }
+    }
+  }
+  regs.rdata = 0;
+  halted = state != 0;
+  status = state;
+  code = exit_code;
+}
+
+// Constants describing the machine; `rtc` is the Unix time at reset.
+module SysInfo<RAM_SIZE: nat = 0x0800_0000, TIMEBASE_HZ: nat = 50000000>(port regs: flip RegPort<12>, in rtc: bits<64>) {
+  regs.rdata = match regs.addr {
+    0x00 => 0x3144_324e,
+    0x04 => 1,
+    0x08 => RAM_SIZE,
+    0x0c => TIMEBASE_HZ,
+    0x10 => 0b11111,                               // BLK, FB, AUDIO, INPUT, NET
+    0x14 => rtc[31:0],
+    0x18 => rtc[63:32],
+    _ => 0,
+  };
+}

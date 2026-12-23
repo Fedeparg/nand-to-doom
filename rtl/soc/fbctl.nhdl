@@ -1,0 +1,43 @@
+import "../defs.nhdl";
+import "audio.nhdl";
+
+// Framebuffer control. `present` pulses when a frame is complete. A vblank becomes pending whenever mtime
+// reaches a multiple of TIMEBASE_HZ / 60.
+module FbCtl<TIMEBASE_HZ: nat = 50000000>(
+  port regs: flip RegPort<12>, in tick: bit, out irq: bit,
+  out reg present: bit = 0, out cols: bits<32>, out rows: bits<32>,
+) {
+  reg w: bits<11> = 640;
+  reg h: bits<11> = 480;
+  reg seq: bits<32> = 0;
+  reg enable: bit = 0;
+  reg pending: bit = 0;
+  inst vbl = Every<TIMEBASE_HZ / 60>(tick: tick);
+
+  let v = regs.wdata;
+  logic {
+    present <- 0;
+    if regs.write {
+      match regs.addr {
+        0x00 => { if v != 0 && v <= 1024 && v[2:0] == 0 { w <- v[10:0]; } }
+        0x04 => { if v != 0 && v <= 768 && !v[0] { h <- v[10:0]; } }
+        0x08 => { seq <- seq + 1; present <- 1; }
+        0x10 => { enable <- v[0]; }
+        0x14 => { if v[0] { pending <- 0; } }
+        _ => {}
+      }
+    }
+    if vbl.pulse { pending <- 1; }
+  }
+  regs.rdata = match regs.addr {
+    0x00 => zext(w),
+    0x04 => zext(h),
+    0x0c => seq,
+    0x10 => zext(enable),
+    0x14 => zext(pending),
+    _ => 0,
+  };
+  irq = enable && pending;
+  cols = zext(w);
+  rows = zext(h);
+}

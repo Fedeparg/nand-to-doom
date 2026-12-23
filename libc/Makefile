@@ -43,8 +43,8 @@ PRIV := $(wildcard src/*.h)
 LIB  := $(TDIR)/lib/libc.a
 CRT0 := $(TDIR)/lib/crt0.o
 
-.PHONY: all rt headers check host-check test qemu-progs qemu-test kernel-test clean
-all: $(LIB) $(CRT0) headers rt
+.PHONY: all rt math headers check host-check test qemu-progs qemu-test kernel-test clean
+all: $(LIB) $(CRT0) headers rt math
 
 # rt/ defaults to tools/dk, which does not exist inside the container: hand it
 # the same tools as ours.
@@ -53,6 +53,10 @@ RT_TOOLS = CC="$(CC)" AR="$(AR)" NM="$(NM)" OBJDUMP="$(DK) $(CROSS)objdump" \
 
 rt:
 	$(MAKE) -C rt all $(RT_TOOLS)
+
+# libm.a; after rt, which its smoke test links
+math: rt
+	$(MAKE) -C math all $(RT_TOOLS)
 
 $(OBJDIR)/%.o: src/%.c $(HDRS) $(PRIV)
 	@mkdir -p $(@D)
@@ -118,10 +122,12 @@ host-check: $(HOSTTESTS:%=$(HDIR)/test_%)
 
 check: host-check
 	$(MAKE) -C rt check $(RT_TOOLS)
+	$(MAKE) -C math check $(RT_TOOLS)
 
 test: SCALE = 20
 test: host-check qemu-test kernel-test
 	$(MAKE) -C rt test $(RT_TOOLS)
+	$(MAKE) -C math test $(RT_TOOLS)
 
 # ---- target tests (static rv32 binaries under qemu-riscv32 user mode) ----
 # Only the system calls that are bit-compatible with Linux are exercised here:
@@ -163,3 +169,4 @@ kernel-test: $(TBUILD)/link-all
 clean:
 	rm -rf $(KOUT) $(OBJDIR) $(HDIR) $(TBUILD) $(LIB) $(CRT0)
 	$(MAKE) -C rt clean
+	$(MAKE) -C math clean

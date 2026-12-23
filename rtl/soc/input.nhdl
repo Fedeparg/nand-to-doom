@@ -1,0 +1,16 @@
+import "../defs.nhdl";
+import "fifo.nhdl";
+
+// Keyboard and mouse event queue.
+module Input(port regs: flip RegPort<12>, in ev_valid: bit, in ev_data: bits<32>, out irq: bit) {
+  reg enable: bit = 0;
+  inst queue = Queue<32, 256>(push: ev_valid, din: ev_data, pop: regs.read && regs.addr == 0x04);
+  irq = enable && queue.count != 0;
+  regs.rdata = match regs.addr {
+    0x00 => zext(queue.count),
+    0x04 => queue.dout,
+    0x08 => zext(enable),
+    _ => 0,
+  };
+  logic { if regs.write && regs.addr == 0x08 { enable <- regs.wdata[0]; } }
+}

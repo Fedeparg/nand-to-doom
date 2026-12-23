@@ -51,3 +51,4 @@ Rules:
   `AudioWorklet`/`ScriptProcessor`, forward keyboard/mouse events (`KeyboardEvent.code` → USB HID usage) and UART text.
 - The page is static files only (`web/`): `index.html`, plain ES modules, the `.wasm`, a ROM and a disk image fetched at start. No framework, no bundler, no node.
 - Disk persistence in the browser: optional, via IndexedDB snapshots of dirty images.
+- With no `kernel`, `rom` or `disk` query parameter the page boots `rom.bin` + `disk.img` found next to it.

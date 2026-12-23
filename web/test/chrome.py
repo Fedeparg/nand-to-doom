@@ -1,6 +1,6 @@
 """chrome.py URL --until JS [--print JS] [--shot OUT.png] [--timeout S]
 
-Open URL in headless Chrome in real time, wait until the JS expression is truthy, then print the
+Also a module (class Chrome) for tests/e2e. Open URL in headless Chrome in real time, wait until the JS expression is truthy, then print the
 value of another one and take a screenshot. Exit 1 on timeout (what was asked for is still done).
 
 tools/chrome-dump and chrome-shot use Chrome's virtual clock, under which requestAnimationFrame
@@ -17,18 +17,9 @@ import sys
 import tempfile
 import time
 
-parser = argparse.ArgumentParser()
-parser.add_argument("url")
-parser.add_argument("--until", required=True)
-parser.add_argument("--print", dest="show")
-parser.add_argument("--shot")
-parser.add_argument("--timeout", type=float, default=30)
-args = parser.parse_args()
-deadline = time.monotonic() + args.timeout
-
-
 class Chrome:
-    def __init__(self, profile):
+    def __init__(self, profile, timeout=30):
+        self.deadline = time.monotonic() + timeout
         to_chrome, self.out = os.pipe()
         self.inp, from_chrome = os.pipe()
 
@@ -64,7 +55,7 @@ class Chrome:
                     if "error" in reply:
                         raise RuntimeError(f"{method}: {reply['error']}")
                     return reply["result"]
-            if not select.select([self.inp], [], [], max(5.0, deadline - time.monotonic()))[0]:
+            if not select.select([self.inp], [], [], max(5.0, self.deadline - time.monotonic()))[0]:
                 raise TimeoutError(method)
             chunk = os.read(self.inp, 1 << 20)
             if not chunk:
@@ -77,22 +68,53 @@ class Chrome:
             return None  # e.g. the document is still loading
         return result["result"].get("value")
 
+    def open(self, url):
+        target = self.call("Target.createTarget", url=url)["targetId"]
+        self.session = self.call("Target.attachToTarget", targetId=target, flatten=True)["sessionId"]
 
-with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
-    chrome = Chrome(profile)
-    try:
-        target = chrome.call("Target.createTarget", url=args.url)["targetId"]
-        chrome.session = chrome.call("Target.attachToTarget", targetId=target, flatten=True)["sessionId"]
-        ok = False
-        while not ok and time.monotonic() < deadline:
-            ok = bool(chrome.evaluate(args.until))
+    def wait(self, expression, timeout):
+        """Poll until the expression is truthy; False if it was not within the timeout."""
+        end = min(self.deadline, time.monotonic() + timeout)
+        while time.monotonic() < end:
+            if self.evaluate(expression):
+                return True
             time.sleep(0.05)
-        if args.show:
-            print(chrome.evaluate(args.show))
-        if args.shot:
-            with open(args.shot, "wb") as f:
-                f.write(base64.b64decode(chrome.call("Page.captureScreenshot", format="png")["data"]))
-    finally:
-        chrome.process.terminate()
-        chrome.process.wait(10)
-sys.exit(0 if ok else 1)
+        return False
+
+    def screenshot(self, path):
+        with open(path, "wb") as f:
+            f.write(base64.b64decode(self.call("Page.captureScreenshot", format="png")["data"]))
+
+    def close(self):
+        self.process.terminate()
+        try:
+            self.process.wait(10)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+            self.process.wait()
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("url")
+    parser.add_argument("--until", required=True)
+    parser.add_argument("--print", dest="show")
+    parser.add_argument("--shot")
+    parser.add_argument("--timeout", type=float, default=30)
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
+        chrome = Chrome(profile, args.timeout)
+        try:
+            chrome.open(args.url)
+            ok = chrome.wait(args.until, args.timeout)
+            if args.show:
+                print(chrome.evaluate(args.show))
+            if args.shot:
+                chrome.screenshot(args.shot)
+        finally:
+            chrome.close()
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
