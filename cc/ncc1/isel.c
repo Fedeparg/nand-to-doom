@@ -516,7 +516,7 @@ static void sel_ins(struct ins *i, struct block *next)
 
     if (i->flags & INS_FUSED)
         return;
-    if (i->dst >= 0 && nuses[i->dst] == 0 && ir_is_pure(i) && i->op != IR_PARAM)
+    if (i->dst >= 0 && nuses[i->dst] == 0 && (i->dst2 < 0 || nuses[i->dst2] == 0) && ir_is_pure(i) && i->op != IR_PARAM)
         return;
     switch (i->op) {
     case IR_NOP:

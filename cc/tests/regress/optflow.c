@@ -250,6 +250,36 @@ static const char *sparse(unsigned x)
     return "other";
 }
 
+/* ---- reduced from miscompiled or refused programs ------------------------- */
+
+void through_null(void) { ((void (*)(void))0)(); }      /* a tail call without a symbol; never run */
+
+static char text[] = "10.20.30";
+static int address_as_condition(int n)  /* the branch tests an address that is also used later */
+{
+    const char *p = text;
+    int i, s = 0;
+    for (i = 0; i < n; i++) {
+        s = s * 256 + (p ? *p : 0);
+        if (p)
+            p = p[1] ? p + 1 : p;
+    }
+    return s + (p == text + 1) * 2 + (p == text + 3);
+}
+
+double slowly(double d, int n) { return n == 0 ? d : d + slowly(d, n - 1); }
+static int sign_only(void)              /* only the high word of a run-time call's result */
+{
+    union { double d; unsigned w[2]; } u;
+    u.d = slowly(-0.0, 10) + slowly(-1.5, 3);
+    return (int)(u.w[1] >> 31);
+}
+
+static void *caller(void) __attribute__((noinline));
+static void *caller(void) { return __builtin_return_address(0); }
+static void *wrapped(int) __attribute__((noinline));
+static void *wrapped(int i) { return (char *)caller() + i; }
+
 int main(void)
 {
     static short sh[20];
@@ -282,6 +312,8 @@ int main(void)
     s = inlined(6);
     printf("%d %d\n", s, trace);
     printf("%d %d %d\n", machine("aabbcaadef"), machine("aabbbbf"), machine("aqcdz"));
+    i = wrapped(0) == wrapped(0);
+    printf("%d %d %d %d\n", address_as_condition(2), address_as_condition(9), sign_only(), i);
     printf("%s %s %s %s %s %s %s\n", sparse(0), sparse(10), sparse(11), sparse(1000),
            sparse(0x7fffffff), sparse(0x80000000u), sparse(0xffffffffu));
     return 0;

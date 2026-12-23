@@ -206,7 +206,8 @@ static int place(struct base *g, struct block *b, int hi)
                 break;
             }
     }
-    if (pos == b->last && pos->op == IR_BR && pos->prev && pos->prev->op != IR_PHI && pos->prev->dst == pos->a)
+    if (pos == b->last && pos->op == IR_BR && pos->prev && pos->prev->dst == pos->a
+        && pos->prev->op >= IR_EQ && pos->prev->op <= IR_LEU)
         pos = pos->prev;                /* do not come between comparison and branch */
     c->ty = IT_I32;
     c->dst = new_vreg(fn, IT_I32);

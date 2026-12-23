@@ -530,7 +530,7 @@ static void emit_ins(struct mins *i)
             a = R_T5;
         }
         leave_frame();
-        if (a) {
+        if (!i->u.sym) {
             buf_fmt(out, "\tjr\t%s\n", rname[a]);
             bytes += 4;
         } else {
