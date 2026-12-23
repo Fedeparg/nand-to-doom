@@ -991,6 +991,31 @@ def greedy_client(d, tmp):
 
 
 @desktop()
+def terminal_and_rude_programs(d, tmp):
+    """A program asks without end where the cursor is, and never reads the answers."""
+    open(tmp + "/ask.py", "w").write("""
+import os, re, sys, tty
+tty.setraw(0)
+def memory():
+    return int(re.search(r"VmRSS:\\s*(\\d+)", open(f"/proc/{os.getppid()}/status").read()).group(1)) // 1024
+def ask(n):
+    for i in range(n):
+        for part in range(16):
+            os.write(1, b"\\033[6n" * 1024)
+ask(16)
+before = memory()
+ask(320)
+open(sys.argv[1] + "~", "w").write(str(memory() - before))
+os.rename(sys.argv[1] + "~", sys.argv[1])
+""")
+    d.ctl("run", "terminal", "python3", tmp + "/ask.py", tmp + "/grown")
+    wait_for(lambda: os.path.exists(tmp + "/grown"), "the end of the questions", 60)
+    grown = int(open(tmp + "/grown").read())
+    if grown > 8:
+        raise Failure(f"the terminal took {grown} MiB for answers that nobody reads")
+
+
+@desktop()
 def nonsense_windows(d, tmp):
     """Sizes and places that no window has; the sanitizer watches the sums"""
     big = 2 ** 31 - 1

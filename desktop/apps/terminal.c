@@ -19,6 +19,7 @@
 #define CH 16
 #define PAD 4
 #define HISTORY 2000
+#define OUT_MAX 65536                   /* answers to a program that does not read them */
 
 #define BG RGB(0x16, 0x1b, 0x21)
 #define FG RGB(0xdc, 0xdf, 0xe2)
@@ -203,7 +204,7 @@ static void master_ready(int fd, int revents, void *data)
         total += (int)n;
     }
     if (vt->reply.len) {
-        text_add(&out, vt->reply.s, vt->reply.len);
+        if (out.len < OUT_MAX) text_add(&out, vt->reply.s, vt->reply.len);
         vt->reply.len = 0;
         flush_out();
     }
