@@ -104,7 +104,8 @@ LDFLAGS ?= -m elf32lriscv -z separate-code -s
 endif
 CRT0 := $(TDIR)/lib/crt0.o
 LIBS := $(TDIR)/lib/libc.a $(TDIR)/lib/librt.a $(TDIR)/lib/libc.a
-TLIB := $(LIBSRC:%=$(OBJ)/lib/%.o)
+# an archive, so that each program only takes what it uses
+TLIB := $(OBJ)/libuser.a
 BIN  := $(OBJ)/bin.out
 
 all: install
@@ -117,8 +118,11 @@ $(OBJ)/%.o: %.c $(HDRS) $(TDIR)/.libc-built
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(INCLUDES) -c $< -o $@
 
+$(TLIB): $(LIBSRC:%=$(OBJ)/lib/%.o)
+	$(AR) rcs $@ $^
+
 link = @mkdir -p $(@D); echo "LD $@"; \
-       $(LD) $(LDFLAGS) -Ttext=0x10000 -e _start -o $@ $(CRT0) $(filter %.o,$^) $(LIBS)
+       $(LD) $(LDFLAGS) -Ttext=0x10000 -e _start -o $@ $(CRT0) $(filter %.o,$^) $(TLIB) $(LIBS)
 
 $(BIN)/sh: $(SHSRC:%=$(OBJ)/sh/%.o) $(TLIB)
 	$(link)
