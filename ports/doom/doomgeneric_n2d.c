@@ -6,7 +6,6 @@
  * device is not an error: the game runs without it. */
 #include <errno.h>
 #include <fcntl.h>
-#include <math.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -294,10 +293,6 @@ void DG_SleepMs(uint32_t ms)
     t.tv_nsec = (int)(ms % 1000) * 1000000;
     nanosleep(&t, NULL);
 }
-
-/* The game's only need of the mathematics library, in the mouse speed test
- * screen. Remove when libm is part of libc.a. */
-double fabs(double x) { return x < 0 ? -x : x; }
 
 /* ---- start and end ---- */
 

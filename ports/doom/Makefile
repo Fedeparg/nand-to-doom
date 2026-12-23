@@ -87,7 +87,7 @@ $(HOBJ)/%.o: %.c $(SRC)/.stamp $(HDRS) | $(HOBJ)
 
 # ---- target ----
 TARGETOBJS := $(GAME:%=$(TOBJ)/%.o) $(GLUE:%=$(TOBJ)/%.o) $(TOBJ)/doomgeneric_n2d.o
-LIBS := $(TDIR)/lib/crt0.o $(TDIR)/lib/libc.a $(TDIR)/lib/librt.a
+LIBS := $(addprefix $(TDIR)/lib/,crt0.o libc.a libm.a librt.a)
 LD ?= nld
 ifneq ($(filter default nld,$(origin LD) $(LD)),)
 NLD := $(TOP)/build/host/bin/nld
@@ -111,7 +111,7 @@ endif
 link: $(TOBJ)/doom
 $(TOBJ)/doom: $(LIBS) $(TARGETOBJS)
 	@echo link $@
-	@$(LINK) $(TDIR)/lib/crt0.o $(TARGETOBJS) $(TDIR)/lib/libc.a $(TDIR)/lib/librt.a
+	@$(LINK) $(firstword $(LIBS)) $(TARGETOBJS) $(wordlist 2,4,$(LIBS))
 	@chmod 755 $@
 objects: libc $(TARGETOBJS)
 libc:

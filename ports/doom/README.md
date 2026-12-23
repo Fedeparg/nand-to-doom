@@ -18,7 +18,9 @@ directory. `make install` puts both licences next to the WAD.
     tools/heavy timeout 900 make -C ports/doom all        # the program, and the reference for the host
     tools/heavy timeout 900 make -C ports/doom install    # also into build/target/root (ROOTFS=)
 
-`install` writes `bin/doom` and `usr/share/doom/freedoom1.wad` (28 MB). Then, in the shell of the system:
+`install` writes `bin/doom` and `usr/share/doom/freedoom1.wad` (28 MB). An image builder copies `build/target/root/.`
+into the tree it gives to `mkfs.n2fs -d`, keeps a `/home` directory in it and makes the disk large enough:
+`mkdisk -s` counts MiB, and the 16 of a plain system do not hold the WAD (the tests use 64). Then, in the shell of the system:
 
     doom                                   # title screen, menus, built-in demos
     doom -iwad /path/other.wad
@@ -34,7 +36,7 @@ directory. `make install` puts both licences next to the WAD.
 | Esc | menu | | F2 / F3 / F10 | save / load / quit |
 
 `-wasd` walks with W A S D. The mouse turns; `-mousewalk` makes it walk too. `-scale 2` uses 640×400 instead of
-the native 320×200 (more work per frame; the page scales the picture anyway). `-nosound` turns sound off. Settings
+the native 320×200 (more work per frame; the page follows the video mode and stretches the picture). `-nosound` turns sound off. Settings
 and saved games go to `/home/doom`.
 
 ## How it is put together
@@ -49,7 +51,7 @@ and saved games go to `/home/doom`.
 - Our files are N2D-C and are compiled with the strict flags. The game is C99 with a few GNU habits and is compiled
   with warnings off, `-fwrapv -fno-strict-aliasing`.
 
-It links with `nld` against `crt0.o`, `libc.a` and `librt.a` only. GNU GCC is still the compiler (a crutch).
+It links with `nld` against `crt0.o`, `libc.a`, `libm.a` and `librt.a` only. GNU GCC is still the compiler (a crutch).
 
 ### Patches
 
@@ -73,7 +75,7 @@ and the speed. See that file.
 
 ### Speed
 
-`-timedemo` draws every tic. On our kernel, at the nominal 50 MHz (one instruction per tick), built with GCC -O2:
+`-timedemo` draws every tic. On our kernel, with sound, at the nominal 50 MHz (one instruction per tick), built with GCC -O2:
 
 | Demo | Frames | Frames per second | Instructions per frame |
 |---|---|---|---|
