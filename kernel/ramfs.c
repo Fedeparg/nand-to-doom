@@ -268,10 +268,41 @@ static int ram_truncate(struct inode *ip, u32 size)
     return 0;
 }
 
+static int ram_link(struct inode *dir, const char *name, u32 len, struct inode *target)
+{
+    struct rnode *n = target->priv;
+    int r = add_entry(dir->priv, name, len, n);
+    if (r < 0) return r;
+    n->nlink++;
+    sync_inode(target);
+    sync_inode(dir);
+    return 0;
+}
+
+/* There is one time here: the modification time. */
+static int ram_setattr(struct inode *ip, u32 mask, u32 mode, s64 atime, s64 mtime)
+{
+    struct rnode *n = ip->priv;
+    (void)atime;
+    if (mask & ATTR_MODE) n->mode = (n->mode & N2D_S_IFMT) | mode;
+    if (mask & ATTR_MTIME) n->mtime = mtime;
+    sync_inode(ip);
+    return 0;
+}
+
+static int ram_statfs(struct super *sb, struct n2d_statfs *out)
+{
+    (void)sb;
+    out->f_blocks = page_total_count();
+    out->f_bfree = vm_available();
+    return 0;
+}
+
 static const struct fsops ram_ops = {
     .name = "ramfs", .load = ram_load, .evict = ram_evict, .lookup = ram_lookup, .create = ram_create,
     .unlink = ram_unlink, .rename = ram_rename, .readdir = ram_readdir, .read = ram_read,
-    .write = ram_write, .truncate = ram_truncate
+    .write = ram_write, .truncate = ram_truncate, .link = ram_link, .setattr = ram_setattr,
+    .statfs = ram_statfs
 };
 
 struct super *ramfs_create(void)

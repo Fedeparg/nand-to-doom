@@ -27,6 +27,9 @@ Rules:
 At boot (`main.c`): if the disk has a file system with `/bin/init`, it is the root; else the root is a ramfs filled from the
 initrd and the disk file system, if there is one, is mounted on `/mnt`.
 
+`link`, `setattr` (permission bits and times, in seconds) and `statfs` are optional: without the first two the calls
+give `EPERM`, without the third the block and inode counts are zero. devfs has none of them.
+
 ## Device files
 
 Fill a `struct device` (name, mode, `struct fileops`, optional `open` and `size`) and call `device_register` before devfs is

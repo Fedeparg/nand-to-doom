@@ -60,6 +60,11 @@ Object files are standard ELF32 little-endian `EM_RISCV` with standard relocatio
   - `getdents64` returns `struct n2d_dirent` records.
   - Sockets: `AF_INET` with `SOCK_STREAM`/`SOCK_DGRAM`, `struct sockaddr_in` in network byte order.
   - `reboot(how)`: 0 = power off (test finisher OK), 1 = reset.
+  - `linkat(olddirfd, old, newdirfd, new, 0)`: POSIX hard link; directories give `EPERM`.
+  - `fchmodat(dirfd, path, mode, 0)`: permission bits (07777); there is one user, so only the execute bits are enforced.
+  - `utimensat(dirfd, path, times[2], 0)`: as POSIX with `UTIME_NOW`/`UTIME_OMIT`; a NULL path means the file `dirfd`; whole seconds are kept, and ramfs keeps one time.
+  - `statfs(path, struct n2d_statfs *)`: block size, total and free blocks, total and free inodes, longest name.
+  - `procinfo(index, struct n2d_procinfo *)`: the index-th process (pid, ppid, state, name, resident pages, CPU ticks); `ESRCH` past the end.
 - **Device files**: `/dev/console` (tty; `N2D_IOC_TTY_*`), `/dev/null`, `/dev/zero`, `/dev/random`, `/dev/fb0` (`mmap` + `N2D_IOC_FB_*`), `/dev/input` (`read` returns whole 4-byte event words as in MACHINE.md; honours `O_NONBLOCK` and `poll`), `/dev/audio` (`write` of s16 stereo frames, blocks when the FIFO is full; `N2D_IOC_AUDIO_*`), `/dev/disk0` (raw), `/dev/net` (network configuration and `wait`/`ping`/`resolve`/`static` commands; see `net/docs/N2NET.md`).
 - ioctl argument layouts, the `/dev/kstat` test hook, `getcwd`'s return value (length including the NUL) and signal/`EINTR` behaviour are specified in `kernel/docs/VFS.md`; libc and ports follow that document. There are no process groups in v1: `^C` signals every console process except pid 1.
 - The initrd archive is linked into the kernel image (the boot header has no initrd field).

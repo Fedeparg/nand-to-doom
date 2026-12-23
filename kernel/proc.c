@@ -17,6 +17,7 @@ static struct proc *sleepers[NBUCKET];
 #define SLICE_MS 10
 static u64 slice_ticks, slice_end;
 static int need_resched;
+static u64 run_since;           /* when cur got the CPU */
 
 void user_return(void);         /* trap.S */
 
@@ -57,6 +58,7 @@ void schedule(void)
     struct proc *prev = cur, *p;
 
     KASSERT(prev->state != P_RUNNING);
+    prev->ticks += time_now() - run_since;      /* not the idling below */
     while (!runq_head) {
         timer_program();
         cpu_wfi();
@@ -68,6 +70,7 @@ void schedule(void)
     p->next = NULL;
     p->state = P_RUNNING;
     need_resched = 0;
+    run_since = time_now();
     slice_end = time_now() + slice_ticks;
     if (p == prev) return;
     cur = p;
@@ -322,4 +325,26 @@ int proc_wait(int pid, u32 ustatus, u32 options)
         r = sleep_on(cur);
         if (r < 0) return r;
     }
+}
+
+/* What ps shows about the index-th process in the table. */
+int sys_procinfo_k(u32 index, u32 ubuf)
+{
+    struct n2d_procinfo info;
+    u32 i;
+
+    for (i = 0; i < NPROC; i++) {
+        struct proc *p = &procs[i];
+        if (p->state == P_FREE || index--) continue;
+        memset(&info, 0, sizeof info);
+        info.pid = p->pid;
+        info.ppid = p->parent ? p->parent->pid : 0;
+        info.state = p->state == P_SLEEPING ? N2D_PS_SLEEPING : p->state == P_STOPPED ? N2D_PS_STOPPED
+                     : p->state == P_ZOMBIE ? N2D_PS_ZOMBIE : N2D_PS_RUNNING;
+        info.pages = p->vm ? vm_pages(p->vm) : 0;
+        info.ticks = p->ticks + (p == cur ? time_now() - run_since : 0);
+        str_copy(info.name, p->name, sizeof info.name);
+        return copy_to_user(ubuf, &info, sizeof info);
+    }
+    return -N2D_ESRCH;
 }
