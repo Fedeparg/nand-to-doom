@@ -11,7 +11,7 @@ finisher's code. TEST_LOG=dir keeps the UART logs. Exit status 0 = all passed.
 --n2d needs our emulator (N2D_EMU=path) and tests what QEMU lacks: the devices,
 the boot ROM (OUTDIR/rom.bin) and the disk (HOSTBIN=dir with mkdisk, FSBIN=dir
 with mkfs.n2fs and fsck.n2fs for the file system cases)."""
-import os, re, selectors, shlex, shutil, subprocess, sys, tempfile, time
+import os, re, selectors, shlex, shutil, struct, subprocess, sys, tempfile, time
 
 QEMU = ("qemu-system-riscv32 -M virt -cpu rv32,pmp=off,sstc=on -m 128M -bios none -display none "
         "-monitor none -chardev stdio,id=c,signal=off -serial chardev:c -kernel {kernel}")
@@ -185,6 +185,13 @@ def judge_suite(name, m, extra=True):
           f"({len(ok)} ok, {len(bad)} not ok, plan {plan}, exit {code})")
 
 
+def elf(segments, entry=0x80000000):
+    """A kernel file with these (paddr, filesz, memsz) segments, all backed by zeros."""
+    head = struct.pack("<16sHHIIIIIHHHHHH", b"\x7fELF\1\1\1", 2, 243, 1, entry, 52, 0, 0, 52, 32, len(segments), 0, 0, 0)
+    table = b"".join(struct.pack("<8I", 1, 512, a, a, f, m, 7, 4) for a, f, m in segments)
+    return (head + table).ljust(1024, b"\0")
+
+
 def n2d(out_dir):
     build = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../build")
     emu, host = os.environ["N2D_EMU"], os.environ.get("HOSTBIN", f"{build}/host/bin")
@@ -210,6 +217,24 @@ def n2d(out_dir):
         m.send("poweroff\n")
         code = m.finish()
         check("n2d-rom-fallback", up and code == 0, m, f"(exit {code})")
+        # Damaged kernel images: the ROM says so and falls back to RAM as well
+        ram_end = 0x80000000 + (128 << 20)
+        damaged = {
+            "stack": elf([(0x80000000, 16, 16), (ram_end - 0x8000, 0, 0x10000)]),
+            "end": elf([(ram_end - 4, 0, 0xfffffff0)]),
+            "size": elf([(0x80000000, 0x7ffffff0, 0x7ffffff0)]),
+            "entry": elf([(0x81000000, 16, 16)], entry=0x81000002),
+        }
+        for what, data in damaged.items():
+            path = os.path.join(tmp, "damaged.elf")
+            with open(path, "wb") as f:
+                f.write(data)
+            m = Machine("", 60, base + ["--rom", rom, "--disk", image("damaged.img", "-k", path), "--kernel", kernel])
+            up = m.expect("rom: bad kernel image") and m.expect("$ ")
+            if up:
+                m.send("poweroff\n")
+            code = m.finish()
+            check(f"n2d-rom-damaged-{what}", up and code == 0, m, f"(exit {code})")
         # Input events at fixed times
         script = os.path.join(tmp, "events")
         with open(script, "w") as f:
