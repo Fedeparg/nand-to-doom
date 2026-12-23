@@ -33,6 +33,8 @@ fill units from the least significant bit and do not cross a unit of their type;
 `int` keep their exact width in arithmetic; an enum is `unsigned int` unless it has negative constants; `>>` of
 negative values is arithmetic; `wchar_t` is `int`. **`long double` is 64 bits** (contract; the psABI says 128).
 
+A floating value converted to an integer type narrower than `int` goes through `int`, for constants too; out of range
+(undefined in C) GCC does the same at run time but saturates constants to the narrow type.
 Variables that are arrays or records of at least 4 bytes are word-aligned (as with GCC); string literals are not.
 
 GNU extensions accepted, because external code and the test suites use them:
@@ -76,7 +78,7 @@ relax. Runtime calls: the libgcc names in `libc/rt`, and `memcpy`/`memset` for l
 | `run-csmith N [SEED]` | same output as GCC on random programs | by hand |
 
     tools/heavy timeout 120 make -C cc check          # the merge gate, seconds of work
-    tools/heavy timeout 900 make -C cc/ncc1 test
+    tools/heavy timeout 1800 make -C cc/ncc1 test     # or each runner on its own
     NCC1_FLAGS="-O1" cc/tests/run-regress             # any runner with other ncc1 flags
 
 Exclusions, one line each with the reason: `exclude-c-testsuite.txt`, `exclude-c-torture.txt`.
