@@ -407,7 +407,7 @@ with the emulator (the boot without it). The model has the new TLB as "L0 TLB 64
 |---|---|---|---|---|---|
 | **Doom, first demo**: `mtime` 800 to 1100 M, 102 frames | 299.5 M | 1.683 / 1.684 | **1.480** / 1.480 | −12.1 % | 1810 → 1668: **−7.8 %** |
 | Doom from reset to there: boot, title screen, loading | 457.4 M | 1.529 / 1.529 | 1.428 / 1.428 | −6.6 % | 1938 → 1870: −3.5 % |
-| Kernel test suite, its first 454 M instructions | 453.9 M | 1.602 / 1.602 | 1.582 / 1.582 | −1.3 % | not recorded |
+| Kernel test suite, its first 454 M instructions | 453.9 M | 1.602 / 1.602 | 1.582 / 1.582 | −1.3 % | 1899 → 1893: −0.3 % |
 | Boot of the demo image, built with our own compiler | 4.65 M | 1.438 / 1.438 | 1.399 / 1.399 | −2.7 % | 1593 → 1572: −1.3 % |
 
 Kernel, ROM and Doom of the first three rows were built with GCC.
@@ -418,7 +418,8 @@ Kernel, ROM and Doom of the first three rows were built with GCC.
   demo and not 12 M. The model gives 1.684 → 1.480 here.
 - **Work** came out as estimated in section 3: −0.204 × 730 + 6 × 1.48 is −140 units, measured are −142. It is higher in total than the 1050 units per cycle assumed there: 1074 before, 1126 now.
 - **Time**: 25 M instructions of the demo, both chips in turn, three times each, in lock-step, on a busy machine: 33.2, 32.8, 31.6 s against 28.9, 29.8, 29.2 s, that is −10 %,
-  or 0.77 → 0.85 M instructions per second. In the boot the difference is lost in the noise.
+  or 0.77 → 0.85 M instructions per second. In the boot the difference is lost in the noise. The relative gain is what section 3 predicts; the base of 0.91 M there is not:
+  it takes 1.55 MHz for a level, but that is the speed of a run with much idle time, whose cycles are cheap. A level runs at about 1.3 MHz.
 - **Gates**: `Machine` 110,165 → 103,564 NAND and 7,412 → 6,132 flip-flops, with the table now a memory macro of 128 × 41 bits.
 
 What a larger TLB hides from the tests: the 64 data pages of the random programs no longer share an index, so the tag was hardly compared. With its lowest bit left out, all
