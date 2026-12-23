@@ -642,12 +642,13 @@ static void constant_branch(struct block *b)
 void pass_cfg(struct ir_func *f)
 {
     struct block *b;
-    int rounds = 0;
+    int rounds = 0, any, known = 0;     /* known: du is up to date */
 
     fn = f;
     do {
         changed = 0;
-        find_defs(f, &du);
+        if (!known)
+            find_defs(f, &du);
         for (b = f->blocks; b; b = b->next)
             constant_branch(b);
         if (changed)
@@ -663,15 +664,19 @@ void pass_cfg(struct ir_func *f)
                 thread_jump(b);
             }
         }
+        any = changed;
         if (changed) {
             ir_cfg(f, irmem);
             find_defs(f, &du);
         }
+        changed = 0;
         for (b = f->blocks; b; b = b->next)
             while (join(b))
                 ;
-        ir_cfg(f, irmem);
-    } while (changed && ++rounds < 8);
+        known = !changed;
+        if (changed)
+            ir_cfg(f, irmem);
+    } while ((any || changed) && ++rounds < 8);
 }
 
 /* ---- loop rotation ---------------------------------------------------- */

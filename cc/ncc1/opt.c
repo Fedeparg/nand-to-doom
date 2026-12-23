@@ -11,56 +11,57 @@ struct pass {
     const char *name;
     int level;                          /* lowest -O level that runs it */
     void (*run)(struct ir_func *f);
+    int edges;                          /* it changes the graph and leaves ir_cfg() to the driver */
 };
 
 /* On the IR as generated: 64-bit and floating-point values are still whole. */
 static const struct pass passes[] = {
-    {"cfg", 1, pass_cfg},
-    {"rotate", 1, pass_rotate},
-    {"cfg", 1, pass_cfg},
-    {"mem2reg", 1, pass_mem2reg},
-    {"value", 1, pass_value},
-    {"dce", 1, pass_dce},
-    {"cfg", 1, pass_cfg},
-    {0, 0, 0}
+    {"cfg", 1, pass_cfg, 0},
+    {"rotate", 1, pass_rotate, 1},
+    {"cfg", 1, pass_cfg, 0},
+    {"mem2reg", 1, pass_mem2reg, 0},
+    {"value", 1, pass_value, 0},
+    {"dce", 1, pass_dce, 0},
+    {"cfg", 1, pass_cfg, 0},
+    {0, 0, 0, 0}
 };
 
 /* After calls have been inlined at -O2, or once more anyway */
 static const struct pass again[] = {
-    {"mem2reg (again)", 2, pass_mem2reg},
-    {"value (again)", 2, pass_value},
-    {"dce (again)", 2, pass_dce},
-    {"cfg (again)", 2, pass_cfg},
-    {0, 0, 0}
+    {"mem2reg (again)", 2, pass_mem2reg, 0},
+    {"value (again)", 2, pass_value, 0},
+    {"dce (again)", 2, pass_dce, 0},
+    {"cfg (again)", 2, pass_cfg, 0},
+    {0, 0, 0, 0}
 };
 
 /* Just before legalisation, when all inlining is done */
 static const struct pass late[] = {
-    {"expand 64", 2, pass_expand64},
-    {0, 0, 0}
+    {"expand 64", 2, pass_expand64, 1},
+    {0, 0, 0, 0}
 };
 
 /* After legalisation: only 32-bit values, calls to the runtime visible. */
 static const struct pass lowered[] = {
-    {"value (lowered)", 1, pass_value},
-    {"dce (lowered)", 1, pass_dce},
-    {"cfg (lowered)", 1, pass_cfg},
-    {"split slots", 2, pass_split_slots},
-    {"mem2reg (lowered)", 2, pass_mem2reg},
-    {"value (split)", 2, pass_value},
-    {"dead stores", 2, pass_dead_stores},
-    {"dce (split)", 2, pass_dce},
-    {"cfg (split)", 2, pass_cfg},
-    {"licm", 2, pass_licm},
-    {"ivs", 2, pass_ivs},
-    {"value (after loops)", 2, pass_value},
-    {"dce (after loops)", 2, pass_dce},
-    {"cfg (after loops)", 2, pass_cfg},
-    {"settle", 1, pass_settle},
-    {"bases", 1, pass_bases},
-    {"frequencies", 1, pass_frequencies},
-    {"out-of-ssa", 1, pass_out_of_ssa},
-    {0, 0, 0}
+    {"value (lowered)", 1, pass_value, 0},
+    {"dce (lowered)", 1, pass_dce, 0},
+    {"cfg (lowered)", 1, pass_cfg, 0},
+    {"split slots", 2, pass_split_slots, 0},
+    {"mem2reg (lowered)", 2, pass_mem2reg, 0},
+    {"value (split)", 2, pass_value, 0},
+    {"dead stores", 2, pass_dead_stores, 0},
+    {"dce (split)", 2, pass_dce, 0},
+    {"cfg (split)", 2, pass_cfg, 0},
+    {"licm", 2, pass_licm, 0},
+    {"ivs", 2, pass_ivs, 0},
+    {"value (after loops)", 2, pass_value, 0},
+    {"dce (after loops)", 2, pass_dce, 0},
+    {"cfg (after loops)", 2, pass_cfg, 0},
+    {"settle", 1, pass_settle, 0},
+    {"bases", 1, pass_bases, 0},
+    {"frequencies", 1, pass_frequencies, 0},
+    {"out-of-ssa", 1, pass_out_of_ssa, 1},
+    {0, 0, 0, 0}
 };
 
 static void run_passes(const struct pass *p, struct ir_func *f)
@@ -70,7 +71,8 @@ static void run_passes(const struct pass *p, struct ir_func *f)
             continue;
         p->run(f);
         arena_reset(&tmpmem);
-        ir_cfg(f, irmem);
+        if (p->edges)
+            ir_cfg(f, irmem);
         if (opt_verify)
             ir_verify(f, p->name);
     }
