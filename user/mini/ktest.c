@@ -514,7 +514,7 @@ static void t_stop_blocked(void)
 {
     int p[2], pid, way, r;
     struct n2d_timespec ts;
-    for (way = 0; way < 3; way++) {
+    for (way = 0; way < 6; way++) {         /* 3..5: continued before it could stop */
         u32 t = now_ms();
         char c = 'x';
         EQ(sys_pipe2(p, 0), 0);
@@ -526,14 +526,14 @@ static void t_stop_blocked(void)
             pf.fd = p[0];
             pf.events = N2D_POLLIN;
             pf.revents = 0;
-            if (way == 0) r = sys_read(p[0], &c, 1) == 1;
-            else if (way == 1) r = SC3(SYS_poll, &pf, 1, 2000) == 1;
+            if (way % 3 == 0) r = sys_read(p[0], &c, 1) == 1;
+            else if (way % 3 == 1) r = SC3(SYS_poll, &pf, 1, 2000) == 1;
             else r = SC2(SYS_nanosleep, &ts, 0) == 0 && now_ms() - t >= 60;
             sys_exit(r ? 0 : 1);
         }
         msleep(10);
         sys_kill(pid, N2D_SIGSTOP);
-        msleep(10);
+        if (way < 3) msleep(10);
         sys_kill(pid, N2D_SIGCONT);
         msleep(10);
         EQ(sys_write(p[1], "y", 1), 1);

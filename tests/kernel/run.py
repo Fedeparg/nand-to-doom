@@ -249,12 +249,14 @@ def n2d(out_dir):
             code = m.finish()
             check(f"n2d-rom-damaged-{what}", up and code == 0, m, f"(exit {code})")
         # More RAM than the kernel's address space has room for
-        m = Machine("", 60, base + ["--ram", "2047", "--kernel", kernel])
+        m = Machine("", 60, base + ["--ram", "1088", "--kernel", kernel])
         up = m.expect("$ ")
         if up:
             m.send("hello; poweroff\n")
         code = m.finish()
-        check("n2d-ram-2047", up and "Hello from user mode" in m.text() and code == 0, m, f"(exit {code})")
+        free = re.search(r"paging on, (\d+) KiB free", m.text())
+        check("n2d-ram-1088", up and "Hello from user mode" in m.text() and free and int(free[1]) < 1 << 20 and code == 0,
+              m, f"({free and free[1]} KiB free, exit {code})")
         # Input events at fixed times
         script = os.path.join(tmp, "events")
         with open(script, "w") as f:

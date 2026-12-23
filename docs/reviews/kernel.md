@@ -21,8 +21,8 @@ the deliberate `/dev/kstat` hook).
 | 5 | low | `kernel/vm.c:302` | `mmap(PROT_NONE, MAP_SHARED)` was readable: a leaf PTE without R, W, X would be a pointer, so R was set | `prot_none` | fixed: no PTEs |
 | 6 | low | `rom/rom.c:78` | A segment starting in the top 64 KiB of RAM passed the size check through an underflow, and overwrote the ROM's stack | `n2d-rom-damaged-stack` | fixed |
 | 7 | low | `rom/rom.c:78,87` | A misaligned entry was jumped to; a bad program header after good ones was noticed when the fallback kernel in RAM had already been overwritten | `n2d-rom-damaged-entry`, `-stack` | fixed: checks first, then loads |
-| 8 | low | `kernel/main.c:103` | With more than 1 GiB of RAM (`n2d-emu --ram 2047`) the identity map ran into the device window: panic at boot | `n2d-ram-2047` | fixed: the rest is ignored |
-| 9 | low | `kernel/proc.c:104` | SIGSTOP and SIGCONT made `read`, `poll`, `nanosleep`... fail with `EINTR` in a process without handlers; VFS.md promises that only for handled signals | `stop_blocked` | fixed |
+| 8 | low | `kernel/main.c:103` | With more than 1 GiB of RAM the identity map ran into the device window and the kernel stacks: `n2d-emu --ram 2047` panicked at boot | by hand with 2047 MiB; `n2d-ram-1088` checks the limit | fixed: the rest is ignored |
+| 9 | low | `kernel/proc.c:104` | SIGSTOP and SIGCONT made `read`, `poll`, `nanosleep`... fail with `EINTR` in a process without handlers; VFS.md promises that only for handled signals | `stop_blocked` (with and without time to stop) | fixed |
 | 10 | low | `kernel/console.c:69` | When the queue of typed lines was full, the end of a line was lost and its beginning was joined with a later line: a pasted script could run a command nobody wrote | `tty`, step `flood` | fixed: whole lines are dropped |
 | 11 | low | `kernel/vfs.c:645` | `fsync` on `/dev/disk0` returned 0 without a flush | by reading only; nothing in the system shows flushes | fixed, no test |
 | 12 | low | `kernel/vm.c:282` | Descriptors of `PROT_NONE` mappings ignored the promises (32 bytes each) | by reading; a test took 20 s of machine time without exceeding the reserve | fixed, no test |
@@ -50,14 +50,14 @@ to `/dev/kstat`, or opens `/dev/disk0`.
 
 `make -C kernel check` runs seed 1 on QEMU (10 rounds) and on the emulator with
 the files on n2fs and `fsck` afterwards (40 rounds); `make -C kernel test` adds
-250 rounds on QEMU. Beyond that, one run
-of 1200 rounds (1.04 million calls, ramfs) and one of 800 (0.64 million, n2fs,
-clean `fsck`) on the emulator ended without a panic or a lost page.
+250 rounds on QEMU. Beyond that, one run of 1200 rounds (1.04 million calls,
+ramfs) and one of 800 (0.64 million, n2fs, clean `fsck`) on the emulator ended
+without a panic or a lost page.
 
 It found no kernel bug; all findings above come from reading. To see that it can,
 two bugs were put in on purpose: `copy_to_user` without its range check panics,
-and `accept` losing a file on `EFAULT` shows as lost pages. The choices follow from the seed, but how the processes interleave
-depends on the machine's timing.
+and `accept` losing a file on `EFAULT` shows as lost pages. The choices follow
+from the seed, but how the processes interleave depends on the machine's timing.
 
 ## Checked and found sound
 

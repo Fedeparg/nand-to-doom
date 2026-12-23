@@ -119,7 +119,8 @@ static int do_sleep(const void *chan, int interruptible)
     cur->next = sleepers[b];
     sleepers[b] = cur;
     schedule();
-    if (cur->wake_reason == -N2D_EINTR && sig_stop_only()) return 0;
+    /* Stopped and continued, perhaps both before we ran: go on. */
+    if (cur->wake_reason == -N2D_EINTR && (sig_stop_only() || !sig_deliverable(cur))) return 0;
     return cur->wake_reason;
 }
 
