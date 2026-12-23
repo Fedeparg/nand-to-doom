@@ -19,7 +19,8 @@ struct app {
     int fin_sent, eof, closed, bad, err;
 };
 
-static uint8_t pattern(uint32_t key, uint32_t pos) { return (uint8_t)((pos * 2654435761u + key) >> 23); }
+/* Keys next to each other give unrelated bytes. */
+static uint8_t pattern(uint32_t key, uint32_t pos) { return (uint8_t)((pos * 2654435761u + key * 0x2545f491u) >> 23); }
 
 /* Move data; returns 1 if anything happened. */
 static int app_pump(struct sim *sim, struct app *a)
@@ -2190,6 +2191,176 @@ static void t_peek(void)
     sim_free(&s);
 }
 
+/* A second opinion on what frag_input() decides: random pieces, most of them quarrelling over the same few
+ * bytes, against a model that works byte by byte and shares no code with it. */
+#define M_IDS 48
+#define M_MAX 66000
+struct mpiece { uint32_t off, len, more, key, hl; };     /* key: which of two contents */
+struct mslot { int used, dead; uint32_t began, serial, id, n, end, cost; struct mpiece p[FRAG_PIECES]; };
+static struct mslot model[FRAG_SLOTS];
+
+static struct mslot *m_oldest(const struct mslot *not, int with_pieces)
+{
+    struct mslot *m, *best = NULL;
+    for (m = model; m < model + FRAG_SLOTS; m++)
+        if (m->used && m != not && (!with_pieces || m->n) && (!best || m->serial < best->serial)) best = m;
+    return best;
+}
+
+/* 1 = it completed the datagram, which is in out[], *len bytes. */
+static int m_piece(uint32_t id, struct mpiece k, uint32_t now, uint32_t limit, uint8_t *out, uint32_t *len)
+{
+    static uint16_t owner[M_MAX];
+    static uint32_t serial;
+    struct mslot *m, *mine = NULL, *unused = NULL;
+    uint32_t i, j, all, hl = 0;
+
+    if (!k.len || (k.more && k.len % 8) || k.off + k.len > 65515) return 0;
+    for (m = model; m < model + FRAG_SLOTS; m++) {
+        if (m->used && m->id == id) mine = m;
+        if (!m->used) unused = m;
+    }
+    if (!mine) {
+        mine = unused ? unused : m_oldest(NULL, 0);
+        memset(mine, 0, sizeof *mine);
+        mine->used = 1;
+        mine->id = id;
+        mine->began = now;
+        mine->serial = ++serial;
+    }
+    if (mine->dead) return 0;
+    memset(owner, 0, sizeof owner);
+    for (i = 0; i < mine->n; i++)
+        for (j = 0; j < mine->p[i].len; j++) owner[mine->p[i].off + j] = (uint16_t)(i + 1);
+    for (i = 0; i < mine->n; i++) {
+        const struct mpiece *o = &mine->p[i];
+        if (o->off == k.off && o->len == k.len && o->more == k.more && o->key == k.key) return 0;
+    }
+    for (j = 0; j < k.len; j++) if (owner[k.off + j]) mine->dead = 1;
+    if (!k.more)
+        for (j = k.off + k.len; j < M_MAX; j++) if (owner[j]) mine->dead = 1;
+    if (mine->end && k.off + k.len > mine->end) mine->dead = 1;
+    if (mine->n == FRAG_PIECES) mine->dead = 1;
+    while (!mine->dead) {
+        for (all = 0, m = model; m < model + FRAG_SLOTS; m++) if (m->used) all += m->cost;
+        if (all + k.hl + k.len + PKT_COST <= limit) break;
+        m = m_oldest(mine, 1);
+        if (!m) mine->dead = 1;
+        else m->used = 0;
+    }
+    if (mine->dead) {
+        mine->n = mine->cost = mine->end = 0;
+        return 0;
+    }
+    mine->p[mine->n++] = k;
+    mine->cost += k.hl + k.len + PKT_COST;
+    if (!k.more) mine->end = k.off + k.len;
+    for (j = 0; j < k.len; j++) owner[k.off + j] = (uint16_t)mine->n;
+    if (!mine->end) return 0;
+    for (j = 0; j < mine->end; j++) {
+        if (!owner[j]) return 0;
+        out[j] = pattern(mine->p[owner[j] - 1].key, j);
+        if (!j) hl = mine->p[owner[j] - 1].hl;
+    }
+    out[0] = (uint8_t)mine->p[owner[0] - 1].key;        /* instead of the header, whose it is */
+    *len = mine->end;
+    mine->used = 0;
+    return hl + mine->end <= 65535;
+}
+
+static void m_expire(uint32_t now, uint32_t age)
+{
+    uint32_t j;
+    for (j = 0; j < FRAG_SLOTS; j++)
+        if (model[j].used && now - model[j].began >= age) model[j].used = 0;
+}
+
+static void t_frag_model(void)
+{
+    static uint8_t out[M_MAX], d[M_MAX], in[65535];
+    struct sim s;
+    struct n2net_config c;
+    struct n2net_sock *u;
+    struct n2net *n;
+    const struct n2net_stats *st;
+    uint32_t round, i, j, len = 0, whole_ones = 0, delivered = 0, longest = 0, turn = 0, open;
+
+    n2net_default_config(&c);
+    for (round = 0; round < 6; round++) {
+        uint32_t ids = round % 2 ? M_IDS : 6, span = round < 2 ? 5 : round < 4 ? 12 : 0x2000, rounds = quick ? 6000 : 40000;
+        c.ip_frag_bytes = round == 2 || round >= 4 ? 196608 : 8192;
+        u = frag_setup(&s, &c);
+        n = s.h[0].n;
+        st = n2net_get_stats(n);
+        memset(model, 0, sizeof model);
+        s.rng = 1000 + round;
+        for (i = 0; i < rounds && !failures; i++) {
+            struct mpiece k;
+            uint32_t id = rnd(&s) % ids, before = st->ip_reassembled, r, ulen;
+            k.key = rnd(&s) % 40 == 0;
+            k.off = rnd(&s) % span * 8;
+            k.len = rnd(&s) % 30 ? 8 * (1 + rnd(&s) % (span > 12 ? 180 : 3)) : rnd(&s) % 40;
+            k.more = rnd(&s) % 6 != 0;
+            if (span > 12 && rnd(&s) % 2) {     /* or nothing so long would ever be whole */
+                k.off = turn++ * 7 % 46 * 1440;
+                k.len = 1440;
+                k.more = k.off < 45 * 1440;
+                if (!k.more) k.len = 715;
+                id = M_IDS;
+            }
+            if (!k.off) k.more = 1;             /* or it is no piece, but a whole datagram */
+            raw_opts = rnd(&s) % 8 ? 0 : 4 * (rnd(&s) % 6);
+            for (j = 0; j < k.len; j++) d[j] = pattern(k.key, k.off + j);
+            ulen = k.key ? 40 : span > 12 ? 65515 : 24;
+            if (k.off == 0 && k.len >= 8) {     /* no checksum; what is beyond the length does not count */
+                put16(d, 9);
+                put16(d + 2, 7);
+                put16(d + 4, ulen);
+                put16(d + 6, 0);
+            }
+            k.hl = 20 + raw_opts;
+            /* at one and the same moment, sim_step gives frames before it runs the timers */
+            m_expire(s.now, FRAG_TIMEOUT_MS + 1);
+            r = (uint32_t)m_piece(id, k, s.now, n->cfg.ip_frag_bytes, out, &len);
+            m_expire(s.now, FRAG_TIMEOUT_MS);
+            raw_frag(&s, IP_B, IP_A, PROTO_UDP, id, k.off, (int)k.more, d, k.len);
+            sim_run(&s, 1);
+            whole_ones += r;
+            if (r) {                            /* the first piece says how long it is */
+                ulen = out[0] ? 40 : span > 12 ? 65515 : 24;
+                if (ulen <= len) {
+                    delivered++;
+                    longest = max32(longest, ulen);
+                    EQ(n2net_recvfrom(u, in, sizeof in, NULL, NULL), ulen - 8);
+                    EQ(memcmp(in, out + 8, ulen - 8), 0);
+                }
+            }
+            NOTHING(u);
+            EQ(st->ip_reassembled - before, r);
+            for (open = j = 0; j < FRAG_SLOTS; j++) {
+                const struct frag *f = &n->frag[j];
+                uint32_t m, found = 0;
+                if (f->state == FRAG_FREE) continue;
+                open++;
+                for (m = 0; m < FRAG_SLOTS; m++)
+                    if (model[m].used && model[m].id == f->id)
+                        found = model[m].dead == (f->state == FRAG_DEAD) && model[m].n == f->count &&
+                                model[m].cost == f->cost && model[m].end == f->end;
+                CHECK(found);
+            }
+            for (j = 0; j < FRAG_SLOTS; j++) open -= (uint32_t)model[j].used;
+            EQ(open, 0);
+            if (rnd(&s) % 500 == 0) sim_run(&s, rnd(&s) % 40000);
+        }
+        if (failures) printf("  round %u, piece %u\n", round, i);
+        raw_opts = 0;
+        n2net_close(u);
+        sim_free(&s);
+    }
+    CHECK(whole_ones > 100 && delivered > 100 && longest == 65515);
+    if (!quick) printf("  %u datagrams became whole\n", whole_ones);
+}
+
 /* Connections through a router with a small MTU: everything arrives in pieces. */
 static void t_frag_transfers(void)
 {
@@ -2666,7 +2837,8 @@ int main(int argc, char **argv)
         T(rto_backoff), T(fast_retransmit), T(limited_transmit), T(segments_in), T(data_after_fin), T(blind_attacks), T(ack_war), T(blind_ack), T(syn_flood), T(simultaneous),
         T(reset_every_state), T(nagle_sws), T(fin_and_window), T(icmp_and_garbage), T(zero_window), T(dead_peer),
         T(big_echo), T(frag_orders), T(frag_mixed), T(frag_timeout),
-        T(frag_consumers), T(frag_no_memory), T(frag_overlap), T(frag_malformed), T(frag_limits), T(peek), T(frag_transfers),
+        T(frag_consumers), T(frag_no_memory), T(frag_overlap), T(frag_malformed), T(frag_limits), T(peek), T(frag_model),
+        T(frag_transfers),
         T(deterministic), T(time_wait_reuse), T(time_wait_limit), T(address_change), T(dhcp), T(dns), T(dns_pieces), T(close_orders), T(bulk_configs),
         T(bulk_no_memory), T(bulk_one_way), T(bulk),
     };
