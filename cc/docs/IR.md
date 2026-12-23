@@ -135,8 +135,8 @@ Rules a pass has to respect, besides the ones above:
   `%lo` part of `sym + imm` to its address operand. Only `bases` creates it, after everything that looks at addresses.
 - A `phi` made from a slot has its `mty`: the value is known to be extended accordingly.
 - `INS_PURE` on a call: no side effects and no access to memory (runtime arithmetic); it can be merged or removed.
-- Alignment is what the front end believes. A constant address can disprove it, and then the access is
-  split; it is never raised.
+- `align` is what the front end believes. A known offset in an object can disprove it: it is lowered then (and
+  legalisation splits the access), never raised.
 - A division must not be moved to where it would not have run only because it is expensive: it cannot trap. A load
   can: `always_valid` says when it may be executed early.
 - Block frequencies: 256 is once per call. They are estimates from the shape of the graph and only steer choices.
