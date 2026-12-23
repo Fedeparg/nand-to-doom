@@ -122,12 +122,17 @@ $(TOBJ)/%.o: %.c $(SRC)/.stamp $(HDRS) | $(TOBJ)
 	$(CC) $(WARN) $(TFLAGS) -isystem $(SRC) -c $< -o $@
 
 # ---- for the image builders ----
+ifeq ($(wildcard $(WAD)),)
+install:
+	@echo "SKIP doom: no game data at $(WAD) (tools/third_party/fetch freedoom)"
+else
 install: target
 	mkdir -p $(ROOTFS)/bin $(ROOTFS)/home $(ROOTFS)/usr/share/doom
 	cp $(TOBJ)/doom $(ROOTFS)/bin/doom
 	cp $(WAD) $(ROOTFS)/usr/share/doom/$(notdir $(WAD))
 	cp $(THIRD_PARTY)/freedoom/COPYING.txt $(ROOTFS)/usr/share/doom/COPYING.freedoom
 	cp $(THIRD_PARTY)/doomgeneric/LICENSE $(ROOTFS)/usr/share/doom/COPYING.doom
+endif
 
 # ---- tests ----
 EMU ?= $(or $(N2D_EMU),$(TOP)/target/release/n2d-emu)
