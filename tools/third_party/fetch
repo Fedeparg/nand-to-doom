@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Download the third-party suites and programs at pinned versions into
-# third_party/ (gitignored) of this work tree.
+# third_party/ (gitignored) of the main checkout, which every linked work tree
+# reads (docs/INFRA.md, "Shared third-party tree"). N2D_THIRD_PARTY names another
+# directory, for this script as for the builds and the test runners: use it to
+# try a new pin, because a component at another version is replaced for everyone.
 #
 #   tools/third_party/fetch                 fetch everything
 #   tools/third_party/fetch riscv-tests ... fetch only the named components
@@ -11,7 +14,11 @@
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
-dest=$root/third_party
+if common=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
+    dest=${N2D_THIRD_PARTY:-$(dirname "$common")/third_party}
+else
+    dest=${N2D_THIRD_PARTY:-$root/third_party}
+fi
 
 all=(riscv-tests riscv-arch-test c-testsuite gcc-c-torture doomgeneric freedoom)
 
