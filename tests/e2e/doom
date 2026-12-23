@@ -6,7 +6,8 @@ compares the canvas, pixel by pixel, with pictures drawn by the same game built 
 (build/host/ports/doom/doom-ref): the title page; a new game started from the menu with key
 events, whose untouched first seconds must be frames of the reference; and the last frame of a
 timed demo. Then walking and firing must change the picture, and sound must have been played.
-Prints frames presented per second (the game may present one twice: it moves at 35 Hz) and speed relative to real time.
+Prints frames presented per second (the game may present one twice: it moves at 35 Hz) and speed
+relative to real time.
 
 Without Doom in the image it says SKIP. Needs `make image`. Heavy (Chrome):
 tools/heavy timeout 400 tests/e2e/doom
