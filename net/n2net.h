@@ -75,7 +75,7 @@ struct n2net_ifinfo {
     int state;                  /* N2NET_DOWN .. N2NET_UP */
     uint8_t mac[6];
     uint32_t ip, mask, gateway, dns;    /* 0 = none */
-    uint32_t lease_s;           /* 0 when configured by hand */
+    uint32_t lease_s;           /* 0 when configured by hand, 0xffffffff = for ever */
 };
 
 struct n2net_stats {

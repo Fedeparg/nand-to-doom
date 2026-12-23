@@ -45,7 +45,9 @@ test: all
 	$(OUT)/test random 2 2000
 	$(OUT)/fuzz 2 5000000
 	$(MAKE) check-tap
-check-tap: $(OUT)/tap
-	test/tap_docker python3 $(CURDIR)/test/interop.py $(abspath $(OUT))/tap
+# Built inside the image, whose libc and sanitizer libraries differ from the host's.
+check-tap:
+	$(TOP)/tools/dk make -C $(CURDIR) OUT=$(abspath $(OUT))/image $(abspath $(OUT))/image/tap
+	test/tap_docker python3 $(CURDIR)/test/interop.py $(abspath $(OUT))/image/tap
 clean:
 	rm -rf $(OUT)

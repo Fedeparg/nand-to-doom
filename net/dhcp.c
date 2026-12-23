@@ -5,6 +5,8 @@
 #define COOKIE 0x63825363u
 #define LEASE_MAX_S 1728000u    /* renew at least this often: keeps deadlines within the clock's range */
 
+#define FOREVER 0xffffffffu
+
 enum { DISCOVER = 1, OFFER = 2, REQUEST = 3, ACK = 5, NAK = 6 };
 enum { O_MASK = 1, O_ROUTER = 3, O_DNS = 6, O_REQ_IP = 50, O_LEASE = 51, O_TYPE = 53, O_SERVER = 54,
        O_PARAMS = 55, O_MAXSIZE = 57, O_T1 = 58, O_T2 = 59, O_CLIENT = 61 };
@@ -142,10 +144,10 @@ static void bound(struct n2net *n, uint32_t ip, const struct offer *f)
     if (f->server) d->server = f->server;
     d->state = DH_BOUND;
     d->lease_start = d->asked;
-    d->lease_s = f->lease == 0 || f->lease > LEASE_MAX_S ? LEASE_MAX_S : f->lease;
+    d->lease_s = f->lease == 0 || (f->lease > LEASE_MAX_S && f->lease != FOREVER) ? LEASE_MAX_S : f->lease;
     d->t2_s = f->t2 && f->t2 < d->lease_s ? f->t2 : d->lease_s - d->lease_s / 8;
     d->t1_s = f->t1 && f->t1 < d->t2_s ? f->t1 : min32(d->lease_s / 2, d->t2_s);
-    n2n_timer(n, &d->timer, 0);
+    d->timer.on = d->lease_s != FOREVER;
     d->timer.at = d->lease_start + d->t1_s * 1000;
     n->ifc.ip = ip;
     n->ifc.mask = f->mask ? f->mask : default_mask(ip);

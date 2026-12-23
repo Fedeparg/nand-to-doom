@@ -58,7 +58,7 @@ static inline int32_t tdiff(uint32_t a, uint32_t b) { return (int32_t)(a - b); }
 
 /* ---- ARP ---- */
 #define ARP_ENTRIES 16
-#define ARP_QUEUE 4             /* packets waiting for one address */
+#define ARP_QUEUE 8             /* packets waiting for one address */
 struct pkt {
     struct pkt *next;
     uint32_t len;

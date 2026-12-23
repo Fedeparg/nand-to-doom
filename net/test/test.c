@@ -1364,6 +1364,12 @@ static void t_dhcp(void)
     sim_run(&s, 70000);
     n2net_get_ifinfo(n, &f);
     EQ(f.state, N2NET_UP);
+    dhcpd.lease = 0xffffffffu;                  /* for ever: nothing left to do */
+    n2net_dhcp_start(n);
+    sim_run(&s, 400000);
+    n2net_get_ifinfo(n, &f);
+    EQ(f.state, N2NET_UP);
+    EQ(n2net_next_timeout(n), N2NET_NEVER);
     sim_free(&s);
 }
 
