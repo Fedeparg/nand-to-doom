@@ -26,8 +26,8 @@ mutant() { # name, file, sed expression [, file, sed expression]
     fi
     [ $# -le 3 ] || sed -i "$5" "$out/fs/$4"
     (cd "$out/fs" &&
-     gcc -std=c99 -g -O2 -I"$here/../include" -o ../diff *.c tests/testlib.c tests/model.c tests/driver.c tests/host.c tests/test_diff.c &&
-     gcc -std=c99 -g -O2 -I"$here/../include" -o ../crash *.c tests/testlib.c tests/model.c tests/driver.c tests/host.c tests/test_crash.c)
+     gcc -std=c99 -g -O2 -I"$here/../include" -o ../diff *.c tests/testlib.c tests/model.c tests/driver.c tests/host.c tests/icheck.c tests/test_diff.c &&
+     gcc -std=c99 -g -O2 -I"$here/../include" -o ../crash *.c tests/testlib.c tests/model.c tests/driver.c tests/host.c tests/icheck.c tests/test_crash.c)
     by=
     # -t ends a clean run in time, so a failure is a real one (or a hang).
     timeout 100 "$out/crash" -t 35 -s 50 >"$out/log" 2>&1 || by=crash
@@ -56,6 +56,8 @@ mutant 'log index finds the oldest image' cache.c 's/fs->log_next\[pos\] = fs->l
 mutant 'orphans not recovered at mount' super.c 's/r = n2_orphan_drop(fs, ino);/r = 0;/'
 mutant 'indirect block leaked when emptied' inode.c 's/if (!r \&\& !keep) {/if (!r \&\& !keep \&\& level) {/'
 mutant 'rename forgets the parent' ops.c 's/src.parent = nd->ino;/;/'
+mutant 'lost header: log taken for empty' cache.c 's/^        if (i == 0) {$/        if (0) {/'
+mutant 'lost header: old number used again' cache.c 's/fs->next_seq = max + 1;/fs->next_seq = 1;/'
 mutant 'log sequence not checked' cache.c 's/get64(p + 8) != fs->next_seq/0/'
 echo "mutants: $caught caught, $missed not caught"
 [ "$missed" -eq 0 ]

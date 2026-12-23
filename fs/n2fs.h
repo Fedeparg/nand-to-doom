@@ -112,4 +112,9 @@ int n2fs_check(const struct n2fs_port *port, int verbose,
                void (*report)(void *ctx, const char *line), void *report_ctx,
                struct n2fs_check_result *res);
 
+/* Rewrite what can be restored with certainty: a damaged or differing copy of the
+ * superblock, and the journal header. Not while mounted. Returns the number of
+ * sectors written, or -errno. */
+int n2fs_repair(const struct n2fs_port *port);
+
 #endif
