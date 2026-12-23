@@ -44,7 +44,10 @@ and saved games go to `/home/doom`.
 - `doomgeneric_n2d.c`: `/dev/fb0` (mapped, 32-bit pixels, `PRESENT`), `/dev/input` (USB HID usages), `/dev/audio`,
   `clock_gettime`/`nanosleep`, `main`. The game leaves a paletted 320×200 screen; the backend's single table lookup
   per pixel is the only conversion, and pixels that did not change are skipped.
-- `n2d_sound.c`: mixer for the WAD's effects (11–44 kHz, 8 bits) into 22050 Hz stereo, 83 ms ahead. **No music.**
+- `n2d_sound.c`: mixer for the WAD's effects (11–44 kHz, 8 bits) into 22050 Hz stereo, 83 ms ahead, and the glue for the music.
+- `n2d_music.c`: a MIDI file player and synthesizer of our own (24 voices: waveforms made of a few harmonics with an
+  envelope, and percussion made of falling sines and noise). All of Freedoom's songs are MIDI files; songs in Doom's
+  own MUS format stay silent. `-nomusic` turns it off.
 - `n2d_check.c`: the `-check N` log compared by the tests, and `-stopat T`.
 - `n2d_host.c`: the reference program: same game, same patches, x86-64, no display.
 - `include/SDL_mixer.h`: empty; `i_sound.c` includes it when sound is on but uses nothing from it.
@@ -69,7 +72,8 @@ which only 16-bit fields at even addresses are read, so nothing traps on this ma
 
 ## Tests
 
-`make check` compares demo 4 in the emulator's user mode. `make test` runs `tests/doom/run`: all four demos of the WAD
+`make check` compares demo 4 in the emulator's user mode, and tests the synthesizer on the host: pitch, all songs to
+their end, damaged files. `tests/e2e/doom` plays the game in the browser page. `make test` runs `tests/doom/run`: all four demos of the WAD
 on our kernel against the reference, every tic, then pictures, a game played from an input script with save and load,
 and the speed. See that file.
 
@@ -91,7 +95,8 @@ sound 4 %, the kernel under 1 %. A compiler that produces slower code needs a fa
 
 ## Known issues
 
-- No music.
+- The music is a plain synthesizer, one sound for each family of eight instruments, and ignores MUS lumps.
+- In a browser `Esc` first releases the mouse; the game sees the next one.
 - `Ctrl`+`W` closes a browser tab: with `-wasd` in the browser, fire with the mouse.
 - No networked games.
 - `^C` on the console restores the video mode and ends the game without saving the settings.

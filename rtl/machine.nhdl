@@ -49,7 +49,7 @@ fn select(a: bits<32>) -> Sel {
 // RAM_LATENCY > 0 makes RAM slow and puts caches of CACHE_LINES lines in front of it (soc/memory.nhdl); only the
 // number of clock cycles changes, nothing a program can observe.
 // `attention` is 1 in every cycle in which some output other than `trace` and `mtime` wants to be looked at.
-module Machine<RAM_SIZE: nat = 0x0800_0000, TIMEBASE_HZ: nat = 50000000, RAM_LATENCY: nat = 0, CACHE_LINES: nat = 128, TRACE: nat = 1>(
+module Machine<RAM_SIZE: nat = 0x0800_0000, TIMEBASE_HZ: nat = 100000000, RAM_LATENCY: nat = 0, CACHE_LINES: nat = 128, TRACE: nat = 1>(
   // Registered: each record appears in the cycle after the one it describes. All zero with TRACE = 0.
   port trace: TracePort,
   out mtime: bits<64>,

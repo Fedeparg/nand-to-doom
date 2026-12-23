@@ -3,7 +3,7 @@
 //
 //   ?kernel=URL   ELF loaded into RAM          ?disk=URL   disk image (needs a ROM to boot)
 //   ?rom=URL      boot ROM                     ?ram=MiB    default 128
-//   ?timebase=HZ  default 50000000             ?deterministic=1  fixed clock
+//   ?timebase=HZ  default 100000000            ?deterministic=1  fixed clock
 import { AudioOut } from "./audio.js";
 import { SerialConsole } from "./console.js";
 import { buttonEvent, hidUsage, keyEvent, moveEvents, wheelEvent } from "./keys.js";
@@ -255,7 +255,7 @@ async function main() {
   const number = (name, fallback) => Number(query.get(name)) || fallback;
   const machine = await Machine.load(new URL("../n2d_emu.wasm", import.meta.url), {
     ram: number("ram", 128) * 1048576,
-    timebase: number("timebase", 50000000),
+    timebase: number("timebase", 100000000),
     deterministic: query.get("deterministic") === "1",
   });
   const sources = [["rom", "ROM", "loadRom"], ["kernel", "kernel", "loadElf"], ["disk", "disk image", "attachDisk"]];
