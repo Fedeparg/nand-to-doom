@@ -2166,6 +2166,30 @@ static void t_frag_limits(void)
     }
 }
 
+/* n2net_peek: any part of the first datagram, without taking it. */
+static void t_peek(void)
+{
+    struct sim s;
+    struct n2net_sock *u = frag_setup(&s, NULL);
+    static uint8_t in[65535];
+    uint32_t i;
+
+    EQ(n2net_peek(u, 0, in, 10), 0);
+    raw_pieces(&s, PROTO_UDP, 1, whole, make_udp(65507, 4), 1480);
+    sim_run(&s, 1);
+    raw_udp(&s, IP_B, 9, IP_A, 7, in, 0);
+    sim_run(&s, 1);
+    EQ(n2net_peek(u, 65507, in, 1), 0);
+    EQ(n2net_peek(u, 0xffffffffu, in, 1), 0);
+    EQ(n2net_peek(u, 65506, in, 4096), 1);
+    EQ(in[0], pattern(4, 65506));
+    EQ(n2net_peek(u, 4096, in, 4096), 4096);
+    for (i = 0; i < 4096; i++) CHECK(in[i] == pattern(4, 4096 + i));
+    CHECK(got_udp(u, 65507, 4));
+    n2net_close(u);
+    sim_free(&s);
+}
+
 /* Connections through a router with a small MTU: everything arrives in pieces. */
 static void t_frag_transfers(void)
 {
@@ -2589,7 +2613,7 @@ int main(int argc, char **argv)
         T(rto_backoff), T(fast_retransmit), T(limited_transmit), T(segments_in), T(data_after_fin), T(blind_attacks), T(ack_war), T(blind_ack), T(syn_flood), T(simultaneous),
         T(reset_every_state), T(nagle_sws), T(fin_and_window), T(icmp_and_garbage), T(zero_window), T(dead_peer),
         T(big_echo), T(frag_orders), T(frag_mixed), T(frag_timeout),
-        T(frag_consumers), T(frag_no_memory), T(frag_overlap), T(frag_malformed), T(frag_limits), T(frag_transfers),
+        T(frag_consumers), T(frag_no_memory), T(frag_overlap), T(frag_malformed), T(frag_limits), T(peek), T(frag_transfers),
         T(deterministic), T(time_wait_reuse), T(time_wait_limit), T(address_change), T(dhcp), T(dns), T(close_orders), T(bulk_configs),
         T(bulk_no_memory), T(bulk_one_way), T(bulk),
     };

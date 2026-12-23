@@ -313,6 +313,15 @@ int n2net_recvfrom(struct n2net_sock *s, void *buf, uint32_t len, uint32_t *ip, 
     return r;
 }
 
+int n2net_peek(const struct n2net_sock *s, uint32_t off, void *buf, uint32_t len)
+{
+    struct pkt *p = s->rxq;
+    if (s->error || !p || off >= p->len) return 0;
+    len = min32(len, p->len - off);
+    memcpy(buf, pkt_data(p) + off, len);
+    return (int)len;
+}
+
 int n2net_shutdown(struct n2net_sock *s, int how)
 {
     struct n2net *n = s->n;

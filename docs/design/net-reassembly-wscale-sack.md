@@ -1,8 +1,8 @@
 # n2net: IPv4 reassembly, SACK, window scaling — design
 
 Status: B1, R1 to R5 and S1 are implemented (reassembly and Limited Transmit; `net/docs/N2NET.md` says how they behave). SACK
-and window scaling are design only (DECISIONS 23). Differences from the plan: `do_recv` fails with `ENOMEM` instead of
-falling back to a page, so that nothing is cut in silence; the switches for SACK and scaling do not exist; memory pressure
+and window scaling are design only (DECISIONS 23). Differences from the plan: `do_recv` copies a
+datagram by the page, with no buffer of its size; the switches for SACK and scaling do not exist; memory pressure
 does not evict tombstones, which hold none.
 
 Written against `main` at `b32b3ba`, which contains the TCP fixes of

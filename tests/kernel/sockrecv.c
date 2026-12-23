@@ -40,7 +40,13 @@ static int f_recv(struct ksock *s, void *buf, u32 n, struct n2d_sockaddr_in *fro
     s->len = s->type == N2D_SOCK_DGRAM ? 0 : s->len - c;
     return (int)c;
 }
-static const struct netstack fake = { .open = f_open, .close = f_close, .recv = f_recv };
+static int f_peek(struct ksock *s, u32 off, void *buf, u32 n)
+{
+    u32 i, c = off < s->len ? min_u32(n, s->len - off) : 0;
+    for (i = 0; i < c; i++) ((u8 *)buf)[i] = byte(s->at + off + i);
+    return (int)c;
+}
+static const struct netstack fake = { .open = f_open, .close = f_close, .recv = f_recv, .peek = f_peek };
 
 /* ---- the rest of the kernel ---- */
 
@@ -164,13 +170,28 @@ int main(void)
     EQ(bytes_asleep, 0);
     EQ(sys_recvfrom_k(3, 0x1000, 65536, 0, 0, 0), -N2D_EINTR);
     EQ(blocks, 0);
-    /* no memory for that much: an error, and the datagram is still there for another try */
-    has(9000);
-    largest_free = 32768;
+    /* Memory in pieces, none larger than a page: neither a short datagram for a large buffer nor the
+     * longest one may be refused. poll() would go on saying that there is something to read, and what
+     * came later would wait behind it for ever. */
+    largest_free = PAGE_SIZE;
+    for (i = 0; i < sizeof sizes / sizeof *sizes; i++) {
+        has(sizes[i]);
+        EQ(sys_recvfrom_k(3, 0x1000, 65536, 0, 0, 0), sizes[i]);
+        EQ(wrong(sizes[i]), 0);
+        EQ(user[sizes[i]], 0);
+        EQ(sk.len, 0);
+        EQ(blocks, 0);
+    }
+    has(0);                             /* with nothing there it waits; it does not fail */
+    arrives = 9000;
+    EQ(sys_recvfrom_k(3, 0x1000, 65536, 0, 0, 0), 9000);
+    the_file.flags |= N2D_O_NONBLOCK;
+    EQ(sys_recvfrom_k(3, 0x1000, 65536, 0, 0, 0), -N2D_EAGAIN);
+    the_file.flags &= ~N2D_O_NONBLOCK;
+    has(9000);                          /* without even a page: an error, and the datagram stays */
+    largest_free = 0;
     EQ(sys_recvfrom_k(3, 0x1000, 65536, 0, 0, 0), -N2D_ENOMEM);
     EQ(sk.len, 9000);
-    EQ(sys_recvfrom_k(3, 0x1000, 9000, 0, 0, 0), 9000);
-    EQ(wrong(9000), 0);
     largest_free = ~0u;
     EQ(sys_recvfrom_k(3, 0x1000, sizeof user + 1, 0, 0, 0), -N2D_EFAULT);
     /* streams go on a page at a time: nothing is lost there */

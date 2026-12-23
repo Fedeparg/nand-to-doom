@@ -84,8 +84,8 @@ the other end is closed; reading then gives what is left and end of file.
 `struct netstack` in `net_if.h`. A stack calls `net_register(&ops)` once at boot; until then every socket call is `-ENOSYS`.
 
 - One `recv` gives a whole datagram, whatever its length, if the program's buffer has room for it (what does not fit is
-  lost). It is `ENOMEM`, and the datagram stays, if the kernel cannot get a buffer of that size. A stream gives at most a
-  page per call.
+  lost). It is copied by the page (`ops.peek`), so fragmented kernel memory never stands in the way. A stream gives at
+  most a page per call.
 - Operations never sleep: they return `-EAGAIN`, and the stack calls `sock_wakeup(s)` when anything about `s` changes.
 - `netdev_init(&ops, mac)` starts the Ethernet driver; `ops.rx(frame, len)` runs in interrupt context, `netdev_tx` sends.
 - Timers: `timer_start(&t, time_now() + ms_to_ticks(ms))` with a `struct ktimer`; the callback runs in interrupt context

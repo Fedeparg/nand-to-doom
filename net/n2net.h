@@ -130,6 +130,9 @@ int n2net_connect(struct n2net_sock *s, uint32_t ip, uint16_t port);
 int n2net_send(struct n2net_sock *s, const void *buf, uint32_t len);
 int n2net_sendto(struct n2net_sock *s, const void *buf, uint32_t len, uint32_t ip, uint16_t port);
 int n2net_recvfrom(struct n2net_sock *s, void *buf, uint32_t len, uint32_t *ip, uint16_t *port);
+/* Datagram sockets: up to len bytes, from offset off on, of what the next recvfrom will give, which stays.
+ * 0 = it is not that long, or there is none. */
+int n2net_peek(const struct n2net_sock *s, uint32_t off, void *buf, uint32_t len);
 int n2net_shutdown(struct n2net_sock *s, int how);
 int n2net_getsockname(struct n2net_sock *s, uint32_t *ip, uint16_t *port);
 int n2net_getpeername(struct n2net_sock *s, uint32_t *ip, uint16_t *port);

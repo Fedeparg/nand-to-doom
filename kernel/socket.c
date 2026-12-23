@@ -15,7 +15,6 @@ void sock_wakeup(struct ksock *s)
 }
 
 #define SOCK_CHUNK PAGE_SIZE    /* streams, and everything sent, go by the page */
-#define DGRAM_MAX 65536u        /* no datagram is longer; what recv() does not take is lost */
 
 static const struct fileops stream_ops, dgram_ops;
 
@@ -185,26 +184,35 @@ static int do_send(struct file *f, u32 ubuf, u32 n, const struct n2d_sockaddr_in
     return done ? (int)done : r;
 }
 
-/* Without memory for the whole of a datagram it fails, and the datagram stays: cut short, nobody would notice. */
+/* A datagram goes to the program whole, whatever its length, through a buffer of one page: a larger one might
+ * not be found for hours, and all that time poll() would say that there is something to read. What lies beyond
+ * the first page is copied while the stack still has it. Nothing here sleeps, so it is the same datagram. */
 static int do_recv(struct file *f, u32 ubuf, u32 n, struct n2d_sockaddr_in *from)
 {
-    u32 cap = min_u32(n, f->ops == &dgram_ops ? DGRAM_MAX : SOCK_CHUNK);
+    u32 cap = min_u32(n, SOCK_CHUNK), done = SOCK_CHUNK;
     char *b;
-    int r;
+    int r, bad = 0;
 
     if (!user_range_ok(ubuf, n)) return -N2D_EFAULT;
     for (;;) {
-        b = kmalloc(cap);
+        b = kmalloc(SOCK_CHUNK);
         if (!b) return -N2D_ENOMEM;
+        if (f->ops == &dgram_ops) {
+            for (; !bad && done < n; done += (u32)r) {
+                r = net->peek(f->priv, done, b, min_u32(n - done, SOCK_CHUNK));
+                if (r <= 0) break;
+                bad = copy_to_user(ubuf + done, b, (u32)r) < 0;
+            }
+        }
         r = net->recv(f->priv, b, cap, from);
         if (r != -N2D_EAGAIN) break;
         kfree(b);                       /* a sleeper keeps no buffer */
         r = wait_sock(f);
         if (r < 0) return r;
     }
-    if (r > 0 && copy_to_user(ubuf, b, (u32)r) < 0) r = -N2D_EFAULT;
+    if (r > 0 && (bad || copy_to_user(ubuf, b, (u32)r) < 0)) r = -N2D_EFAULT;
     kfree(b);
-    return r;
+    return r == (int)SOCK_CHUNK ? (int)done : r;
 }
 
 int sys_sendto_k(u32 fd, u32 ubuf, u32 n, u32 flags, u32 uaddr, u32 len)
