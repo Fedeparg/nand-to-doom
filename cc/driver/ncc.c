@@ -8,6 +8,7 @@
  * one otherwise. GNU binutils run through tools/dk (NCC_DK overrides its path).
  * NCC_SYSROOT: directory holding include/ and lib/. -v shows the commands. */
 #define _POSIX_C_SOURCE 200809L
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -410,6 +411,11 @@ int main(int argc, char **argv)
         add(&cmd, "-static");
         add(&cmd, "-o");
         add(&cmd, out ? out : "a.out");
+        /* The linker writes with plain stdio, which keeps the mode of an existing file. */
+        remove(out ? out : "a.out");
+        i = open(out ? out : "a.out", O_WRONLY | O_CREAT | O_TRUNC, 0777);
+        if (i >= 0)
+            close(i);
         if (!have_text)
             add(&cmd, "-Ttext=0x10000");
         add_list(&cmd, &ldargs);
@@ -422,6 +428,8 @@ int main(int argc, char **argv)
             add(&cmd, "-lrt");
         }
         rc = run(&cmd);
+        if (rc)
+            remove(out ? out : "a.out");
     }
     clean_up();
     return rc != 0;

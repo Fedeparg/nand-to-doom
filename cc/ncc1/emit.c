@@ -628,7 +628,8 @@ static void data_bytes(struct data *d, uint32_t size)
 
 static void emit_object(struct symbol *s)
 {
-    uint32_t size = type_size(s->type) + s->extra, align = type_align(s->type), i;
+    uint32_t size = type_size(s->type) + s->extra, i;
+    uint32_t align = s->is_string ? type_align(s->type) : object_align(s->type);
     int zero = 1;
 
     if (s->align > align)

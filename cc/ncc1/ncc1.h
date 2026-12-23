@@ -195,6 +195,7 @@ struct type *unqual(struct type *t);
 struct type *int_kind(struct type *t);  /* enum -> underlying type, unqualified */
 uint32_t type_size(struct type *t);
 uint32_t type_align(struct type *t);
+uint32_t object_align(struct type *t);     /* of a variable we define: may exceed type_align */
 int is_complete(struct type *t);
 int is_integer(struct type *t);
 int is_float(struct type *t);

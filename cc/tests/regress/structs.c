@@ -19,6 +19,10 @@ union u8 { double d; int i[2]; char c; };
 union u4 { short s; unsigned char c[4]; };
 struct nest { char t; struct s5 in; union u8 u; struct { int p, q; }; short tail; };
 struct flex { int n; char data[]; };
+enum { OFF = offsetof(struct nest, u.i[1]) };
+static char off_arr[offsetof(struct nest, in.b)];
+static unsigned off_static[] = {offsetof(struct nest, u.c), offsetof(struct flex, data[3]) + 1};
+static int off_case(int x) { switch (x) { case offsetof(struct nest, tail): return 1; } return 0; }
 
 static struct s1 f1(struct s1 s) { s.a++; return s; }
 static struct s2 f2(struct s2 s) { s.a++; s.b--; return s; }
@@ -89,6 +93,8 @@ int main(void)
     b12 = a12; b12.b = 50; a12 = b12; printf("%d %d\n", a12.b, (b12 = f12(a12)).a);
     ptr(pp)->c = 77; (*pp).a = 66; printf("%d %d\n", a12.a, a12.c);
     n2 = n; n2.in = a5; n2.u.i[1] = 3; printf("%d %d %d %g %d %d %d\n", n2.t, n2.in.a, n2.in.b, n.u.d, n2.p, n2.q, n2.tail);
+    printf("%d %d %u %u %d %u\n", OFF, (int)sizeof off_arr, off_static[0], off_static[1],
+           off_case(offsetof(struct nest, tail)), (unsigned)offsetof(struct big, v[i - 15]));
     pp = i ? &a12 : &b12; b12 = *(i ? pp : &b12); printf("%d\n", (i ? a12 : b12).a);
     printf("%d\n", memcmp(&a12, &b12, sizeof a12));
     return 0;

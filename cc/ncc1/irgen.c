@@ -343,7 +343,8 @@ static int sym_slot(struct symbol *s)
             s->slot = new_slot(fn, 4, 4, MT_I32);
         } else {
             int mty = is_scalar(s->type) ? mtype(s->type) : MT_NONE;
-            s->slot = new_slot(fn, type_size(s->type), sym_align(s), mty);
+            uint32_t a = object_align(s->type);
+            s->slot = new_slot(fn, type_size(s->type), s->align > a ? s->align : a, mty);
         }
         p = &fn->slots[s->slot];
         p->sym = s;

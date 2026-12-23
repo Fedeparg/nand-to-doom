@@ -33,6 +33,8 @@ fill units from the least significant bit and do not cross a unit of their type;
 `int` keep their exact width in arithmetic; an enum is `unsigned int` unless it has negative constants; `>>` of
 negative values is arithmetic; `wchar_t` is `int`. **`long double` is 64 bits** (contract; the psABI says 128).
 
+Variables that are arrays or records of at least 4 bytes are word-aligned (as with GCC); string literals are not.
+
 GNU extensions accepted, because external code and the test suites use them:
 
 - `__extension__`, `__restrict`, `__inline`, `__volatile__`, `__signed__`, `__alignof__`, `typeof`
@@ -80,6 +82,8 @@ Exclusions, one line each with the reason: `exclude-c-testsuite.txt`, `exclude-c
 
 ## Crutches
 
-- Preprocessing with the host's `gcc -E`, and binutils for assembling and linking, until `ncpp`, `nas`, `nld` exist.
+- Preprocessing with the host's `gcc -E` until `ncpp` is merged; the driver uses it as soon as it is in `build/host/bin`.
+- The test runners assemble and link with GNU binutils by default, as an independent judge; `NCC_TOOLCHAIN=n2d` uses
+  `nas`, `nar` and `nld` (`make check` runs both), and `N2D_EMU=path/n2d-emu` then replaces the container and QEMU.
 - `cc/tests/support` is a minimal libc for the tests until `libc/` is merged. The runtime library is already
   ours (`libc/rt`, compiled by ncc1); libgcc is linked only into the reference programs built by GCC.

@@ -1,7 +1,10 @@
 """Shared host side of the compiler test runners.
 
 Compiles on the host with ncc -S, then sends everything to ONE container run
-(batch.py) that assembles, links and executes under qemu-riscv32."""
+(batch.py) that assembles, links and executes under qemu-riscv32.
+
+NCC_TOOLCHAIN=n2d: our nas, nar and nld assemble and link on the host instead (not the
+files that GCC compiles). Then N2D_EMU=path/of/n2d-emu runs everything without a container."""
 import glob
 import json
 import os
@@ -16,6 +19,8 @@ BIN = os.environ.get("NCC_BIN", os.path.join(TOP, "build/host/bin"))  # e.g. a s
 INCLUDE = os.path.join(HERE, "support/include")
 SUPPORT = [os.path.join(HERE, "support/start.S"), os.path.join(HERE, "support/lib.c")]
 RT = sorted(glob.glob(os.path.join(TOP, "libc/rt/*.c")))   # our runtime library, compiled by ncc1
+if not os.path.exists(os.path.join(BIN, "ncpp")):
+    os.environ.setdefault("NCC_CPP", "gnu")             # crutch until ncpp is merged
 JOBS = int(os.environ.get("JOBS", "3"))
 CFLAGS = os.environ.get("NCC1_FLAGS", "").split()       # e.g. "-O1" or "-regs=6"
 
@@ -46,6 +51,65 @@ def compile_s(src, out, flags=(), timeout=30):
         return False, "ncc1: " + p.stdout.decode("latin-1")
     os.remove(pre)
     return True, ""
+
+
+OWN = os.environ.get("NCC_TOOLCHAIN", "gnu") == "n2d"
+EMU = os.environ.get("N2D_EMU")
+
+
+def tool(name, *args):
+    """Runs one of our host tools. Returns (status, output)."""
+    p = subprocess.run([os.path.join(BIN, name), *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    return p.returncode, p.stdout.decode("latin-1")
+
+
+def assemble(src, obj):
+    if src.endswith(".S"):
+        pre = obj + ".s"
+        rc, out = tool("ncc", "-nostdinc", "-E", "-o", pre, src)
+        if rc:
+            return rc, out
+        src = pre
+    return tool("nas", "-o", obj, src)
+
+
+def own_support(work, support):
+    """Start file and library made with nas and nar."""
+    objs = []
+    for i, s in enumerate(support):
+        objs.append(os.path.join(work, f"own{i}.o"))
+        rc, out = assemble(s, objs[-1])
+        if rc:
+            sys.exit(f"harness: nas {s}: {out}")
+    lib = os.path.join(work, "libown.a")
+    rc, out = tool("nar", "rcs", lib, *objs[1:])
+    if rc:
+        sys.exit("harness: nar: " + out)
+    return objs[0], lib
+
+
+def own_link(work, t, start, lib):
+    """Assembles and links one test. Returns a failure result or None (t["exe"] is set)."""
+    base = os.path.join(work, t["name"].replace("/", "_"))
+    objs = []
+    for i, s in enumerate(t["srcs"]):
+        objs.append(f"{base}.{i}.o")
+        rc, out = assemble(s, objs[-1])
+        if rc:
+            return {"stage": "nas", "rc": rc, "out": out[:4000]}
+    rc, out = tool("nld", "-static", "-Ttext=0x10000", "-o", base + ".elf", start, *objs, lib)
+    if rc:
+        return {"stage": "nld", "rc": rc, "out": out[:4000]}
+    t["exe"] = base + ".elf"
+    os.chmod(t["exe"], 0o755)           # QEMU refuses it otherwise
+    return None
+
+
+def run_batch(work):
+    if EMU and all("exe" in t for t in json.load(open(os.path.join(work, "manifest.json")))["tests"]):
+        subprocess.check_call([sys.executable, os.path.join(HERE, "batch.py"), work, EMU, "--user"], cwd=TOP)
+    else:
+        subprocess.check_call([dk(), "python3", os.path.join(HERE, "batch.py"), work], cwd=TOP)
 
 
 def run_tests(suite, tests, reference=False):
@@ -82,12 +146,20 @@ def run_tests(suite, tests, reference=False):
                 results[t["name"]] = {"stage": "ncc1", "rc": 1, "out": msg}
             else:
                 batch.append({**t, "srcs": outs})
+    if OWN:
+        start, lib = own_support(work, support)
+        todo = [t for t in batch if not any(s.endswith(".c") for s in t["srcs"])]
+        with ThreadPoolExecutor(JOBS) as ex:
+            for t, bad in zip(todo, ex.map(lambda t: own_link(work, t, start, lib), todo)):
+                if bad:
+                    results[t["name"]] = bad
+        batch = [t for t in batch if t["name"] not in results]
     nours = len(batch)
     if reference:
         batch += [{**t, "gcc": True} for t in tests]
     json.dump({"jobs": JOBS, "support": support, "gcc_support": SUPPORT, "include": INCLUDE,
                "tests": batch}, open(os.path.join(work, "manifest.json"), "w"))
-    subprocess.check_call([dk(), "python3", os.path.join(HERE, "batch.py"), work], cwd=TOP)
+    run_batch(work)
     res = json.load(open(os.path.join(work, "results.json")))
     for t, r in zip(batch[:nours], res[:nours]):
         results[t["name"]] = r

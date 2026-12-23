@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import sys
 
-from harness import BIN, CFLAGS, HERE, INCLUDE, RT, SUPPORT, TOP, compile_s, dk
+from harness import BIN, CFLAGS, EMU, HERE, INCLUDE, OWN, RT, SUPPORT, TOP, dk, own_link, own_support
 
 quick = "--quick" in sys.argv
 work = os.path.join(TOP, "build/cctest/selfhost")
@@ -30,17 +30,27 @@ todo = names
 if quick:
     todo = ["ncc1-fp", "ncc1-regalloc", "smoke", "floats", "inits"]
 rt = [os.path.basename(s)[:-2] for s in RT]
-script = f"""set -e
-cd {work}
-as() {{ riscv64-unknown-elf-as -march=rv32ima_zicsr_zifencei -mabi=ilp32 -mno-relax "$1" -o "$2"; }}
+build = f"""as() {{ riscv64-unknown-elf-as -march=rv32ima_zicsr_zifencei -mabi=ilp32 -mno-relax "$1" -o "$2"; }}
 as {SUPPORT[0]} start.o
 for n in lib {' '.join(rt + [n for n in names if n.startswith('ncc1-')])}; do as s1/$n.s $n.o; done
 riscv64-unknown-elf-ld -melf32lriscv --no-relax -static -Ttext=0x10000 -o ncc1.elf start.o ncc1-*.o lib.o {' '.join(n + '.o' for n in rt)}
 riscv64-unknown-elf-size ncc1.elf
-printf '%s\\n' {' '.join(todo)} | xargs -P3 -I@ timeout 300 qemu-riscv32 ./ncc1.elf -w {' '.join(CFLAGS)} -o s2/@.s @.i
+"""
+if OWN:                                 # nas, nar and nld on the host
+    start, lib = own_support(work, [SUPPORT[0]] + [f"{work}/s1/{n}.s" for n in ["lib"] + rt])
+    bad = own_link(work, {"name": "ncc1", "srcs": [f"{work}/s1/{n}.s" for n in names if n.startswith("ncc1-")]},
+                   start, lib)
+    if bad:
+        sys.exit(f"selfhost: {bad['stage']}: {bad['out']}")
+    build = ""
+run = f"{EMU} --user" if OWN and EMU else "qemu-riscv32"
+script = f"""set -e
+cd {work}
+{build}
+printf '%s\\n' {' '.join(todo)} | xargs -P3 -I@ timeout 300 {run} ./ncc1.elf -w {' '.join(CFLAGS)} -o s2/@.s @.i
 """
 open(work + "/run.sh", "w").write(script)
-subprocess.check_call([dk(), "bash", work + "/run.sh"], cwd=TOP)
+subprocess.check_call([*([] if OWN and EMU else [dk()]), "bash", work + "/run.sh"], cwd=TOP)
 bad = 0
 for n in todo:
     a, b = open(f"{work}/s1/{n}.s", "rb").read(), open(f"{work}/s2/{n}.s", "rb").read()

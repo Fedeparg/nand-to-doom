@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Runs inside the toolchain container: assemble, link and run many tests.
 
-usage: batch.py WORKDIR   (WORKDIR/manifest.json in, WORKDIR/results.json out)
+usage: batch.py WORKDIR [RUNNER...]   (WORKDIR/manifest.json in, WORKDIR/results.json out)
 manifest: {"jobs": N, "support": [files], "gcc_support": [files], "include": dir,
            "tests": [{"name", "srcs": [...], "gcc": bool, "flags": [...], "args": [...],
-                      "stdin": path or null, "timeout": secs}]}
+                      "stdin": path or null, "timeout": secs,
+                      "exe": already linked program}]}
 Our tests link only our own code; the reference build ("gcc": true) uses libgcc.
 .s and .S files are assembled; .c files are compiled by the RISC-V GCC (the judge).
 """
@@ -39,10 +40,13 @@ def build(src, obj, include, flags):
 
 def main():
     work = sys.argv[1]
+    runner = sys.argv[2:] or ["qemu-riscv32"]
     man = json.load(open(os.path.join(work, "manifest.json")))
-    libgcc = subprocess.check_output(
-        ["riscv64-unknown-elf-gcc", "-march=rv32im", "-mabi=ilp32", "-print-libgcc-file-name"],
-        text=True).strip()
+    libgcc = ""
+    if any(t.get("gcc") for t in man["tests"]):
+        libgcc = subprocess.check_output(
+            ["riscv64-unknown-elf-gcc", "-march=rv32im", "-mabi=ilp32", "-print-libgcc-file-name"],
+            text=True).strip()
 
     def archive(key):
         objs = []
@@ -58,11 +62,22 @@ def main():
         subprocess.check_call(["riscv64-unknown-elf-ar", "rcs", lib, *objs])
         return lib, objs[0]             # objs[0] is start.o
 
-    libs = {False: archive("support")}
+    libs = {}
+    if not all("exe" in t for t in man["tests"] if not t.get("gcc")):
+        libs[False] = archive("support")
     if any(t.get("gcc") for t in man["tests"]):
         libs[True] = archive("gcc_support")
 
+    def execute(t, exe):
+        stdin = open(t["stdin"], "rb") if t.get("stdin") else subprocess.DEVNULL
+        rc, out = sh([*runner, exe, *t.get("args", [])], t.get("timeout", 10), stdin=stdin, cwd=work)
+        if not t.get("keep"):
+            os.remove(exe)
+        return {"stage": "run", "rc": rc, "out": out.decode("latin-1")[:200000]}
+
     def one(t):
+        if "exe" in t:
+            return execute(t, t["exe"])
         base = os.path.join(work, t["name"].replace("/", "_") + (".ref" if t.get("gcc") else ""))
         objs = []
         for i, s in enumerate(t["srcs"]):
@@ -81,12 +96,7 @@ def main():
             os.remove(o)
         if rc:
             return {"stage": "ld", "rc": rc, "out": out.decode("latin-1")[:4000]}
-        stdin = open(t["stdin"], "rb") if t.get("stdin") else subprocess.DEVNULL
-        rc, out = sh(["qemu-riscv32", exe, *t.get("args", [])], t.get("timeout", 10), stdin=stdin,
-                     cwd=work)
-        if not t.get("keep"):
-            os.remove(exe)
-        return {"stage": "run", "rc": rc, "out": out.decode("latin-1")[:200000]}
+        return execute(t, exe)
 
     with ThreadPoolExecutor(man.get("jobs", 3)) as ex:
         res = list(ex.map(one, man["tests"]))

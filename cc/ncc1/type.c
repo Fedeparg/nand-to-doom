@@ -146,6 +146,15 @@ uint32_t type_align(struct type *t)
     }
 }
 
+/* Arrays and records of a word or more get word alignment. Nothing in C asks for it, but
+ * GCC does so too, and code that reads a char array as words would trap otherwise. */
+uint32_t object_align(struct type *t)
+{
+    uint32_t a = type_align(t);
+
+    return a < 4 && (t->kind == TY_ARRAY || is_record(t)) && type_size(t) >= 4 ? 4 : a;
+}
+
 int is_complete(struct type *t)
 {
     switch (t->kind) {
