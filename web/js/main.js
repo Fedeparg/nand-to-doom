@@ -1,4 +1,5 @@
-// The page: loads the machine named by the URL query and drives it in real time.
+// The page: loads the machine named by the URL query and drives it in real time. With none of
+// kernel, rom or disk in the query it boots rom.bin + disk.img found next to the page.
 //
 //   ?kernel=URL   ELF loaded into RAM          ?disk=URL   disk image (needs a ROM to boot)
 //   ?rom=URL      boot ROM                     ?ram=MiB    default 128
@@ -20,6 +21,16 @@ const MAX_LAG = 0.05; // seconds of guest time to catch up at most
 function setStatus(state, text) {
   $("status").dataset.state = state;
   $("status").textContent = text;
+}
+
+function fail(message) {
+  setStatus("failed", message);
+  $("error-message").textContent = message;
+  $("error").hidden = false;
+}
+
+function showDisplay(visible) {
+  $("display").hidden = !visible;
 }
 
 async function download(url, what) {
@@ -60,10 +71,21 @@ class Runner {
 
   start() {
     setStatus("running", "Running");
-    requestAnimationFrame((t) => this.tick(t));
+    requestAnimationFrame(() => this.tick());
   }
 
   tick() {
+    try {
+      this.step();
+    } catch (error) {
+      console.error(error);
+      this.finished = true;
+      return fail(`the emulator stopped: ${error.message}`);
+    }
+    requestAnimationFrame(() => this.tick());
+  }
+
+  step() {
     const m = this.machine;
     const now = performance.now();
     const elapsed = Math.min((now - this.last) / 1000, MAX_LAG);
@@ -77,7 +99,6 @@ class Runner {
       this.output();
     }
     this.readout(now);
-    requestAnimationFrame((t) => this.tick(t));
   }
 
   // Run the owed guest time, in pieces so as to notice when the host is too slow.
@@ -94,6 +115,8 @@ class Runner {
       if (status === STATUS.RESET) {
         m.reset();
         this.frameSeq = 0;
+        showDisplay(false);
+        serial.element.focus();
         this.window = { start: performance.now(), busy: 0, mtime: 0 };
         this.debt = 0;
         return;
@@ -114,7 +137,11 @@ class Runner {
     m.dropFrames();
     const seq = m.frameSeq;
     if (seq !== this.frameSeq) {
-      if (this.frameSeq === 0 && document.activeElement === serial.element) screen.focus();
+      if (this.frameSeq === 0) {
+        showDisplay(true);
+        // A guest that draws at once wants the keyboard; a user already typing keeps it.
+        if (!serial.used && document.activeElement === serial.element) screen.focus();
+      }
       this.frameSeq = seq;
       this.blit();
     }
@@ -144,9 +171,10 @@ class Runner {
     const ticks = mtime - w.mtime;
     const percent = (100 * ticks) / this.machine.timebase / ((now - w.start) / 1000);
     const active = !this.paused && !this.finished;
-    $("speed").textContent = active
-      ? `${percent.toFixed(0)}% of real time · ${(ticks / 1e3 / (now - w.start)).toFixed(0)} MIPS · host busy ${((100 * w.busy) / (now - w.start)).toFixed(0)}%`
-      : "";
+    const busy = (100 * w.busy) / (now - w.start);
+    // Ticks include the idle time the guest skips, so they count as instructions only under load.
+    const mips = busy > 50 ? ` · ${(ticks / 1e3 / (now - w.start)).toFixed(0)} MIPS` : "";
+    $("speed").textContent = active ? `${percent.toFixed(0)}% of real time${mips} · host busy ${busy.toFixed(0)}%` : "";
     if (active && w.busy > 0) document.body.dataset.peakMips = (ticks / 1e3 / w.busy).toFixed(0);
     this.window = { start: now, busy: 0, mtime };
   }
@@ -178,11 +206,12 @@ function connectInput(runner) {
       // The first click only captures the mouse.
       Promise.resolve(screen.requestPointerLock()).catch(() => {});
     } else if (e.button < 3) {
+      buttons.add(BUTTONS[e.button]);
       m.input(buttonEvent(BUTTONS[e.button], true));
     }
   });
   document.addEventListener("mouseup", (e) => {
-    if (locked() && e.button < 3) m.input(buttonEvent(BUTTONS[e.button], false));
+    if (locked() && e.button < 3 && buttons.delete(BUTTONS[e.button])) m.input(buttonEvent(BUTTONS[e.button], false));
   });
   document.addEventListener("mousemove", (e) => {
     if (locked()) moveEvents(Math.round(e.movementX), Math.round(e.movementY)).forEach((w) => m.input(w));
@@ -193,6 +222,23 @@ function connectInput(runner) {
     m.input(wheelEvent(-Math.sign(e.deltaY)));
   }, { passive: false });
   screen.addEventListener("contextmenu", (e) => e.preventDefault());
+
+  const buttons = new Set();
+  const showFocus = () => {
+    const to = document.activeElement === screen ? "screen" : document.activeElement === serial.element ? "serial console" : null;
+    $("focus").textContent = locked() ? "mouse captured (Esc releases)" : to ? `keyboard → ${to}` : "";
+  };
+  document.addEventListener("focusin", showFocus);
+  document.addEventListener("focusout", () => setTimeout(showFocus));
+  document.addEventListener("pointerlockchange", () => {
+    // Releases that happen outside the lock are not seen: let go of everything now.
+    if (!locked()) {
+      for (const b of buttons) m.input(buttonEvent(b, false));
+      buttons.clear();
+    }
+    showFocus();
+  });
+  showFocus();
 
   for (const type of ["keydown", "mousedown"]) document.addEventListener(type, () => audio.start(), { once: true });
 
@@ -213,11 +259,10 @@ async function main() {
     deterministic: query.get("deterministic") === "1",
   });
   const sources = [["rom", "ROM", "loadRom"], ["kernel", "kernel", "loadElf"], ["disk", "disk image", "attachDisk"]];
-  if (!sources.some(([name]) => query.has(name))) {
-    throw new Error("nothing to run: add ?kernel=… or ?rom=…&disk=… to the address");
-  }
+  const defaults = sources.some(([name]) => query.has(name)) ? {} : { rom: "rom.bin", disk: "disk.img" };
   for (const [name, what, method] of sources) {
-    if (query.has(name)) machine[method](await download(query.get(name), what));
+    const url = query.get(name) ?? defaults[name];
+    if (url) machine[method](await download(url, what));
   }
   const runner = new Runner(machine);
   connectInput(runner);
@@ -228,5 +273,5 @@ async function main() {
 
 main().catch((error) => {
   console.error(error);
-  setStatus("failed", error.message);
+  fail(error.message);
 });

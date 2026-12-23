@@ -37,6 +37,7 @@ n2d_audio_read(ptr: *mut i16, max_frames: u32) -> u32             // frames cons
 // network
 n2d_net_tx_read(ptr, max) -> u32                                  // next frame sent by the guest, 0 = none
 n2d_net_rx_write(ptr, len) -> i32                                 // deliver a frame to the guest
+n2d_net_gateway()                                                 // enable the built-in virtual gateway 10.0.2.2 (DHCP, DNS, HTTP); then tx_read/rx_write are not used
 // tracing / debugging
 n2d_trace_enable(on: u32) ; n2d_trace_read(ptr, max_records) -> u32   // TraceRecord, fixed layout in crates/cosim
 n2d_reg(i: u32) -> u32 ; n2d_pc() -> u32 ; n2d_priv() -> u32 ; n2d_csr(n: u32) -> u32
@@ -50,3 +51,4 @@ Rules:
   `AudioWorklet`/`ScriptProcessor`, forward keyboard/mouse events (`KeyboardEvent.code` → USB HID usage) and UART text.
 - The page is static files only (`web/`): `index.html`, plain ES modules, the `.wasm`, a ROM and a disk image fetched at start. No framework, no bundler, no node.
 - Disk persistence in the browser: optional, via IndexedDB snapshots of dirty images.
+- With no `kernel`, `rom` or `disk` query parameter the page boots `rom.bin` + `disk.img` found next to it.

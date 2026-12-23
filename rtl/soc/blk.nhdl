@@ -1,0 +1,63 @@
+import "../defs.nhdl";
+
+// Connection to the storage medium, one word at a time. `req` and the other outputs hold until `ack`.
+bundle DiskPort {
+  out req: bit,
+  out write: bit,
+  out flush: bit,            // durability point; no data
+  out sector: bits<32>,
+  out index: bits<7>,        // word inside the sector
+  out wdata: bits<32>,
+  in  ack: bit,
+  in  rdata: bits<32>,
+  in  capacity: bits<32>,    // in sectors
+}
+
+// Sector disk with a one-sector buffer. While a command runs `busy` stalls the bus.
+module Blk(port regs: flip RegPort<12>, out busy: bit, port disk: DiskPort) {
+  mem buffer: [bits<32>; 128];
+  reg sector: bits<32> = 0;
+  reg failed: bit = 0;
+  reg active: bit = 0;
+  reg writing: bit = 0;
+  reg flushing: bit = 0;
+  reg index: bits<7> = 0;
+
+  let in_buffer = regs.addr[11:9] == 0b001;
+  regs.rdata = if in_buffer { buffer[regs.addr[8:2]] } else {
+    match regs.addr {
+      0x00 => disk.capacity,
+      0x04 => sector,
+      0x0c => zext(failed ++ 0b0),
+      _ => 0,
+    }
+  };
+
+  busy = active;
+  disk.req = active;
+  disk.write = writing;
+  disk.flush = flushing;
+  disk.sector = sector;
+  disk.index = index;
+  disk.wdata = buffer[index];
+
+  let step = active && disk.ack;
+  logic {
+    if step {
+      if !writing && !flushing { buffer[index] <- disk.rdata; }
+      index <- index + 1;
+      if all(index) || flushing { active <- 0; index <- 0; }
+    } else if regs.write {
+      if in_buffer { buffer[regs.addr[8:2]] <- regs.wdata; }
+      if regs.addr == 0x04 { sector <- regs.wdata; }
+      if regs.addr == 0x08 {
+        let transfer = (regs.wdata == 1 || regs.wdata == 2) && sector < disk.capacity;
+        let flush = regs.wdata == 3;
+        failed <- !(transfer || flush);
+        active <- transfer || flush;
+        writing <- regs.wdata == 2;
+        flushing <- flush;
+      }
+    }
+  }
+}

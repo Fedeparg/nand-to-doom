@@ -26,6 +26,7 @@ ifeq ($(wildcard $(EMU)),)
 else
 	$(if $(wildcard $(TOP)/fs/Makefile),$(MAKE) -C $(TOP)/fs all)
 	N2D_EMU=$(EMU) python3 $(TOP)/tests/kernel/run.py --n2d $(TOP)/build/target
+	N2D_EMU=$(EMU) python3 $(TOP)/tests/kernel/net.py --gateway --host $(TOP)/build/target
 endif
 
 else
@@ -69,8 +70,13 @@ else
 OBJS += $(KOUT)/n2fs_none.o
 endif
 
+# The TCP/IP stack
+NETDIR := $(TOP)/net
+OBJS += $(KOUT)/n2net_glue.o $(patsubst %.c,$(KOUT)/net_%.o,core.c arp.c ip.c udp.c tcp.c sock.c dhcp.c dns.c)
+NETINC := -I$(if $(wildcard $(TOP)/libc/include/stdint.h),$(TOP)/libc/include,compat)
+
 MINI := $(OUT)/mini
-PROGS := init sh echo cat ls hello ktest ttytest intest
+PROGS := init sh echo cat ls hello ktest ttytest intest nettest
 TREE := bin/ dev/ etc/ home/ tmp/ $(foreach p,$(PROGS),bin/$(p)=$(MINI)/$(p)) \
 	etc/motd=initrd/motd etc/hello.sh=initrd/hello.sh bin/script=initrd/script.sh
 
@@ -92,6 +98,10 @@ $(KOUT)/n2fs_glue.o: n2fs_glue.c $(HDRS) $(wildcard $(FSDIR)/*.h) | $(KOUT)
 	$(CC) $(CFLAGS) $(FSINC) -c $< -o $@
 $(KOUT)/fs_%.o: $(FSDIR)/%.c $(wildcard $(FSDIR)/*.h) | $(KOUT)
 	$(CC) $(CFLAGS) $(FSINC) -c $< -o $@
+$(KOUT)/n2net_glue.o: n2net_glue.c $(HDRS) $(wildcard $(NETDIR)/*.h) | $(KOUT)
+	$(CC) $(CFLAGS) $(NETINC) -c $< -o $@
+$(KOUT)/net_%.o: $(NETDIR)/%.c $(wildcard $(NETDIR)/*.h) | $(KOUT)
+	$(CC) $(CFLAGS) $(NETINC) -c $< -o $@
 $(KOUT)/rt_%.o: $(TOP)/libc/rt/%.c | $(KOUT)
 	$(CC) $(CFLAGS) -c $< -o $@
 $(HOUT)/%: tools/%.c | $(HOUT)
@@ -117,6 +127,7 @@ $(OUT)/kernel-%.elf: $(OBJS) $(KOUT)/initrd-%.o
 RUN := python3 $(TOP)/tests/kernel/run.py
 check: all
 	$(RUN) --boot --quick --tty --shell $(OUT)
+	python3 $(TOP)/tests/kernel/net.py --local $(OUT)
 test: check
 	$(RUN) --full --panic $(OUT)
 	$(MAKE) OPT=-O0 OUT=$(OUT)/o0 $(OUT)/o0/kernel.elf $(OUT)/o0/kernel-full.elf

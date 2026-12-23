@@ -1,0 +1,62 @@
+import "../defs.nhdl";
+
+// Platform-level interrupt controller, 31 level-triggered sources, context 0 = M, context 1 = S.
+// A source is pending while its line is high and it is not being serviced (claimed, not yet completed).
+// `WIRED` marks the sources that exist: the others have registers but can never become pending.
+
+const PLIC_WIRED: bits<32> = 0x0000_043c;          // sources 2, 3, 4, 5, 10
+
+struct Best { found: bit, prio: bits<3>, id: bits<5> }
+
+// Highest priority wins, ties go to the lowest number; priority 0 never interrupts.
+fn best(candidates: bits<32>, prio: [bits<3>; 32]) -> Best {
+  var b: Best = zero();
+  for i in 1..32 {
+    if (PLIC_WIRED >> i)[0] {
+      if candidates[i] && prio[i] > b.prio { b = Best(found: 1, prio: prio[i], id: i); }
+    }
+  }
+  b
+}
+
+module Plic(port regs: flip RegPort<26>, in lines: bits<32>, out meip: bit, out seip: bit) {
+  reg prio: [bits<3>; 32] = zero();
+  reg enable: [bits<32>; 2] = zero();
+  reg threshold: [bits<3>; 2] = zero();
+  reg serving: bits<32> = 0;
+
+  let pending = lines & ~serving & PLIC_WIRED;
+  wire top: [Best; 2];
+  for c in 0..2 { top[c] = best(pending & enable[c], prio); }
+  meip = top[0].prio > threshold[0];
+  seip = top[1].prio > threshold[1];
+
+  let a = regs.addr;
+  let page_priority = a[25:7] == 0;
+  let page_enable = a[25:8] == 0x20 && a[6:2] == 0;                 // 0x2000, 0x2080
+  let enable_ctx = a[7];
+  let page_context = a[25:13] == 0x100 && a[11:3] == 0;             // 0x200000, 0x201000
+  let ctx = a[12];
+
+  logic {
+    regs.rdata = 0;
+    if page_priority { regs.rdata = zext(prio[a[6:2]]); }
+    if a == 0x1000 { regs.rdata = pending; }
+    if page_enable { regs.rdata = enable[enable_ctx]; }
+    if page_context {
+      if a[2] { regs.rdata = zext(top[ctx].id); } else { regs.rdata = zext(threshold[ctx]); }
+    }
+  }
+  logic {
+    if regs.write {
+      if page_priority && a[6:2] != 0 { prio[a[6:2]] <- regs.wdata[2:0]; }
+      if page_enable { enable[enable_ctx] <- regs.wdata[31:1] ++ 0b0; }
+      if page_context {
+        if !a[2] { threshold[ctx] <- regs.wdata[2:0]; }
+        // Completion is ignored for a source that is not enabled for the context.
+        else if regs.wdata[31:5] == 0 && enable[ctx][regs.wdata[4:0]] { serving[regs.wdata[4:0]] <- 0; }
+      }
+    }
+    if regs.read && page_context && a[2] && top[ctx].found { serving[top[ctx].id] <- 1; }   // claim
+  }
+}
