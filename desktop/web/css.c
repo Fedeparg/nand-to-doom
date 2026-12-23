@@ -897,7 +897,7 @@ static void compute(struct sheet *s, struct document *doc, struct node *n, const
 {
     const struct rule *found[MAX_MATCH];
     int count = 0, i, pass;
-    struct style *st = arena_get(&doc->mem, sizeof *st);
+    struct style *st = n->style ? n->style : arena_get(&doc->mem, sizeof *st);     /* again: after another style sheet */
     const char *v;
     struct decl *own = NULL;
     const struct decl *d;

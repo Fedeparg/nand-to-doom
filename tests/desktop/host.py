@@ -652,6 +652,35 @@ def web_and_files(d, tmp):
 
 
 @desktop()
+def greedy_pages(d, tmp):
+    """Pages with too many style sheets, pictures and pixels are shown, without all of them."""
+    os.mkdir(tmp + "/www")
+    codes = "".join(f"{c:03b}"[::-1] for c in (4, 1, 5)).ljust(16, "0")
+    big = (b"GIF89a" + struct.pack("<HHBBB", 3000, 2700, 0x81, 0, 0) + bytes(range(12)) + b"," + struct.pack("<HHHHB", 0, 0, 3000, 2700, 0) + b"\2" +
+           bytes([2, int(codes[:8][::-1], 2), int(codes[8:][::-1], 2)]) + b"\0;")         # 32 megabytes from 45 bytes
+    img.write_png(tmp + "/www/a.png", 12, 6, bytes(216))
+    for i in range(6):
+        open(f"{tmp}/www/{i}.gif", "wb").write(big)
+    open(tmp + "/www/bombs.html", "w").write("".join(f"<img width=20 height=20 src={i}.gif>" for i in range(6)) + "<p>The end")
+    open(tmp + "/www/sheets.html", "w").write("<link rel=stylesheet href=x:y>" * 4000 + "<p>All sheets")
+    open(tmp + "/www/pictures.html", "w").write("<p>First" + "".join(f"<img src=x:{i}>" for i in range(20000)) + "<p>Last")
+    site = Site(tmp + "/www")
+    try:
+        d.ctl("run", "browser", site.url + "bombs.html")
+        d.wait(lambda: any("ready" in i.flags for i in d.dump().all("image")), "a picture")
+        time.sleep(0.5)
+        equal(sum("ready" in i.flags for i in d.dump().all("image")), 1, "pictures shown")
+        for name, words in ("sheets", "All sheets"), ("pictures", "First"):
+            d.key("ctrl+l")
+            d.type(site.url + name + ".html\n")
+            d.see("words", words)
+            d.key("end")
+            d.wait(lambda: "loading" not in d.dump().find("page").flags, "the end of the loading")
+    finally:
+        site.close()
+
+
+@desktop()
 def files(d, tmp):
     os.mkdir(d.home + "/letters")
     open(d.home + "/letters/a.txt", "w").write("alpha\n")

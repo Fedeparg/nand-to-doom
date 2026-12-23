@@ -15,6 +15,9 @@
 #define HOME "http://www.n2d/"
 #define PATIENCE_MS 30000
 #define MAX_LOADS 4                     /* pictures and style sheets at the same time */
+#define MAX_SHEETS 32                   /* of a page; the others are ignored */
+#define MAX_PICTURES 256
+#define MAX_PIXELS (8 << 20)            /* of all pictures together: 32 MiB */
 
 static struct window *win;
 static struct widget page, status;
@@ -34,6 +37,8 @@ static struct {
     struct node *focus;                 /* the form field that takes the keys */
     int x;                              /* scrolled to the right */
     int wanted_y;                       /* once the page is high enough; -1 */
+    int unstyled;                       /* a style sheet has arrived since the last restyle */
+    int npictures, pixels;
 } now;
 
 static struct fetch *loading;           /* the next page */
@@ -44,6 +49,7 @@ static char message[400];
 static const struct item *hovered;
 
 static void next_load(void);
+static void restyle(void);
 static void too_long(void *data);
 
 /* ---- showing ---- */
@@ -71,6 +77,7 @@ static void lay_out(void)
 {
     int y = bar->pos;
     if (!now.doc) return;
+    if (now.unstyled) restyle();
     layout_free(now.layout);
     hovered = NULL;
     now.layout = layout_page(now.doc, page.r.w);
@@ -139,6 +146,7 @@ static struct picture *picture(const char *url)
     strcpy(p->url, url);
     p->next = now.pictures;
     now.pictures = p;
+    now.npictures++;
     return p;
 }
 
@@ -153,6 +161,7 @@ static int is_sheet(const struct node *n)
 static void restyle(void)
 {
     struct node *n;
+    now.unstyled = 0;
     css_free(now.sheet);
     now.sheet = css_new(page.r.w);
     if (!now.sheet) exit(1);
@@ -175,16 +184,19 @@ static void show_html(const char *url, const char *s, int len, const char *chars
 {
     struct node *n;
     struct text title = { NULL, 0, 0 };
-    char full[URL_MAX];
+    char full[URL_MAX], base[URL_MAX];
+    int sheets = 0;
 
     drop_page();
     snprintf(now.url, sizeof now.url, "%s", url);
     now.doc = html_parse(s, len, charset);
     if (!now.doc) exit(1);
     layout_controls(now.doc);
-    for (n = now.doc->body; n; n = node_after(n, now.doc->body)) {
-        const char *src = n->tag == TAG_img ? node_attr(n, "src") : NULL;
-        if (src && url_resolve(base_url(), src, full) == 0) n->extra = picture(full);
+    strcpy(base, base_url());
+    for (n = now.doc->html; n; n = node_after(n, now.doc->html)) {
+        const char *src = n->tag == TAG_img && now.npictures < MAX_PICTURES ? node_attr(n, "src") : NULL;
+        if (src && url_resolve(base, src, full) == 0) n->extra = picture(full);
+        if (is_sheet(n) && ++sheets > MAX_SHEETS) n->extra = (void *)"";
     }
     n = node_find(now.doc->html, TAG_title);
     if (n) {
@@ -369,12 +381,19 @@ static void load_done(struct load *l)
     int good = !*f->error && f->status < 400;
     l->f = NULL;
     if (l->pic) {
-        l->pic->state = good && image_decode((unsigned char *)f->body, f->len, now.layout ? now.layout->bg : 0xffffff, &l->pic->im) == 0 ? PIC_READY : PIC_FAILED;
+        struct image *im = &l->pic->im;
+        l->pic->state = good && image_decode((unsigned char *)f->body, f->len, now.layout ? now.layout->bg : 0xffffff, im) == 0 ? PIC_READY : PIC_FAILED;
+        if (l->pic->state == PIC_READY && (now.pixels += im->w * im->h) > MAX_PIXELS) {
+            now.pixels -= im->w * im->h;
+            free(im->px);
+            im->px = NULL;
+            l->pic->state = PIC_FAILED;
+        }
         if (l->pic->state == PIC_READY) ui_timer(100, later_layout, NULL);     /* several together */
     } else {
         if (good) l->link->extra = arena_text(&now.doc->mem, f->body, f->len);
         else l->link->extra = (void *)"";
-        restyle();
+        now.unstyled = 1;
         ui_timer(0, later_layout, NULL);
     }
     fetch_free(f);
