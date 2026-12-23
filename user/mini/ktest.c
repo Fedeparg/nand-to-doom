@@ -609,6 +609,23 @@ static void t_commit_rename(void)
     EQ(st, 0);
 }
 
+/* Unmapping the middle of an area leaves two: the second one needs a record,
+ * and an area without access rights gives nothing back to pay for it. */
+static void commit_holes(void)
+{
+    u32 n = 8000, len, i, before;
+    u32 q = sys_mmap(0, 2 * n * 4096, 0, ANON, -1, 0);
+    u8 *p;
+    CHECK(!IS_ERR(q));
+    p = take_everything(&len);
+    before = kstat("pages_free");
+    for (i = 0; i < n; i++) sys_munmap(q + (2 * i + 1) * 4096, 4096);
+    CHECK((int)(before - kstat("pages_free")) < 16);
+    for (i = 0; i < len; i += 4096) p[i] = 1;
+}
+
+static void t_commit_holes(void) { EQ(in_child(commit_holes), 0); }
+
 /* Page tables are memory too: one page in each of many 4 MiB regions. */
 static void t_commit_tables(void)
 {
@@ -2668,7 +2685,7 @@ static const struct test tests[] = {
     T(ids), T(uname), T(unknown_syscall), T(sockets_absent), T(syscall_regs),
     T(bss_data), T(brk), T(faults), T(misaligned), T(mmap), T(mmap_file), T(mmap_shared),
     T(stack_growth), T(cow), T(cow_parent_first), T(cow_kernel_write), T(overcommit),
-    T(commit_readonly), T(commit_pipes), T(commit_files), T(commit_links), T(commit_far), T(commit_rename),
+    T(commit_readonly), T(commit_pipes), T(commit_files), T(commit_links), T(commit_far), T(commit_rename), T(commit_holes),
     T(commit_datagrams), T(commit_tables), T(prot_none), T(stop_blocked), T(long_calls),
     T(exit_status), T(wait), T(orphan), T(fork_storm), T(fork_exit_loop),
     T(exec_args), T(exec_errors), T(exec_mutated), T(shebang), T(exec_fds), T(exec_storm),
