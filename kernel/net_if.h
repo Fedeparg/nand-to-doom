@@ -20,6 +20,9 @@ struct netstack {
     /* to/from may be NULL */
     int (*send)(struct ksock *s, const void *buf, u32 n, const struct n2d_sockaddr_in *to);
     int (*recv)(struct ksock *s, void *buf, u32 n, struct n2d_sockaddr_in *from);
+    /* Datagram sockets: up to n bytes, from off on, of what the next recv will give, which stays.
+     * 0 = it is not that long, or there is none. */
+    int (*peek)(struct ksock *s, u32 off, void *buf, u32 n);
     int (*shutdown)(struct ksock *s, int how);
     int (*getname)(struct ksock *s, int peer, struct n2d_sockaddr_in *a);
     int (*setopt)(struct ksock *s, int level, int name, int value);

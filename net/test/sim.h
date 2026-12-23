@@ -11,6 +11,10 @@ struct link_cfg {
     unsigned loss, dup, reorder, corrupt;   /* per 1000 frames */
     unsigned delay_ms, jitter_ms;           /* reordered frames get jitter on top */
     unsigned kbps, queue;                   /* 0 = unlimited; frames waiting to be sent */
+    /* A router on the way with this MTU (0 = none, else at least 68) cuts longer IP packets.
+     * Loss and corruption strike a packet once, before it, or the loss of a segment would
+     * grow with the number of pieces; the rest, and piece_loss, strike each piece. */
+    unsigned mtu, piece_loss;
 };
 
 struct sim;
@@ -20,6 +24,8 @@ struct host {
     int id;
     unsigned allocs;            /* blocks alive */
     unsigned alloc_fail;        /* per 1000 */
+    unsigned fail_at;           /* the allocation that will fail, once: 1 = the next; 0 = none */
+    size_t live, peak;          /* bytes allocated now, and at most since somebody cleared it */
     uint32_t busy_until;        /* link rate */
     unsigned queued;
     unsigned wakeups;
@@ -43,6 +49,7 @@ struct sim {
     /* if set, sees frames for a host without a stack (h[i].n == NULL) */
     void (*tap)(struct sim *s, const uint8_t *f, uint32_t len);
     void *tap_ctx;
+    uint64_t *trace;                        /* if set, a running hash of (time, sender, frame) of everything sent */
 };
 
 #define IP_A N2NET_IP(10, 0, 0, 1)

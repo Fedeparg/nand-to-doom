@@ -25,6 +25,15 @@ def make_tap():
     return fd
 
 
+def set_mtu(n):
+    fcntl.ioctl(socket.socket(), 0x8922, struct.pack("16si20x", b"tap0", n))   # SIOCSIFMTU
+
+
+def snmp(field):
+    head, values = [l.split() for l in open("/proc/net/snmp") if l.startswith("Ip:")]
+    return int(values[head.index(field)])
+
+
 def pattern(n):
     # byte i = ((i * 2654435761) mod 2^32) >> 23, truncated to 8 bits
     out = bytearray(n)
@@ -81,6 +90,7 @@ def checksum16(b):
 
 
 def ping(size):
+    """Of more than 1472 bytes, which the kernel sends in fragments, only that many come back."""
     s = socket.socket(socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_ICMP)
     s.settimeout(3)
     body = os.urandom(size)
@@ -90,9 +100,65 @@ def ping(size):
         while True:
             p, a = s.recvfrom(4096)
             if a[0] == STACK and p[20] == 0:
-                return p[28:] == body
+                return p[28:] == body[:1472]
     except socket.timeout:
         return False
+
+
+class Incomplete:
+    """The first fragment of a datagram whose rest never comes: Time Exceeded, a minute later."""
+
+    def __init__(self):
+        self.icmp = socket.socket(socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_ICMP)
+        self.packet = struct.pack(">BBHHHBBH4s4s", 0x45, 0, 20 + 80, 0x4E33, 0x2000, 64, 17, 0,
+                                  socket.inet_aton(KERNEL), socket.inet_aton(STACK)) + bytes(range(80))
+        raw = socket.socket(socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_RAW)
+        raw.sendto(self.packet, (STACK, 0))
+        self.sent = time.time()
+
+    def answer(self):
+        """Seconds until it came, or None; and nothing but it."""
+        found = None
+        while (left := self.sent + 65 - time.time()) > 0:
+            self.icmp.settimeout(left)
+            try:
+                p = self.icmp.recv(4096)
+            except socket.timeout:
+                break
+            if p[20] == 11:
+                if found or p[21] != 1 or p[32:34] != b"\x4e\x33" or p[48:] != self.packet[20:28]:
+                    return None
+                found = time.time() - self.sent
+        return found
+
+
+def fragments():
+    st = Stack(0, "udpsum", 5)
+    late = Incomplete()
+    u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    u.settimeout(5)
+    u.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 1 << 20)
+    u.setsockopt(socket.IPPROTO_IP, 10, 0)                                      # IP_MTU_DISCOVER: do fragment
+    for mtu in (1500, 576):
+        set_mtu(mtu)
+        before, ok = snmp("FragCreates"), True
+        for n in (1473, 4000, 8192, 30000, 65507):
+            m = os.urandom(n)
+            u.sendto(m, (STACK, 5))
+            try:
+                ok = ok and u.recv(100) == f"{n} {sum(m)}".encode()
+            except socket.timeout:
+                ok = False
+        made = snmp("FragCreates") - before
+        check(f"UDP up to 65507 bytes from the kernel, MTU {mtu}", ok and made > 70, f"({made} fragments)")
+    set_mtu(1500)
+    before = snmp("FragCreates")
+    ok = all(ping(n) for n in (1473, 4000, 20000, 65507))
+    check("kernel pings n2net in fragments", ok and snmp("FragCreates") - before > 60)
+    t = late.answer()
+    check("Time Exceeded for what never became whole", t is not None and 59 < t < 63, f"({t and round(t, 1)} s)")
+    alive, out = st.stop()
+    check("alive after the fragments", alive, out.strip()[-200:])
 
 
 def servers(loss, size):
@@ -225,6 +291,7 @@ def clients(loss, size):
     check(f"client exits cleanly (ASan, leaks), {tag}", code == 0, f"exit {code}")
 
 
+fragments()
 for loss, size in ((0, 8 << 20), (10, 2 << 20), (50, 1 << 20)):
     servers(loss, size)
     clients(loss, size)

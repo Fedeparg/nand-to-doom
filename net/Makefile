@@ -3,6 +3,7 @@
 #   all        libn2net.a for the host, the test programs and the TAP host
 #   check      quick suite + short random and fuzz runs, with ASan and UBSan (< 2 min)
 #   test       full suite, long random and fuzz runs
+#   bench      transfer times against loss and round trip, for before/after tables
 #   check-tap  the Linux kernel's stack as judge, in a container with NET_ADMIN and
 #              no other network (tools/dk cannot grant that); part of test
 # Long runs are the caller's to wrap in tools/heavy.
@@ -14,7 +15,7 @@ CFLAGS ?= -O2 -g
 SAN := -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined
 SRCS := core.c arp.c ip.c udp.c tcp.c sock.c dhcp.c dns.c
 HDRS := n2net.h n2net_port.h n2net_int.h
-.PHONY: all check test check-tap clean
+.PHONY: all check test bench check-tap clean
 
 all: $(OUT)/libn2net.a $(OUT)/test $(OUT)/fuzz $(OUT)/tap
 
@@ -45,6 +46,8 @@ test: all
 	$(OUT)/test random 2 2000
 	$(OUT)/fuzz 2 5000000
 	$(MAKE) check-tap
+bench: $(OUT)/test
+	$(OUT)/test bench
 # Built inside the image, whose libc and sanitizer libraries differ from the host's.
 check-tap:
 	$(TOP)/tools/dk make -C $(CURDIR) OUT=$(abspath $(OUT))/image $(abspath $(OUT))/image/tap

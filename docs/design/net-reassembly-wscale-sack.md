@@ -1,6 +1,11 @@
 # n2net: IPv4 reassembly, SACK, window scaling — design
 
-Status: design, nothing implemented. Written against `main` at `b32b3ba`, which contains the TCP fixes of
+Status: B1, R1 to R5 and S1 are implemented (reassembly and Limited Transmit; `net/docs/N2NET.md` says how they behave). SACK
+and window scaling are design only (DECISIONS 23). Differences from the plan: `do_recv` copies a
+datagram by the page, with no buffer of its size; the switches for SACK and scaling do not exist; memory pressure
+does not evict tombstones, which hold none.
+
+Written against `main` at `b32b3ba`, which contains the TCP fixes of
 `docs/reviews/fs-net-userland.md` (merge `22c3b48`). Function names and line numbers are those of that `net/`.
 
 Labels used below: **measured** = I ran it; **derived** = arithmetic from measured or specified values; **predicted** =
