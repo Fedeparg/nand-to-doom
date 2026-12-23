@@ -14,16 +14,17 @@ void sock_wakeup(struct ksock *s)
     poll_notify();
 }
 
-#define SOCK_CHUNK PAGE_SIZE
+#define SOCK_CHUNK PAGE_SIZE    /* streams, and everything sent, go by the page */
+#define DGRAM_MAX 65536u        /* no datagram is longer; what recv() does not take is lost */
 
-static const struct fileops sock_ops;
+static const struct fileops stream_ops, dgram_ops;
 
 static int get_sock(u32 fd, struct file **f)
 {
     if (!net) return -N2D_ENOSYS;
     *f = fd_get(fd);
     if (!*f) return -N2D_EBADF;
-    return (*f)->ops == &sock_ops ? 0 : -N2D_ENOTSOCK;
+    return (*f)->ops == &stream_ops || (*f)->ops == &dgram_ops ? 0 : -N2D_ENOTSOCK;
 }
 
 static struct file *get_local(u32 fd)
@@ -55,9 +56,9 @@ static int wait_sock(struct file *f)
     return sleep_on(f->priv);
 }
 
-static int new_file(struct ksock *s, u32 flags)
+static int new_file(struct ksock *s, const struct fileops *ops)
 {
-    struct file *f = file_alloc(&sock_ops, N2D_O_RDWR | flags);
+    struct file *f = file_alloc(ops, N2D_O_RDWR);
     if (!f) {
         net->close(s);
         return -N2D_ENFILE;
@@ -77,7 +78,7 @@ int sys_socket_k(u32 domain, u32 type, u32 proto)
     if (domain != N2D_AF_INET) return -N2D_EAFNOSUPPORT;
     if (type != N2D_SOCK_STREAM && type != N2D_SOCK_DGRAM) return -N2D_EPROTONOSUPPORT;
     r = net->open((int)type, &s);
-    return r < 0 ? r : new_file(s, 0);
+    return r < 0 ? r : new_file(s, type == N2D_SOCK_DGRAM ? &dgram_ops : &stream_ops);
 }
 
 int sys_bind_k(u32 fd, u32 uaddr, u32 len)
@@ -116,7 +117,7 @@ int sys_accept_k(u32 fd, u32 uaddr, u32 ulen)
         if (r < 0) return r;
     }
     if (r < 0) return r;
-    nfd = new_file(s, 0);
+    nfd = new_file(s, &stream_ops);
     if (nfd >= 0) {
         r = put_addr(uaddr, ulen, &a);
         if (r < 0) {
@@ -184,18 +185,22 @@ static int do_send(struct file *f, u32 ubuf, u32 n, const struct n2d_sockaddr_in
     return done ? (int)done : r;
 }
 
+/* Without memory for the whole of a datagram it fails, and the datagram stays: cut short, nobody would notice. */
 static int do_recv(struct file *f, u32 ubuf, u32 n, struct n2d_sockaddr_in *from)
 {
-    u32 cap = min_u32(n, SOCK_CHUNK);
+    u32 cap = min_u32(n, f->ops == &dgram_ops ? DGRAM_MAX : SOCK_CHUNK);
     char *b;
     int r;
 
     if (!user_range_ok(ubuf, n)) return -N2D_EFAULT;
-    b = kmalloc(SOCK_CHUNK);
-    if (!b) return -N2D_ENOMEM;
-    while ((r = net->recv(f->priv, b, cap, from)) == -N2D_EAGAIN) {
+    for (;;) {
+        b = kmalloc(cap);
+        if (!b) return -N2D_ENOMEM;
+        r = net->recv(f->priv, b, cap, from);
+        if (r != -N2D_EAGAIN) break;
+        kfree(b);                       /* a sleeper keeps no buffer */
         r = wait_sock(f);
-        if (r < 0) break;
+        if (r < 0) return r;
     }
     if (r > 0 && copy_to_user(ubuf, b, (u32)r) < 0) r = -N2D_EFAULT;
     kfree(b);
@@ -272,6 +277,9 @@ static int sock_write(struct file *f, u32 ubuf, u32 n) { return do_send(f, ubuf,
 static u32 sock_poll(struct file *f) { return net->poll(f->priv); }
 static void sock_release(struct file *f) { net->close(f->priv); }
 
-static const struct fileops sock_ops = {
+static const struct fileops stream_ops = {
+    .read = sock_read, .write = sock_write, .poll = sock_poll, .release = sock_release
+};
+static const struct fileops dgram_ops = {       /* the same: do_recv tells them apart */
     .read = sock_read, .write = sock_write, .poll = sock_poll, .release = sock_release
 };

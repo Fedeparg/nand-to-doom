@@ -8,8 +8,8 @@ A TCP/IP stack in N2D-C (C99, no extensions), written from the RFCs. It is a lib
 | `n2net_port.h` | the only things it asks for: `tx`, `now_ms`, `alloc`, `free`, `random`, `wakeup` |
 | `n2net.h` | the interface: instance, interface configuration, ping, names, sockets |
 | `core.c` | instance, Ethernet, checksums, byte order, timers |
-| `arp.c` `ip.c` | neighbours (RFC 826); IPv4 and ICMP (791, 792, 1122) |
-| `udp.c` `tcp.c` `sock.c` | UDP (768); TCP (9293, 5681, 6298, 6582, 5961); what sockets have in common |
+| `arp.c` `ip.c` | neighbours (RFC 826); IPv4 with reassembly, and ICMP (791, 792, 1122) |
+| `udp.c` `tcp.c` `sock.c` | UDP (768); TCP (9293, 5681, 6298, 6582, 3042, 5961); what sockets have in common |
 | `dhcp.c` `dns.c` | DHCP client (2131, 2132); stub resolver (1035) |
 
 ## Rules
@@ -21,20 +21,51 @@ A TCP/IP stack in N2D-C (C99, no extensions), written from the RFCs. It is a lib
 - **No packed structures**: headers are read and written byte by byte, so any alignment and byte order will do.
 - All state hangs from `struct n2net`. Running out of memory loses packets or fails one call, never more.
 
+## Fragments
+
+IPv4 datagrams that arrive in fragments are put together, up to the longest there is (65535 bytes). Nothing is ever sent in
+fragments: TCP keeps to the MSS, UDP answers `EMSGSIZE` over 1472 bytes, and of a longer echo request only 1472 bytes return.
+
+| Limit | Value | What happens beyond it |
+|---|---|---|
+| datagrams at once | 32 | the one that began first is dropped |
+| memory for all of them | 192 KiB (`ip_frag_bytes`: 8 KiB to 1 MiB, or 0 = drop all fragments) | the oldest others are dropped, or this one if it is alone |
+| fragments of one | 128 | it is lost |
+| time | 60 s from the first to arrive; the others do not extend it | dropped; ICMP Time Exceeded (code 1) to the sender if fragment zero is here |
+
+- Memory is charged at the length of each packet plus 64 bytes. A kernel block may be up to twice that, so 384 KiB is
+  the most that can be taken, and a block of 64 KiB while a datagram is delivered. The table (1280 bytes) comes with the first
+  fragment. A datagram for which there is no memory is lost, and nothing else is.
+- **Overlaps**: an exact copy of a fragment (same place, length, More Fragments bit and data) is ignored. Anything else that
+  overlaps, a second end, or data beyond the end loses the whole datagram (RFC 5722, 8200 4.5), without an answer; its slot stays
+  closed until its time ends, so that the rest of it is not taken for a new one.
+- Dropped at once, without a slot or an answer: no data; a length that is not a multiple of 8 in any but the last; an end beyond 65515;
+  a TCP header in two pieces (RFC 1858, 3128); packets that are not for us. An unknown protocol gets the usual ICMP error, once.
+- The errors share the limit of 50 a second, and are never about broadcasts or ICMP errors.
+- A UDP socket with an empty queue takes one datagram of any length; otherwise the limit is 64 KiB, overhead included.
+- Fragments over loopback, or before the interface has an address, are dropped.
+- Counters: `ip_frags`, `ip_reassembled`, `ip_frag_dropped`, `ip_frag_overlaps`, `ip_frag_timeouts`, `ip_frag_evicted`.
+
+Whoever can send us packets can still make a given datagram fail, by guessing its identification or by starting 32 others
+before it is complete: IPv4 has no defence against that (RFC 4963).
+
 ## TCP
 
 - Send buffer: a ring that starts at the first unacknowledged byte. Receive buffer: a ring in which segments that arrive
   early are stored where they belong, plus a list of up to 16 ranges.
 - Congestion control: slow start, congestion avoidance, fast retransmit and NewReno recovery. After a timeout it goes
   back to the first unacknowledged byte.
+- Limited Transmit (RFC 3042): the first two duplicate ACKs let one new segment each out beyond the congestion window, which
+  gives small windows the third duplicate that fast retransmit needs. `ssthresh` does not count them.
 - RTO by RFC 6298 (200 ms to 60 s) with Karn's rule; Nagle (`TCP_NODELAY` turns it off); delayed ACK of 40 ms;
   zero-window probes; silly-window avoidance on both sides.
 - RST, SYN and ACK outside the window are answered with a challenge ACK (RFC 5961) instead of being believed.
 - TIME_WAIT lasts 30 s; a new SYN with a higher sequence number may reuse the pair earlier.
 - Closing with unread data sends RST. Closing otherwise sends what is left, without the program.
 
-Not there: window scaling, SACK, timestamps, urgent data (delivered in line), keep-alive, IPv6, IP reassembly
-(fragments are dropped), IP options (skipped), multicast, more than one interface.
+Not there: window scaling, SACK, timestamps, urgent data (delivered in line), keep-alive, IPv6, sending
+fragments, IP options (skipped), multicast, more than one interface. Why, and a design for the first two:
+`docs/design/net-reassembly-wscale-sack.md`.
 
 ## In the kernel
 
@@ -59,10 +90,12 @@ Without a network card, or with nobody answering for 30 s, the interface is down
 | `make check` | `test quick` and a short fuzz run: ASan and UBSan, below 2 minutes |
 | `make test` | everything: bulk transfers with loss, duplication, reordering and corruption; random scenarios; long fuzz; `check-tap` |
 | `make check-tap` | against the Linux stack, over a TAP device in a container without network |
+| `make bench` | transfer times against loss and round trip, and how many fragmented datagrams arrive; judges nothing. `build/net/test bench 300` for less noise |
 | `build/net/test random SEED COUNT` | more random scenarios; a failure prints its seed |
 
-`test/sim.c` is a link between two stacks on a virtual clock, reproducible from its seed. In the running system:
-`tests/kernel/net.py`.
+`test/sim.c` is a link between two stacks on a virtual clock, reproducible from its seed; with `mtu` it cuts packets on the way. In the running system:
+`tests/kernel/net.py`. The gateway below makes no fragments, so no test in the repository exercises reassembly inside the machine yet; `recvfrom` of long
+datagrams is tested on the host (`tests/kernel/sockrecv.c`).
 
 ## The other end of the cable
 

@@ -18,6 +18,7 @@ int memcmp(const void *a, const void *b, size_t n);
 #define IP_MTU 1500u
 #define FRAME_MAX (ETH_HLEN + IP_MTU)
 #define UDP_MAX (IP_MTU - IP_HLEN - UDP_HLEN)
+#define ICMP_MAX (IP_MTU - IP_HLEN - ICMP_HLEN)     /* data of an echo */
 
 #define ETYPE_IP 0x0800u
 #define ETYPE_ARP 0x0806u
@@ -64,6 +65,7 @@ struct pkt {
     uint32_t len;
     uint32_t src_ip;            /* datagram queues only */
     uint16_t src_port;
+    uint32_t off;               /* fragments only: offset in the datagram */
 };
 /* The bytes follow the header. */
 static inline uint8_t *pkt_data(struct pkt *p) { return (uint8_t *)(p + 1); }
@@ -76,6 +78,21 @@ struct arp_entry {
     struct pkt *queue;          /* WAIT: complete frames without a destination MAC */
     uint8_t mac[6];
     uint8_t state, tries, queued;
+};
+
+/* ---- reassembly (RFC 791, 1122 3.3.2) ---- */
+#define FRAG_SLOTS 32           /* datagrams at once */
+#define FRAG_PIECES 128         /* per datagram: 64 KiB over a path with an MTU of 576 takes 119 */
+#define FRAG_TIMEOUT_MS 60000u  /* from the first fragment to arrive; never extended */
+enum { FRAG_FREE, FRAG_OPEN, FRAG_DEAD };       /* DEAD: overlaps were seen, what is still to come is dropped */
+struct frag {
+    uint32_t src, dst;
+    uint16_t id;
+    uint8_t proto, state;
+    uint32_t end;               /* length of the whole; 0 until the last piece is here */
+    uint32_t have, count, cost; /* payload bytes, pieces, memory charged */
+    struct timer timer;
+    struct pkt *pieces;         /* by offset, none overlaps; each a whole IP packet, header included */
 };
 
 /* ---- ping and DNS slots ---- */
@@ -153,6 +170,7 @@ struct n2net_sock {
     struct ring snd, rcv;
     uint32_t iss, snd_una, snd_nxt, snd_max, snd_wnd, snd_wl1, snd_wl2, max_wnd;
     uint32_t recover;
+    uint32_t lt_from;           /* snd_max at the first duplicate ACK */
     uint32_t cwnd, ssthresh, mss;
     uint32_t irs, rcv_nxt, rcv_adv;
     struct range ooo[OOO_MAX];
@@ -192,6 +210,8 @@ struct n2net {
     struct pkt *loop_head, *loop_tail;  /* packets to ourselves (from the IP header on) */
     uint32_t loop_count;
     uint32_t icmp_err_at, icmp_err_n;   /* rate limit for generated errors */
+    struct frag *frag;          /* FRAG_SLOTS of them, allocated by the first fragment ever */
+    uint32_t frag_cost;         /* sum of their costs, never above cfg.ip_frag_bytes */
     uint8_t txbuf[FRAME_MAX + 2];       /* the packet being built */
 };
 
@@ -229,8 +249,10 @@ int n2n_is_broadcast(const struct n2net *n, uint32_t ip);
 uint32_t n2n_route(const struct n2net *n, uint32_t dst);
 void n2n_loop_run(struct n2net *n);
 /* ICMP error about the received packet ip (header included, len bytes). */
-void n2n_icmp_unreachable(struct n2net *n, uint32_t code, const uint8_t *ip, uint32_t len);
+void n2n_icmp_error(struct n2net *n, uint32_t type, uint32_t code, const uint8_t *ip, uint32_t len);
 void n2n_ping_timers(struct n2net *n);
+void n2n_frag_timers(struct n2net *n);
+void n2n_frag_flush(struct n2net *n);
 
 /* udp.c */
 void n2n_udp_input(struct n2net *n, uint32_t src, uint32_t dst, const uint8_t *ip,

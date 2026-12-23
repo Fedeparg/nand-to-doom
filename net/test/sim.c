@@ -1,4 +1,5 @@
 #include "sim.h"
+#include <malloc.h>
 #include <string.h>
 
 int failures, checks;
@@ -23,6 +24,61 @@ static void enqueue(struct sim *s, struct frame *f)
     *pp = f;
 }
 
+static uint64_t mix(uint64_t h, uint64_t v) { return (h ^ v) * 0x100000001b3u; }    /* FNV-1a, by the word */
+
+static void trace(struct sim *s, int from, const uint8_t *f, uint32_t len)
+{
+    uint64_t h = mix(mix(mix(*s->trace, s->now), (uint64_t)from), len);
+    uint32_t i;
+    for (i = 0; i < len; i++) h = mix(h, f[i]);
+    *s->trace = h;
+}
+
+/* The copies of one frame that leave the link at `start`. */
+static void deliver_later(struct sim *s, int from, const uint8_t *data, uint32_t len, uint32_t start, int copies,
+                          unsigned corrupt)
+{
+    const struct link_cfg *l = &s->link;
+    while (copies--) {
+        struct frame *f = calloc(1, sizeof *f);
+        f->to = 1 - from;
+        f->len = len;
+        memcpy(f->data, data, len);
+        f->at = start + l->delay_ms;
+        if (chance(s, l->reorder)) f->at += 1 + rnd(s) % (l->jitter_ms + 1);
+        /* ARP has no checksum (a real link has the FCS): only IP is damaged. One
+         * flipped bit is always detectable by the Internet checksum. */
+        if (len > 34 && data[13] == 0 && chance(s, corrupt)) {
+            f->data[14 + rnd(s) % (len - 14)] ^= (uint8_t)(1u << rnd(s) % 8);
+            s->corrupted++;
+        }
+        enqueue(s, f);
+    }
+}
+
+static void router(struct sim *s, int from, const uint8_t *data, uint32_t len, uint32_t start)
+{
+    uint8_t whole[1520], f[1520];
+    uint32_t off, c, max = (s->link.mtu - 20) / 8 * 8;
+
+    memcpy(whole, data, len);
+    if (chance(s, s->link.corrupt)) {
+        whole[34 + rnd(s) % (len - 34)] ^= (uint8_t)(1u << rnd(s) % 8);
+        s->corrupted++;
+    }
+    for (off = 0; off < len - 34; off += c) {
+        c = min32(max, len - 34 - off);
+        memcpy(f, whole, 34);
+        memcpy(f + 34, whole + 34 + off, c);
+        put16(f + 16, 20 + c);
+        put16(f + 20, off / 8 | (off + c < len - 34 ? 0x2000u : 0));
+        put16(f + 24, 0);
+        put16(f + 24, n2n_fold(n2n_sum(0, f + 14, 20)));
+        if (chance(s, s->link.piece_loss)) continue;
+        deliver_later(s, from, f, 34 + c, start, 1 + chance(s, s->link.dup), 0);
+    }
+}
+
 void sim_send(struct sim *s, int from, const void *data, uint32_t len)
 {
     const struct link_cfg *l = &s->link;
@@ -31,6 +87,7 @@ void sim_send(struct sim *s, int from, const void *data, uint32_t len)
     uint32_t start = s->now;
 
     s->sent++;
+    if (s->trace) trace(s, from, data, len);
     if (len < 14 || len > 1514) {
         CHECK(!"frame length");
         return;
@@ -48,21 +105,8 @@ void sim_send(struct sim *s, int from, const void *data, uint32_t len)
         s->lost++;
         return;
     }
-    while (copies--) {
-        struct frame *f = calloc(1, sizeof *f);
-        f->to = 1 - from;
-        f->len = len;
-        memcpy(f->data, data, len);
-        f->at = start + l->delay_ms;
-        if (chance(s, l->reorder)) f->at += 1 + rnd(s) % (l->jitter_ms + 1);
-        /* ARP has no checksum (a real link has the FCS): only IP is damaged. One
-         * flipped bit is always detectable by the Internet checksum. */
-        if (len > 34 && data && ((const uint8_t *)data)[13] == 0 && chance(s, l->corrupt)) {
-            f->data[14 + rnd(s) % (len - 14)] ^= (uint8_t)(1u << rnd(s) % 8);
-            s->corrupted++;
-        }
-        enqueue(s, f);
-    }
+    if (l->mtu && len > 14 + l->mtu && get16((const uint8_t *)data + 12) == ETYPE_IP) router(s, from, data, len, start);
+    else deliver_later(s, from, data, len, start, copies, l->corrupt);
 }
 
 static void h_tx(void *ctx, const void *f, uint32_t len)
@@ -74,13 +118,20 @@ static uint32_t h_now(void *ctx) { return ((struct host *)ctx)->sim->now; }
 static void *h_alloc(void *ctx, uint32_t size)
 {
     struct host *h = ctx;
+    void *p;
     if (chance(h->sim, h->alloc_fail)) return NULL;
+    if (h->fail_at && --h->fail_at == 0) return NULL;
     h->allocs++;
-    return malloc(size);
+    p = malloc(size);
+    h->live += malloc_usable_size(p);           /* the size asked for, under ASan */
+    if (h->live > h->peak) h->peak = h->live;
+    return p;
 }
 static void h_free(void *ctx, void *p)
 {
-    ((struct host *)ctx)->allocs--;
+    struct host *h = ctx;
+    h->allocs--;
+    h->live -= malloc_usable_size(p);
     free(p);
 }
 static uint32_t h_random(void *ctx)
@@ -139,6 +190,7 @@ void sim_free(struct sim *s)
     for (i = 0; i < 2; i++) {
         if (s->h[i].n) n2net_destroy(s->h[i].n);
         EQ(s->h[i].allocs, 0);
+        EQ(s->h[i].live, 0);
     }
 }
 

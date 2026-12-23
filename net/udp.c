@@ -1,7 +1,7 @@
 /* UDP (RFC 768). */
 #include "n2net_int.h"
 
-#define RXQ_MAX 65536u          /* bytes queued per socket, overhead included */
+#define RXQ_MAX 65536u          /* bytes queued per socket, overhead included; one datagram may exceed it, alone */
 
 static struct n2net_sock *lookup(struct n2net *n, uint32_t lip, uint32_t lport, uint32_t rip, uint32_t rport)
 {
@@ -51,10 +51,10 @@ void n2n_udp_input(struct n2net *n, uint32_t src, uint32_t dst, const uint8_t *i
     if (n2n_dns_input(n, src, sport, dport, p + UDP_HLEN, ulen - UDP_HLEN)) return;
     s = lookup(n, dst, dport, src, sport);
     if (!s) {
-        n2n_icmp_unreachable(n, 3, ip, get16(ip + 2));
+        n2n_icmp_error(n, 3, 3, ip, get16(ip + 2));
         return;
     }
-    if (s->rd_shut || s->rxq_bytes + ulen + PKT_COST > RXQ_MAX) goto bad;
+    if (s->rd_shut || (s->rxq && s->rxq_bytes + ulen + PKT_COST > RXQ_MAX)) goto bad;
     k = n2n_pkt(n, p + UDP_HLEN, ulen - UDP_HLEN);
     if (!k) goto bad;
     k->src_ip = src;

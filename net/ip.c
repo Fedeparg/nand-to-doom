@@ -1,4 +1,4 @@
-/* IPv4 (RFC 791, no fragments in or out), ICMP (RFC 792) and ping. */
+/* IPv4 (RFC 791; fragments are put together, never made), ICMP (RFC 792) and ping. */
 #include "n2net_int.h"
 
 #define TTL 64
@@ -93,13 +93,14 @@ static int icmp_send(struct n2net *n, uint32_t src, uint32_t dst, uint32_t type,
     return n2n_ip_output(n, src, dst, PROTO_ICMP, ICMP_HLEN + datalen);
 }
 
-/* Destination unreachable, with the header and 8 more bytes of the culprit;
- * never about broadcasts or other errors (RFC 1122 3.2.2), at most 50 a second. */
-void n2n_icmp_unreachable(struct n2net *n, uint32_t code, const uint8_t *ip, uint32_t len)
+/* With the header and 8 more bytes of the culprit; never about broadcasts or
+ * other errors (RFC 1122 3.2.2), at most 50 a second. */
+void n2n_icmp_error(struct n2net *n, uint32_t type, uint32_t code, const uint8_t *ip, uint32_t len)
 {
-    uint32_t src = get32(ip + 12), dst = get32(ip + 16);
-    uint32_t cut = min32(len, (ip[0] & 15u) * 4 + 8);
+    uint32_t src = get32(ip + 12), dst = get32(ip + 16), hl = (ip[0] & 15u) * 4;
+    uint32_t cut = min32(len, hl + 8);
 
+    if (ip[9] == PROTO_ICMP && (len <= hl || (ip[hl] != 0 && ip[hl] != 8))) return;
     if (n2n_is_broadcast(n, dst) || !n2n_route(n, src) || n2n_is_broadcast(n, src)) return;
     if (tdiff(n->now, n->icmp_err_at) >= 1000 || tdiff(n->now, n->icmp_err_at) < 0) {
         n->icmp_err_at = n->now;
@@ -108,7 +109,7 @@ void n2n_icmp_unreachable(struct n2net *n, uint32_t code, const uint8_t *ip, uin
     if (n->icmp_err_n >= 50) return;
     n->icmp_err_n++;
     memcpy(n->txbuf + L4_OFF + ICMP_HLEN, ip, cut);
-    icmp_send(n, dst, src, 3, code, 0, cut);
+    icmp_send(n, dst, src, type, code, 0, cut);
 }
 
 static void unreachable_received(struct n2net *n, uint32_t code, const uint8_t *q, uint32_t len)
@@ -159,8 +160,10 @@ static void icmp_input(struct n2net *n, uint32_t src, uint32_t dst, const uint8_
     }
     if (p[0] == 8 && p[1] == 0) {
         if (n2n_is_broadcast(n, dst) || n2n_is_broadcast(n, src) || !n2n_route(n, src)) return;
-        memcpy(n->txbuf + L4_OFF + ICMP_HLEN, p + ICMP_HLEN, len - ICMP_HLEN);
-        icmp_send(n, dst, src, 0, 0, get32(p + 4), len - ICMP_HLEN);
+        /* we make no fragments: of a longer one, only what fits returns (RFC 1122 3.2.2.6) */
+        len = min32(len - ICMP_HLEN, ICMP_MAX);
+        memcpy(n->txbuf + L4_OFF + ICMP_HLEN, p + ICMP_HLEN, len);
+        icmp_send(n, dst, src, 0, 0, get32(p + 4), len);
     } else if (p[0] == 0 && p[1] == 0) {
         ping_reply(n, src, get32(p + 4), len - ICMP_HLEN);
     } else if (p[0] == 3) {
@@ -170,10 +173,202 @@ static void icmp_input(struct n2net *n, uint32_t src, uint32_t dst, const uint8_
 
 /* ---- input ---- */
 
+/* A whole datagram, with a valid header of hl bytes, total bytes in all: perhaps more than any frame carries. */
+static void ip_deliver(struct n2net *n, const uint8_t *p, uint32_t hl, uint32_t total)
+{
+    uint32_t src = get32(p + 12), dst = get32(p + 16), len = total - hl;
+    const uint8_t *l4 = p + hl;
+
+    switch (p[9]) {
+    case PROTO_ICMP: icmp_input(n, src, dst, l4, len); break;
+    case PROTO_UDP: n2n_udp_input(n, src, dst, p, l4, len); break;
+    case PROTO_TCP:
+        if (n2n_is_broadcast(n, dst)) n->st.rx_dropped++;
+        else n2n_tcp_input(n, src, dst, l4, len);
+        break;
+    default: n2n_icmp_error(n, 3, 2, p, total);
+    }
+}
+
+/* ---- reassembly ----
+ * Pieces are kept apart until the datagram is whole. None may overlap another, so it
+ * is whole when its end is known and the lengths add up to it. An overlap that is not
+ * an exact copy comes from no correct sender: the datagram is lost, and its slot stays
+ * until the timer, so that the rest of it is not taken for a new one (RFC 5722). */
+
+static uint32_t header_len(const uint8_t *ip) { return (ip[0] & 15u) * 4; }
+static uint32_t piece_len(struct pkt *k) { return k->len - header_len(pkt_data(k)); }
+
+static void frag_drop_pieces(struct n2net *n, struct frag *f)
+{
+    n2n_free_queue(n, &f->pieces);
+    n->frag_cost -= f->cost;
+    f->cost = f->count = f->have = f->end = 0;
+}
+
+static void frag_free(struct n2net *n, struct frag *f)
+{
+    frag_drop_pieces(n, f);
+    f->state = FRAG_FREE;
+    f->timer.on = 0;
+}
+
+static void frag_poison(struct n2net *n, struct frag *f)
+{
+    frag_drop_pieces(n, f);
+    f->state = FRAG_DEAD;
+}
+
+/* The slot in use whose time ends first, other than `not`; with_pieces: that holds memory. */
+static struct frag *frag_oldest(struct n2net *n, const struct frag *not, int with_pieces)
+{
+    struct frag *f, *best = NULL;
+    for (f = n->frag; f < n->frag + FRAG_SLOTS; f++) {
+        if (f->state == FRAG_FREE || f == not || (with_pieces && !f->cost)) continue;
+        if (!best || tdiff(f->timer.at, best->timer.at) < 0) best = f;
+    }
+    return best;
+}
+
+/* The slot of this packet's datagram, a new one if need be; NULL = no memory for the table. */
+static struct frag *frag_slot(struct n2net *n, const uint8_t *ip)
+{
+    uint32_t src = get32(ip + 12), dst = get32(ip + 16), id = get16(ip + 4);
+    struct frag *f, *unused = NULL;
+
+    if (!n->frag && !(n->frag = n2n_alloc(n, FRAG_SLOTS * (uint32_t)sizeof *n->frag))) return NULL;
+    for (f = n->frag; f < n->frag + FRAG_SLOTS; f++) {
+        if (f->state == FRAG_FREE) {
+            if (!unused) unused = f;
+        } else if (f->id == id && f->src == src && f->dst == dst && f->proto == ip[9]) {
+            return f;
+        }
+    }
+    if (!unused) {
+        unused = frag_oldest(n, NULL, 0);
+        frag_free(n, unused);
+        n->st.ip_frag_evicted++;
+    }
+    f = unused;
+    f->src = src;
+    f->dst = dst;
+    f->id = (uint16_t)id;
+    f->proto = ip[9];
+    f->state = FRAG_OPEN;
+    n2n_timer(n, &f->timer, FRAG_TIMEOUT_MS);
+    return f;
+}
+
+/* All of it is here. The header is that of the first piece. */
+static void frag_deliver(struct n2net *n, struct frag *f)
+{
+    const uint8_t *first = pkt_data(f->pieces);
+    uint32_t hl = header_len(first), total = hl + f->end;
+    /* not n2n_pkt, whose header would push 64 KiB into the next size of block */
+    uint8_t *d = total <= 65535 ? n->port.alloc(n->port.ctx, total) : NULL;
+    struct pkt *k;
+
+    if (d) {
+        memcpy(d, first, hl);
+        put16(d + 2, total);
+        put16(d + 6, 0);
+        put16(d + 10, 0);
+        put16(d + 10, n2n_fold(n2n_sum(0, d, hl)));
+        for (k = f->pieces; k; k = k->next)
+            memcpy(d + hl + k->off, pkt_data(k) + header_len(pkt_data(k)), piece_len(k));
+        n->st.ip_reassembled++;
+    } else {
+        n->st.rx_dropped++;
+    }
+    frag_free(n, f);            /* first: what follows may be anything */
+    if (d) ip_deliver(n, d, hl, total);
+    n2n_free(n, d);
+}
+
+/* A fragment for us, with a valid header of hl bytes, total bytes in all. */
+static void frag_input(struct n2net *n, const uint8_t *ip, uint32_t hl, uint32_t total)
+{
+    uint32_t off = (get16(ip + 6) & 0x1fffu) * 8, len = total - hl, end = off + len, cost = total + PKT_COST;
+    uint32_t more = get16(ip + 6) & 0x2000u, qlen;
+    struct frag *f, *victim;
+    struct pkt **pp, *q, *k;
+
+    n->st.ip_frags++;
+    if (!len || (more && len % 8) || end > 65535 - IP_HLEN) goto drop;
+    if (ip[9] == PROTO_TCP) {
+        /* a header in two pieces is only good for deceiving filters (RFC 1858, 3128) */
+        if (off == 8 || (off == 0 && len < TCP_HLEN) || n2n_is_broadcast(n, get32(ip + 16))) goto drop;
+    } else if (ip[9] != PROTO_UDP && ip[9] != PROTO_ICMP) {
+        if (off == 0) n2n_icmp_error(n, 3, 2, ip, total);
+        goto drop;
+    }
+    f = frag_slot(n, ip);
+    if (!f || f->state == FRAG_DEAD) goto drop;
+
+    /* q: the first piece that ends after this one starts */
+    for (pp = &f->pieces; (q = *pp) != NULL && q->off + piece_len(q) <= off; pp = &q->next) {}
+    if (q && q->off < end) {
+        qlen = piece_len(q);
+        if (q->off == off && qlen == len && (get16(pkt_data(q) + 6) & 0x2000u) == more &&
+            memcmp(pkt_data(q) + header_len(pkt_data(q)), ip + hl, len) == 0)
+            return;             /* the same again */
+        goto poison;
+    }
+    /* one end only, and nothing beyond it */
+    if ((!more && q) || (f->end && end > f->end)) goto poison;
+    if (f->count == FRAG_PIECES) goto poison;
+    while (n->frag_cost + cost > n->cfg.ip_frag_bytes) {
+        victim = frag_oldest(n, f, 1);
+        if (!victim) goto poison;       /* too long all by itself */
+        frag_free(n, victim);
+        n->st.ip_frag_evicted++;
+    }
+    k = n2n_pkt(n, ip, total);
+    if (!k) {                   /* as if lost: a copy may come */
+        if (!f->pieces) frag_free(n, f);
+        goto drop;
+    }
+    k->off = off;
+    k->next = q;
+    *pp = k;
+    f->count++;
+    f->have += len;
+    f->cost += cost;
+    n->frag_cost += cost;
+    if (!more) f->end = end;
+    if (f->end && f->have == f->end) frag_deliver(n, f);
+    return;
+poison:
+    n->st.ip_frag_overlaps++;
+    frag_poison(n, f);
+drop:
+    n->st.ip_frag_dropped++;
+    n->st.rx_dropped++;
+}
+
+/* Time Exceeded goes only to the sender of a datagram whose start is here (RFC 1122 3.3.2). */
+void n2n_frag_timers(struct n2net *n)
+{
+    struct frag *f;
+    for (f = n->frag; f && f < n->frag + FRAG_SLOTS; f++) {
+        if (!n2n_due(n, &f->timer)) continue;
+        if (f->state == FRAG_OPEN) {
+            n->st.ip_frag_timeouts++;
+            if (f->pieces->off == 0) n2n_icmp_error(n, 11, 1, pkt_data(f->pieces), f->pieces->len);
+        }
+        frag_free(n, f);
+    }
+}
+
+void n2n_frag_flush(struct n2net *n)
+{
+    struct frag *f;
+    for (f = n->frag; f && f < n->frag + FRAG_SLOTS; f++) frag_free(n, f);
+}
+
 void n2n_ip_input(struct n2net *n, const uint8_t *p, uint32_t len, int looped)
 {
     uint32_t hl, total, src, dst, proto;
-    const uint8_t *l4;
 
     if (len < IP_HLEN || (p[0] >> 4) != 4) goto bad;
     hl = (p[0] & 15u) * 4;
@@ -183,12 +378,9 @@ void n2n_ip_input(struct n2net *n, const uint8_t *p, uint32_t len, int looped)
         n->st.bad_checksum++;
         goto bad;
     }
-    if (get16(p + 6) & 0x3fff) goto bad;        /* a fragment: not supported */
     src = get32(p + 12);
     dst = get32(p + 16);
     proto = p[9];
-    l4 = p + hl;
-    len = total - hl;
     if (!looped) {
         if (n2n_is_local(n, src) || (dst >> 24) == 127 || src >= 0xe0000000u) goto bad;
         if (n2n_is_broadcast(n, src)) goto bad;
@@ -197,14 +389,12 @@ void n2n_ip_input(struct n2net *n, const uint8_t *p, uint32_t len, int looped)
         if (!n->ifc.ip && n->dhcp.state == DH_OFF) goto bad;
         if (n->ifc.ip && !n2n_is_local(n, dst) && !n2n_is_broadcast(n, dst)) goto bad;
     }
-    switch (proto) {
-    case PROTO_ICMP: icmp_input(n, src, dst, l4, len); break;
-    case PROTO_UDP: n2n_udp_input(n, src, dst, p, l4, len); break;
-    case PROTO_TCP:
-        if (n2n_is_broadcast(n, dst)) goto bad;
-        n2n_tcp_input(n, src, dst, l4, len);
-        break;
-    default: n2n_icmp_unreachable(n, 2, p, total);
+    if (get16(p + 6) & 0x3fff) {
+        /* we send none to ourselves, and what DHCP needs fits in a frame */
+        if (looped || !n->ifc.ip || !n->cfg.ip_frag_bytes) goto bad;
+        frag_input(n, p, hl, total);
+    } else {
+        ip_deliver(n, p, hl, total);
     }
     return;
 bad:
@@ -219,7 +409,7 @@ int n2net_ping_start(struct n2net *n, uint32_t ip, uint32_t payload, uint32_t ti
     uint32_t src, k;
     struct ping *g;
 
-    if (payload > IP_MTU - IP_HLEN - ICMP_HLEN) return N2NET_EMSGSIZE;
+    if (payload > ICMP_MAX) return N2NET_EMSGSIZE;
     n2n_enter(n);
     r = N2NET_ENOBUFS;
     for (i = 0; i < PING_SLOTS; i++)

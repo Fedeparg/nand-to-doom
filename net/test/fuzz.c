@@ -1,6 +1,8 @@
 /* Packet fuzzer: fuzz SEED FRAMES. Two stacks talk to each other while random,
  * damaged and forged frames go into both, and random calls go into the socket
- * interface. ASan and UBSan judge memory; check() judges the TCP invariants.
+ * interface. Some datagrams, up to the longest there are, come in pieces, a few of
+ * them wrong. ASan and UBSan judge memory; check() judges the invariants of TCP and
+ * of reassembly.
  * Every frame is reproducible from the seed. */
 #include "sim.h"
 #include <string.h>
@@ -17,10 +19,41 @@ static void bad(const char *what, const struct n2net_sock *t)
     abort();
 }
 
+static void check_frags(const struct n2net *n)
+{
+    static const char *const wrong = "not ok fuzz: reassembly: %s\n";
+    uint32_t i, all = 0;
+#define MUST(e) do { if (!(e)) { printf(wrong, #e); abort(); } } while (0)
+    for (i = 0; n->frag && i < FRAG_SLOTS; i++) {
+        const struct frag *f = &n->frag[i];
+        struct pkt *p;
+        uint32_t have = 0, count = 0, cost = 0, at = 0;
+        MUST((f->state == FRAG_FREE) == !f->timer.on);
+        MUST((f->state == FRAG_OPEN) == (f->pieces != NULL));
+        if (f->timer.on) MUST((int32_t)(f->timer.at - n->now) <= (int32_t)FRAG_TIMEOUT_MS);
+        for (p = f->pieces; p; p = p->next) {
+            const uint8_t *ip = pkt_data(p);
+            uint32_t len = p->len - (ip[0] & 15u) * 4;
+            MUST(len > 0 && p->off >= at);
+            at = p->off + len;
+            MUST(p->next || !f->end || f->end >= at);
+            MUST(get32(ip + 12) == f->src && get32(ip + 16) == f->dst && get16(ip + 4) == f->id && ip[9] == f->proto);
+            have += len;
+            cost += p->len + PKT_COST;
+            count++;
+        }
+        MUST(have == f->have && cost == f->cost && count == f->count && count <= FRAG_PIECES);
+        MUST(!f->end || have < f->end);         /* or it would be gone */
+        all += cost;
+    }
+    MUST(all == n->frag_cost && all <= n->cfg.ip_frag_bytes);
+}
+
 static void check(const struct n2net *n)
 {
     const struct n2net_sock *t;
     uint32_t i, adv;
+    check_frags(n);
     for (t = n->socks; t; t = t->next) {
         if (t->dead) bad("dead socket left in the list", t);
         if (t->type != N2NET_STREAM || t->state < T_SYN_SENT) continue;
@@ -69,11 +102,11 @@ static void fix(uint8_t *f, uint32_t len)
     }
 }
 
-/* A forged reply from the DNS or DHCP server (host B's address): half-valid contents. */
-static uint32_t forge_udp(struct sim *s, uint8_t *f)
+/* A forged reply from the DNS or DHCP server (host B's address): half-valid contents, of less than max bytes. */
+static uint32_t forge_udp(struct sim *s, uint8_t *f, uint32_t max)
 {
     struct n2net *n = s->h[0].n;
-    uint32_t len = rnd(s) % 400, i, dns = rnd(s) % 2;
+    uint32_t len = rnd(s) % max, i, dns = rnd(s) % 2;
     uint8_t *m = f + 42;
 
     memcpy(f, n->ifc.mac, 6);
@@ -123,6 +156,98 @@ static uint32_t forge_udp(struct sim *s, uint8_t *f)
     return 42 + len;
 }
 
+/* A datagram with a good checksum, of any length, in pieces that arrive in any order.
+ * Most sets are complete and correct, or nothing would get past reassembly. */
+static void one_in_pieces(struct sim *s)
+{
+    static uint8_t d[14 + 65535 + 1];
+    static const uint32_t steps[] = { 1480, 1480, 1480, 1400, 552, 48, 8 };
+    uint32_t i, len, l4, step, n, id = rnd(s) % 64, sloppy = rnd(s) % 3 == 0;
+    uint16_t order[256];
+    uint8_t f[1514];
+    int to = (int)(rnd(s) % 2);
+
+    switch (nseen ? rnd(s) % 4 : 1) {
+    case 0:                                     /* real traffic */
+        i = rnd(s) % min32(nseen, KEEP);
+        len = seen[i].len;
+        to = seen[i].to;
+        memcpy(d, seen[i].d, len);
+        if (get16(d + 12) != ETYPE_IP || d[14] != 0x45) return;
+        len = min32(len, 14 + get16(d + 16));
+        break;
+    case 1:
+        len = forge_udp(s, d, 3000);
+        to = 0;
+        break;
+    default:                                    /* to a socket, perhaps; or an echo, or an error */
+        len = 42 + (rnd(s) % 8 ? rnd(s) % 6000 : 65507 - rnd(s) % 100);
+        memset(d, 0, 42);
+        memcpy(d, s->h[to].n->ifc.mac, 6);
+        memcpy(d + 6, s->h[1 - to].n->ifc.mac, 6);
+        put16(d + 12, ETYPE_IP);
+        d[14] = 0x45;
+        put16(d + 16, len - 14);
+        d[22] = 64;
+        d[23] = rnd(s) % 3 ? PROTO_UDP : rnd(s) % 16 ? PROTO_ICMP : 77;
+        put32(d + 26, to ? IP_A : IP_B);
+        put32(d + 30, to ? IP_B : IP_A);
+        for (i = 34; i < len; i++) d[i] = (uint8_t)(i * 7 + id);
+        if (d[23] == PROTO_UDP) {
+            put16(d + 34, 1 + rnd(s) % 5);
+            put16(d + 36, 1 + rnd(s) % 5);
+            put16(d + 38, rnd(s) % 16 ? len - 34 : rnd(s));
+        } else {
+            d[34] = (uint8_t)(rnd(s) % 2 ? 8 : rnd(s) % 13);
+            d[35] = 0;
+        }
+    }
+    fix(d, len);
+    if (len <= 34) return;
+    l4 = len - 34;
+    step = steps[rnd(s) % (sizeof steps / sizeof *steps)];
+    n = (l4 + step - 1) / step;
+    if (n > 140) {
+        step = 1480;
+        n = (l4 + step - 1) / step;
+    }
+    for (i = 0; i < n; i++) order[i] = (uint16_t)i;
+    if (rnd(s) % 2)
+        for (i = n - 1; i > 0; i--) {
+            uint32_t j = rnd(s) % (i + 1);
+            uint16_t t = order[i];
+            order[i] = order[j];
+            order[j] = t;
+        }
+    for (i = 0; i < n; i++) {
+        uint32_t off = order[i] * step, c = min32(step, l4 - off), word = off / 8 | (off + c < l4 ? 0x2000u : 0), copies = 1;
+        if (sloppy) {
+            if (rnd(s) % 16 == 0) continue;
+            if (rnd(s) % 16 == 0) copies = 2;
+        }
+        while (copies--) {
+            memcpy(f, d, 34);
+            memcpy(f + 34, d + 34 + off, c);
+            put16(f + 18, id);
+            put16(f + 20, word);
+            put16(f + 16, 20 + c);
+            if (sloppy && rnd(s) % 32 == 0) {
+                switch (rnd(s) % 5) {
+                case 0: put16(f + 20, word ^ 0x2000u); break;
+                case 1: put16(f + 20, word + rnd(s) % 5 - 2); break;
+                case 2: put16(f + 20, rnd(s)); break;
+                case 3: put16(f + 16, 20 + rnd(s) % (c + 1)); break;
+                default: f[34 + rnd(s) % c] ^= 1;
+                }
+            }
+            put16(f + 24, 0);
+            put16(f + 24, n2n_fold(n2n_sum(0, f + 14, 20)));
+            sim_deliver(s, to, f, 34 + c);
+            check_frags(s->h[to].n);
+        }
+    }
+}
+
 static void one_frame(struct sim *s)
 {
     uint8_t f[1600];
@@ -137,7 +262,7 @@ static void one_frame(struct sim *s)
             put16(f + 12, rnd(s) % 2 ? ETYPE_IP : ETYPE_ARP);
         }
     } else if (k < 15) {
-        len = forge_udp(s, f);
+        len = forge_udp(s, f, 400);
         to = 0;
         fix(f, len);
     } else {                                    /* real traffic, damaged */
@@ -219,8 +344,9 @@ int main(int argc, char **argv)
 {
     uint64_t seed = argc > 1 ? strtoull(argv[1], NULL, 0) : 1;
     uint32_t total = argc > 2 ? (uint32_t)atoi(argv[2]) : 100000, done = 0, round = 0;
-    uint32_t good = 0, dropped = 0;
+    uint32_t good = 0, dropped = 0, put_together = 0, overlaps = 0, evicted = 0, timeouts = 0;
 
+    setvbuf(stdout, NULL, _IOLBF, 0);           /* what bad() says must get out before abort() */
     test_name = "fuzz";
     while (done < total) {
         struct sim s;
@@ -246,7 +372,8 @@ int main(int argc, char **argv)
                 seen[k].len = f->len;
                 seen[k].to = f->to;
             }
-            one_frame(&s);
+            if (rnd(&s) % 20) one_frame(&s);
+            else one_in_pieces(&s);
             if (rnd(&s) % 400 == 0) n2net_dns_cancel(s.h[0].n, 0), n2net_dns_start(s.h[0].n, "www.example.org");
             if (rnd(&s) % 400 == 0) n2net_ping_cancel(s.h[0].n, 0), n2net_ping_start(s.h[0].n, IP_B, 100, 1000);
             if (rnd(&s) % 1000 == 0) n2net_dhcp_start(s.h[0].n);
@@ -258,15 +385,29 @@ int main(int argc, char **argv)
         s.h[0].alloc_fail = s.h[1].alloc_fail = 0;
         good += n2net_get_stats(s.h[0].n)->tcp_rx + n2net_get_stats(s.h[1].n)->tcp_rx;
         dropped += n2net_get_stats(s.h[0].n)->rx_dropped + n2net_get_stats(s.h[1].n)->rx_dropped;
+        for (i = 0; i < 2; i++) {
+            const struct n2net_stats *st = n2net_get_stats(s.h[i].n);
+            put_together += st->ip_reassembled;
+            overlaps += st->ip_frag_overlaps;
+            evicted += st->ip_frag_evicted;
+            timeouts += st->ip_frag_timeouts;
+        }
         /* everything closed: no connection may stay for ever */
         for (i = 0; i < NSOCK; i++)
             if (socks[i].s) n2net_close(socks[i].s);
         sim_run(&s, 3600000);
+        EQ(s.h[0].n->frag_cost + s.h[1].n->frag_cost, 0);
         EQ(n2net_tcp_count(s.h[0].n), 0);
         EQ(n2net_tcp_count(s.h[1].n), 0);
         sim_free(&s);
     }
     printf("n2net fuzz: seed %lu, %u frames in %u rounds (%u reached TCP, %u dropped), %d failures\n",
            (unsigned long)seed, done, round, good, dropped, failures);
+    printf("  %u datagrams reassembled; given up: %u for overlaps, %u evicted, %u in time\n", put_together, overlaps, evicted,
+           timeouts);
+    if (total >= 100000 && !(put_together && overlaps && evicted && timeouts)) {
+        printf("not ok fuzz: some way out of reassembly was never taken\n");
+        return 1;
+    }
     return failures != 0;
 }
