@@ -15,6 +15,7 @@ Results go to build/suites/SUITE.json (schema in `record` below), logs to build/
 A part is run again only if it did not pass or if the inputs of its suite changed since the
 commit it ran at. Exit 0: everything asked for has passed; 1: failures or errors; 3: parts
 left for another turn."""
+import re
 import argparse
 import hashlib
 import json
@@ -119,7 +120,10 @@ def classify(part, log, rc):
     if rc != 0 and not r["failed"] or rc == "timeout" or not r["passed"] + r["failed"]:
         status = "error"
         why = "timeout" if rc == "timeout" else f"exit status {rc}" if rc else "no tests counted"
-        r["failures"].append([f"(part {part['name']})", f"{why}; {out.strip().split(chr(10))[-1][:160]}"])
+        # the last line that says what went wrong, not make's goodbye
+        said = [x.strip() for x in out.strip().split("\n") if not x.startswith("make")] or [""]
+        hint = next((x for x in reversed(said) if re.search(r"FAIL|NOT |rror|does not|undefined", x)), said[-1])
+        r["failures"].append([f"(part {part['name']})", f"{why}; {hint[:200]}"])
     r["status"] = status
     return r
 
