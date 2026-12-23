@@ -350,6 +350,115 @@ static void t_overcommit(void)
     EQ(in_child(t_uname), 0);
 }
 
+/* Memory that was granted stays usable whatever else is taken afterwards:
+ * no mapping of any kind may eat into what others were promised. */
+static void t_commit_readonly(void)
+{
+    u32 len = kstat("pages_available") / 2 * 4096, i, all, q;
+    u8 *p = map_anon(len);
+    all = kstat("pages_free") * 4096;
+    q = sys_mmap(0, all, N2D_PROT_READ, ANON, -1, 0);
+    if (!IS_ERR(q))
+        for (i = 0; i < all; i += 4096) CHECK(((volatile u8 *)q)[i] == 0);
+    for (i = 0; i < len; i += 4096) p[i] = 1;
+}
+
+/* Take everything there is, let the kernel allocate for itself through some
+ * system call in a few processes, then use what was granted. */
+static void commit_test(void (*grab)(void))
+{
+    int go[2], ready[2], hold[2], w;
+    char c;
+    u32 len, i;
+    u8 *p;
+    EQ(sys_pipe2(go, 0), 0);
+    EQ(sys_pipe2(ready, 0), 0);
+    EQ(sys_pipe2(hold, 0), 0);
+    for (w = 0; w < 3; w++)
+        if (sys_fork() == 0) {
+            sys_close(hold[1]);
+            sys_read(go[0], &c, 1);
+            grab();
+            sys_write(ready[1], &c, 1);
+            sys_read(hold[0], &c, 1);       /* keep it all until the end */
+            sys_exit(0);
+        }
+    len = kstat("pages_available") * 4096;
+    while (IS_ERR(p = (u8 *)sys_mmap(0, len, RW, ANON, -1, 0))) len -= 4096;
+    EQ(sys_write(go[1], "123", 3), 3);
+    for (w = 0; w < 3; w++) EQ(sys_read(ready[0], &c, 1), 1);
+    for (i = 0; i < len; i += 4096) p[i] = 1;
+}
+
+static void grab_pipes(void)
+{
+    int p[2];
+    while (sys_pipe2(p, 0) == 0) {}
+}
+
+#define CM_NAME "/tmp/cm%d/a-name-that-makes-the-directory-entry-longer-than-sixty-four-bytes-%d"
+static void grab_files(void)
+{
+    char name[128];
+    int d, i, fd;
+    for (d = 0; d < 100; d++) {
+        snprint(name, sizeof name, "/tmp/cm%d", d);
+        if (sys_mkdir(name) < 0) continue;      /* another process has it */
+        for (i = 0; i < 100; i++) {
+            snprint(name, sizeof name, CM_NAME, d, i);
+            fd = sys_open(name, N2D_O_CREAT);
+            if (fd < 0) return;
+            sys_close(fd);
+        }
+    }
+}
+
+static void grab_datagrams(void)
+{
+    static u8 b[1400];
+    struct n2d_sockaddr_in a;
+    int i, k, fd;
+    memset(&a, 0, sizeof a);
+    a.sin_family = N2D_AF_INET;
+    a.sin_addr.s_addr = 0x0100007f;
+    for (i = 0; i < 40; i++) {
+        a.sin_port = (u16)(1000 + i);
+        fd = SC3(SYS_socket, N2D_AF_INET, N2D_SOCK_DGRAM, 0);
+        if (fd < 0) return;
+        SC3(SYS_bind, fd, &a, sizeof a);
+        for (k = 0; k < 40; k++) SC6(SYS_sendto, fd, b, sizeof b, 0, &a, sizeof a);
+    }
+}
+
+static void commit_pipes(void) { commit_test(grab_pipes); }
+static void commit_files(void) { commit_test(grab_files); }
+static void commit_datagrams(void) { commit_test(grab_datagrams); }
+static void t_commit_pipes(void) { EQ(in_child(commit_pipes), 0); }
+static void t_commit_datagrams(void) { EQ(in_child(commit_datagrams), 0); }
+static void t_commit_files(void)
+{
+    int st = in_child(commit_files), d, i;
+    char name[128];
+    for (d = 0; d < 100; d++) {
+        for (i = 0; i < 100; i++) {
+            snprint(name, sizeof name, CM_NAME, d, i);
+            if (sys_unlink(name) < 0) break;
+        }
+        snprint(name, sizeof name, "/tmp/cm%d", d);
+        sys_rmdir(name);
+    }
+    EQ(st, 0);
+}
+
+static void t_prot_none(void)
+{
+    fault_addr = sys_mmap(0, 4096, 0, N2D_MAP_SHARED | N2D_MAP_ANONYMOUS, -1, 0);
+    CHECK(!IS_ERR(fault_addr));
+    EQ(in_child(do_read), N2D_SIGSEGV);
+    EQ(in_child(do_write), N2D_SIGSEGV);
+    EQ(sys_munmap(fault_addr, 4096), 0);
+}
+
 /* ---- processes ---- */
 
 static void t_exit_status(void)
@@ -1790,6 +1899,7 @@ static const struct test tests[] = {
     T(ids), T(uname), T(unknown_syscall), T(sockets_absent), T(syscall_regs),
     T(bss_data), T(brk), T(faults), T(misaligned), T(mmap), T(mmap_file), T(mmap_shared),
     T(stack_growth), T(cow), T(cow_kernel_write), T(overcommit),
+    T(commit_readonly), T(commit_pipes), T(commit_files), T(commit_datagrams), T(prot_none),
     T(exit_status), T(wait), T(orphan), T(fork_storm), T(fork_exit_loop),
     T(exec_args), T(exec_errors), T(exec_mutated), T(shebang), T(exec_fds), T(exec_storm),
     T(file_io), T(big_file), T(open_errors), T(dirs), T(getdents), T(unlink_open), T(rename), T(fds), T(dev),

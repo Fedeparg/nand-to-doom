@@ -13,7 +13,7 @@ extern char __text_start[], _etext[], __data_start[], _end[];
 
 static u32 *kroot;
 static u32 *kstack_l0;
-static u32 committed;           /* pages promised to private writable mappings */
+static u32 committed;           /* pages promised to private mappings */
 #define COMMIT_RESERVE 128      /* pages kept back for the kernel itself */
 
 /* ---- kernel map ---- */
@@ -95,8 +95,9 @@ void kstack_free(u32 slot)
 }
 
 /* ---- commit accounting ----
- * Every private writable page of every address space is charged when it is
- * mapped, so a later demand-zero or copy-on-write fault finds memory. */
+ * Every accessible private page of every address space is charged when it is
+ * mapped, so a later demand-zero or copy-on-write fault finds memory. Read-only
+ * pages count too: the first read of one takes a page like a write does. */
 
 u32 vm_available(void)
 {
@@ -125,7 +126,7 @@ static void uncharge(struct vm *vm, u32 n)
 
 static int area_charged(const struct area *a)
 {
-    return (a->prot & N2D_PROT_WRITE) && !(a->flags & (AREA_SHARED | AREA_DEVICE));
+    return a->prot && !(a->flags & (AREA_SHARED | AREA_DEVICE));
 }
 
 /* ---- page tables ---- */
@@ -299,7 +300,7 @@ int vm_map(struct vm *vm, u32 start, u32 len, u32 prot, u32 flags, u32 phys)
     while (*pp && (*pp)->start < start) pp = &(*pp)->next;
     a->next = *pp;
     *pp = a;
-    if (flags & (AREA_SHARED | AREA_DEVICE)) {
+    if (prot && (flags & (AREA_SHARED | AREA_DEVICE))) {
         for (va = start; va < end; va += PAGE_SIZE) {
             u32 *pte = walk(vm, va, 1);
             u32 pa = (flags & AREA_DEVICE) ? phys + (va - start) : pte ? (u32)page_zalloc(0) : 0;

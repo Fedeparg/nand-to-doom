@@ -109,7 +109,7 @@ static int ram_is_dir(const struct rnode *n) { return (n->mode & N2D_S_IFMT) == 
 
 static int ram_create(struct inode *dir, const char *name, u32 len, u32 mode, u32 *ino)
 {
-    struct rnode *d = dir->priv, *n = rnode_new(mode);
+    struct rnode *d = dir->priv, *n = vm_available() ? rnode_new(mode) : NULL;
     int r;
 
     if (!n) return -N2D_ENOSPC;
@@ -224,8 +224,6 @@ static int grow_table(struct rnode *f, u32 need)
     f->npage = cap;
     return 0;
 }
-
-u32 vm_available(void);
 
 static int ram_write(struct inode *ip, u32 off, const void *buf, u32 n)
 {

@@ -40,7 +40,12 @@ static void port_tx(void *ctx, const void *frame, uint32_t len)
     if (machine.features & N2D_FEAT_NET) netdev_tx(frame, len);
 }
 
-static void *port_alloc(void *ctx, uint32_t size) { (void)ctx; return kmalloc(size); }
+/* Never from memory that processes were promised. */
+static void *port_alloc(void *ctx, uint32_t size)
+{
+    (void)ctx;
+    return vm_available() > size / PAGE_SIZE ? kmalloc(size) : NULL;
+}
 static void port_free(void *ctx, void *p) { (void)ctx; kfree(p); }
 
 static uint32_t port_random(void *ctx)

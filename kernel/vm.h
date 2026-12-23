@@ -60,7 +60,6 @@ int vm_fault(struct vm *vm, u32 va, u32 access);
 void *vm_pin(struct vm *vm, u32 va, int write);
 /* Copy into an address space that need not be active, ignoring write protection (execve). */
 int vm_poke(struct vm *vm, u32 va, const void *src, u32 n);
-u32 vm_available(void);                 /* pages not in use and not promised */
 u32 vm_committed(void);
 
 #endif
