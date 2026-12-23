@@ -262,6 +262,28 @@ int main(int argc, char **argv)
         n2d_fclose(f);
         close(fds[0]);
     }
+    /* an old error on the stream does not make later calls fail */
+    f = n2d_fopen(pb, "w");
+    n2d_fputs("abc\ndef", f);
+    CHECK(n2d_fgetc(f) == EOF && n2d_ferror(f), "read on write-only");
+    CHECK(n2d_fprintf(f, "%d", 42) == 2 && n2d_ferror(f), "fprintf after an error");
+    n2d_fclose(f);
+    f = n2d_fopen(pb, "r");
+    CHECK(n2d_fputs("x", f) == EOF && n2d_ferror(f), "write on read-only");
+    memset(buf, 0, sizeof buf);
+    CHECK(n2d_fread(buf, 1, 2, f) == 2 && !strcmp(buf, "ab"), "fread after an error");
+    CHECK(n2d_fgets(buf, sizeof buf, f) && !strcmp(buf, "c\n"), "fgets after an error");
+    CHECK(n2d_fgets(buf, sizeof buf, f) && !strcmp(buf, "def42"), "last line after an error");
+    CHECK(!n2d_fgets(buf, sizeof buf, f) && n2d_ferror(f), "fgets at the end");
+    n2d_fclose(f);
+    {   /* fdopen "a" appends even if fd was not opened for that */
+        int fd = open(pb, O_RDWR);
+        f = n2d_fdopen(fd, "a");
+        CHECK(f && (fcntl(fd, F_GETFL) & O_APPEND), "fdopen sets O_APPEND");
+        n2d_fputs("END", f);
+        n2d_fclose(f);
+        CHECK(slurp(pb, ca, MAXFILE) == 12 && !memcmp(ca, "abc\ndef42END", 12), "fdopen append");
+    }
     CHECK(n2d_remove(pb) == 0, "remove");
     remove(pa);
     return t_done("stdio");

@@ -79,6 +79,26 @@ int main(int argc, char **argv)
     S("  42abc", "%d%s%n");
     S("123456789", "%2d%3d%*2d%d%n");
 
+    S("(nil) 0x10 (nil", "%p %p%n %p");
+    /* the payload is up to the implementation: only what is consumed is compared */
+    S("nan(12)x nan() nan(a_9)y", "%*lf%c %lf %*lf%c%n");
+    S("nan(1+2) 3", "%lf %n");
+    S("nan(12", "%lf%n");
+    {   /* numbers of any length */
+        static char big[5000];
+        int n;
+        for (n = 100; n < 4000; n = n * 3 / 2) {
+            memset(big, '0', (size_t)n);
+            strcpy(big + n, "125e2 77");
+            S(big, "%lf %d%n");
+            S(big, "%d %n");
+            big[0] = '1';
+            sprintf(big + n, "e-%d 77", n);
+            S(big, "%lf %d%n");
+            S(big, "%*lf%n");
+        }
+    }
+
     for (it = 0; it < 4000 * t_scale; it++) {
         char in[80];
         const char *fmt = ints[rn(sizeof ints / sizeof *ints)];
