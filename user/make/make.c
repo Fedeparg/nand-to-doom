@@ -1779,6 +1779,50 @@ static void builtin_rules(void)
     }
 }
 
+static int letter_option(char c)
+{
+    switch (c) {
+    case 'B': opt_always = 1; break;
+    case 'e': opt_env = 1; break;
+    case 'i': opt_ignore = 1; break;
+    case 'k': opt_keep = 1; break;
+    case 'n': opt_dry = 1; break;
+    case 's': opt_silent = 1; break;
+    case 'S': opt_keep = 0; break;
+    default: return 0;
+    }
+    return 1;
+}
+
+/* MAKEFLAGS as a parent make leaves it: option letters, then the variables of
+ * its command line, with backslashes before blanks. */
+static void inherit_flags(const char *s, struct vec *overrides)
+{
+    struct buf word = { NULL, 0, 0 };
+
+    while (s && *s) {
+        const char *w, *p;
+        while (*s == ' ')
+            s++;
+        word.n = 0;
+        for (; *s && *s != ' '; s++) {
+            if (*s == '\\' && s[1])
+                s++;
+            buf_addc(&word, *s);
+        }
+        if (!word.n)
+            continue;
+        w = buf_str(&word);
+        if (strchr(w, '=') && strncmp(w, "--", 2)) {
+            vec_add(overrides, xstrdup(w));
+        } else if (strncmp(w, "--", 2)) {
+            for (p = w + (*w == '-'); *p && letter_option(*p); p++)
+                ;
+        }
+    }
+    buf_free(&word);
+}
+
 static int option_number(const char *s)
 {
     return *s >= '0' && *s <= '9';
@@ -1807,6 +1851,7 @@ int main(int argc, char **argv, char **envp)
     level = getenv("MAKELEVEL");
     makelevel = level ? atoi(level) : 0;
     builtin_rules();
+    inherit_flags(getenv("MAKEFLAGS"), &overrides);
     for (i = 1; i < argc; i++) {
         const char *a = argv[i];
         if (a[0] == '-' && a[1]) {
@@ -1826,14 +1871,9 @@ int main(int argc, char **argv, char **envp)
                     vec_add(*o == 'C' ? &dirs : &files, xstrdup(arg));
                     break;
                 }
+                if (letter_option(*o))
+                    continue;
                 switch (*o) {
-                case 'B': opt_always = 1; break;
-                case 'e': opt_env = 1; break;
-                case 'i': opt_ignore = 1; break;
-                case 'k': opt_keep = 1; break;
-                case 'n': opt_dry = 1; break;
-                case 's': opt_silent = 1; break;
-                case 'S': opt_keep = 0; break;
                 case 'w': break;
                 case 'j':
                     if (option_number(o + 1))
@@ -1874,6 +1914,10 @@ int main(int argc, char **argv, char **envp)
     }
     sprintf(num, "%d", makelevel);
     define_var("MAKELEVEL", num, 1, O_ENV);
+    if (opt_always)
+        buf_addc(&flags, 'B');
+    if (opt_env)
+        buf_addc(&flags, 'e');
     if (opt_keep)
         buf_addc(&flags, 'k');
     if (opt_silent)
@@ -1882,7 +1926,17 @@ int main(int argc, char **argv, char **envp)
         buf_addc(&flags, 'n');
     if (opt_ignore)
         buf_addc(&flags, 'i');
+    for (i = 0; i < overrides.n; i++) {
+        const char *p = overrides.v[i];
+        buf_puts(&flags, i ? " " : " -- ");
+        for (; *p; p++) {
+            if (*p == ' ' || *p == '\\')
+                buf_addc(&flags, '\\');
+            buf_addc(&flags, *p);
+        }
+    }
     define_var("MAKEFLAGS", buf_str(&flags), 1, O_FILE);
+    setenv("MAKEFLAGS", buf_str(&flags), 1);
     {
         struct buf b = { NULL, 0, 0 };
         for (i = 0; i < overrides.n; i++) {
