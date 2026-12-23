@@ -12,13 +12,19 @@
   <h1>nand-to-doom</h1>
   <p id="status" role="status" data-state="loading">Loading…</p>
   <p id="speed"></p>
+  <p id="focus"></p>
   <button id="pause" type="button" disabled>Pause</button>
   <button id="reset" type="button" disabled>Reset</button>
 </header>
+<div id="error" role="alert" hidden>
+  <h2>The machine could not run</h2>
+  <p id="error-message"></p>
+  <p class="hint">A demo directory needs n2d_emu.wasm, rom.bin and disk.img next to this page: run <code>make image</code>.</p>
+</div>
 <main>
-  <section aria-label="Screen">
+  <section id="display" aria-label="Screen" hidden>
     <canvas id="screen" width="640" height="480" tabindex="0" aria-label="Machine display"></canvas>
-    <p class="hint">Click the screen to send it the keyboard and mouse. Esc releases the mouse.</p>
+    <p class="hint">Click the screen to give it the keyboard and capture the mouse. Esc releases the mouse.</p>
   </section>
   <section aria-label="Serial console">
     <pre id="console" tabindex="0" aria-label="Serial console, type here"></pre>
