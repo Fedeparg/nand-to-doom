@@ -1462,6 +1462,15 @@ static int read_makefile(const char *path, int optional)
         exit(2);
     }
     close(fd);
+    {                           /* every makefile read so far, the current one last */
+        struct var *v = lookup("MAKEFILE_LIST");
+        struct buf list = { NULL, 0, 0 };
+        buf_puts(&list, v ? v->value : "");
+        buf_addc(&list, ' ');
+        buf_puts(&list, path);
+        define_var("MAKEFILE_LIST", buf_str(&list), 1, O_FILE);
+        buf_free(&list);
+    }
     parse_text(buf_str(&b), xstrdup(path));
     buf_free(&b);
     return 0;

@@ -32,6 +32,8 @@ image:
 	$(MAKE) -C fs all
 	$(MAKE) -C user all
 	$(MAKE) -C ports/doom install
+	$(MAKE) -C cc all
+	$(MAKE) -f mk/world.mk T=$(CURDIR)/build/host/bin/ headers libs toolchain fs build/world/root/bin/mkfont
 	cargo build --release -p n2d-emu
 	tools/demo/mkimage $(DEMO)
 

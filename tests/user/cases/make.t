@@ -151,3 +151,9 @@ echo one > x.a; echo two > y.a; echo three > plain.gen
 make; make plain; cat plain
 rm x.a x.b x.c
 make x.c 2>/dev/null; echo "status $?"
+#### make-makefile-list
+mkdir mk
+echo 'HERE := $(lastword $(MAKEFILE_LIST))' > mk/part.mk
+printf 'include mk/part.mk\nall:\n\t@echo $(HERE) $(dir $(HERE)) $(words $(MAKEFILE_LIST)) $(firstword $(MAKEFILE_LIST))\n' > Makefile
+make
+make -f Makefile

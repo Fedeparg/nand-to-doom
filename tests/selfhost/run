@@ -4,21 +4,27 @@
   tests/selfhost/run [STAGE...]      default: every stage, in order
   tests/selfhost/run --list          the stages and which ones have been done
 
-  gen0     on the host: our toolchain, built by the host compiler, builds the whole
-           system (mk/world.mk) from a copy of what the image carries in /usr/src
-  hello    boots generation 0 and compiles and runs small programs inside (hello/)
-  gen1     boots generation 0: `make world` in /usr/src, then `make install`
+  gen0     on the host: our toolchain, compiled by the host compiler, builds the whole
+           system (mk/world.mk) from a copy of what the image carries in /usr/src. Twice:
+           at OPT, generation 0, the reference; and at SEED_OPT, the seed, which goes to
+           the disk. The seed differs from everything built later, so that
+           what is found installed afterwards has been installed.
+  hello    boots the seed and compiles and runs small programs inside (hello/)
+  gen1     boots the seed: `make world` in /usr/src, then `make install`
   gen2     boots generation 1 (its ROM, kernel, programs and toolchain): `make world`
-  compare  every file of the three generations, byte for byte
+  compare  every file of generations 0, 1 and 2, byte for byte
 
 Each stage is one turn of the heavy queue and leaves its result in build/selfhost
-(SELFHOST_DIR); it runs again only when asked for:
+(SELFHOST_DIR), marked with the sources it was made from; a later stage refuses results
+of other sources:
   tools/heavy timeout 1500 tests/selfhost/run gen1
 `compare` ends with the line that the suite table reads (tests/suites, suite "selfhost"):
-  selfhost: N files identical (B bytes) in generations 1 and 2, F differ
-Environment: N2D_EMU (the emulator), OPT (-O2), LIMIT (host seconds per boot, 1400)."""
+  selfhost: N files identical (B bytes) in generations 0, 1 and 2, F differ
+Environment: N2D_EMU (the emulator), OPT (-O2), SEED_OPT (-O1), LIMIT (host seconds per
+boot, 1400), BUDGET (instructions per boot, 120e9)."""
 import filecmp
 import glob
+import hashlib
 import json
 import os
 import re
@@ -32,6 +38,8 @@ TOP = os.path.realpath(os.path.join(HERE, "../.."))
 WORK = os.path.abspath(os.environ.get("SELFHOST_DIR", os.path.join(TOP, "build/selfhost")))
 EMU = os.environ.get("N2D_EMU", os.path.join(TOP, "target/release/n2d-emu"))
 OPT = os.environ.get("OPT", "-O2")
+SEED_OPT = os.environ.get("SEED_OPT", "-O1")
+BUDGET = int(float(os.environ.get("BUDGET", "120e9")))
 LIMIT = int(os.environ.get("LIMIT", "1400"))
 HOSTBIN = os.path.join(TOP, "build/host/bin")
 FSBIN = os.path.join(TOP, "build/fs/bin")
@@ -76,8 +84,8 @@ def boot(name, image, rom, script):
     start = time.time()
     with open(log, "wb") as out:
         try:
-            code = subprocess.run([EMU, "--fast", "--stats", "--rom", rom, "--disk", image], timeout=LIMIT,
-                                  stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT).returncode
+            code = subprocess.run([EMU, "--fast", "--stats", "--max-instr", str(BUDGET), "--rom", rom, "--disk", image],
+                                  timeout=LIMIT, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT).returncode
         except subprocess.TimeoutExpired:
             code = f"none after {LIMIT} s"
     with open(log, encoding="latin-1") as f:
@@ -91,22 +99,30 @@ def boot(name, image, rom, script):
 
 
 # Announces each component and the time it took; the guest's clock counts instructions
-# (100 M per second) plus the time asleep.
-WORLD_SCRIPT = """export PATH=/bin
+# (100 M per second) plus the time asleep. Then the documented commands: `make world`
+# finds everything done.
+BY_COMPONENT = """export PATH=/bin
 cd /usr/src || exit 1
 for c in {components}; do
     t=$(date +%s)
     make -f mk/world.mk OUT={out} OPT={opt} $c || {{ echo "@failed $c"; exit 1; }}
     echo "@done $c $(($(date +%s) - t))"
 done
-make -f mk/world.mk OUT={out} OPT={opt} world || exit 1
-{then}
+make world OUT={out} OPT={opt} || exit 1
+make install OUT={out} || exit 1
+echo "@complete"
+"""
+
+# Just the documented command.
+AT_ONCE = """export PATH=/bin
+cd /usr/src || exit 1
+make world OUT={out} OPT={opt} || exit 1
 echo "@complete"
 """
 
 
-def world(name, image, rom, out, then):
-    text = boot(name, image, rom, WORLD_SCRIPT.format(components=" ".join(COMPONENTS), out=out, opt=OPT, then=then))
+def world(name, image, rom, out, script):
+    text = boot(name, image, rom, script.format(components=" ".join(COMPONENTS), out=out, opt=OPT))
     if "@complete" not in text:
         fail(f"{name}: the build did not finish")
     times = {c: int(t) for c, t in re.findall(r"^@done (\S+) (\d+)$", text, re.M)}
@@ -123,13 +139,48 @@ def world(name, image, rom, out, then):
 
 # ---- stages ----
 
-def add_doom(src):
-    """The game's sources as ports/doom builds them, if they have been fetched."""
+def sources():
+    return subprocess.run([f"{TOP}/tools/demo/srclist"], check=True, capture_output=True, text=True).stdout.split()
+
+
+def key():
+    """Identifies what a stage was made from: the sources as they are now, and the levels."""
+    h = hashlib.sha256(f"{OPT} {SEED_OPT} {bool(doom_dir())}".encode())
+    for n in sources():
+        with open(f"{TOP}/{n}", "rb") as f:
+            h.update(f"\0{n}\0".encode() + f.read())
+    return h.hexdigest()
+
+
+def done(stage):
+    """The result of `stage` is complete, and made from what gen0 was."""
+    shutil.copy(at("sources.key"), at(f"{stage}.key"))
+
+
+def need(*stages):
+    for s in stages:
+        try:
+            with open(at(f"{s}.key")) as f:
+                same = f.read() == key()
+        except OSError:
+            fail(f"stage {s} has not been run")
+        if not same:
+            fail(f"stage {s} was made from other sources or levels: run it again")
+
+
+def doom_dir():
+    """Where the game has been fetched, or None."""
     git = subprocess.run(["git", "-C", TOP, "rev-parse", "--path-format=absolute", "--git-common-dir"],
                          check=True, capture_output=True, text=True).stdout.strip()
     third = os.environ.get("N2D_THIRD_PARTY", os.path.join(os.path.dirname(git), "third_party"))
     dg = f"{third}/doomgeneric/doomgeneric"
-    if not os.path.exists(f"{dg}/doomgeneric.h"):
+    return dg if os.path.exists(f"{dg}/doomgeneric.h") else None
+
+
+def add_doom(src):
+    """The game's sources as ports/doom builds them."""
+    dg = doom_dir()
+    if not dg:
         print("SKIP doom: no sources (tools/third_party/fetch doomgeneric)")
         return 0
     with open(f"{TOP}/ports/doom/Makefile") as f:
@@ -154,34 +205,40 @@ def gen0():
     for t in ("kernel/tools/mkdisk", "kernel/tools/mkinitrd", "kernel/tools/elf2bin", "desktop/font/mkfont"):
         sh("gcc", "-std=c99", "-O2", f"-I{TOP}/include", f"{TOP}/{t}.c", "-o",
            f"{HOSTBIN}/{os.path.basename(t)}", "-lm")
+    with open(at("sources.key"), "w") as f:
+        f.write(key())
     src = fresh_dir("src")
-    names = subprocess.run([f"{TOP}/tools/demo/srclist"], check=True, capture_output=True, text=True).stdout.split()
+    names = sources()
     for n in names:
         os.makedirs(os.path.dirname(f"{src}/{n}"), exist_ok=True)
         shutil.copy(f"{TOP}/{n}", f"{src}/{n}")
     count = len(names) + add_doom(src)
-    clean = at("gen0.src")
-    shutil.rmtree(clean, ignore_errors=True)
-    shutil.copytree(src, clean)
-    with open(at("gen0.log"), "w") as log:
-        sh("make", "-j2", "-C", src, "-f", "mk/world.mk", f"T={HOSTBIN}/", f"OPT={OPT}", "world", stdout=log)
-    shutil.rmtree(at("gen0"), ignore_errors=True)
-    shutil.copytree(f"{src}/{WORLD}/root", at("gen0"))
+    for name, opt in (("gen0", OPT), ("seed", SEED_OPT)):
+        work = fresh_dir(f"{name}.src")
+        shutil.copytree(src, work, dirs_exist_ok=True)
+        with open(at(f"{name}.log"), "w") as log:
+            sh("make", "-j2", "-C", work, "-f", "mk/world.mk", f"T={HOSTBIN}/", f"OPT={opt}", "world", stdout=log)
+        shutil.rmtree(at(name), ignore_errors=True)
+        shutil.copytree(f"{work}/{WORLD}/root", at(name))
     tree = at("tree")
     shutil.rmtree(tree, ignore_errors=True)
-    shutil.copytree(at("gen0"), tree)
-    shutil.copytree(clean, f"{tree}/usr/src", dirs_exist_ok=True)
-    image = at("gen0.img")
+    shutil.copytree(at("seed"), tree)
+    shutil.copytree(src, f"{tree}/usr/src", dirs_exist_ok=True)
+    image = at("seed.img")
     sh(f"{HOSTBIN}/mkdisk", "-k", f"{tree}/boot/kernel.elf", "-s", str(FS_MIB), "-o", image)
     sh(f"{FSBIN}/mkfs.n2fs", "-d", tree, image, stdout=subprocess.DEVNULL)
-    print(f"gen0: {len(files(at('gen0')))} files built on the host from {count} sources")
+    built = different(files(at("gen0")), files(at("seed")))
+    print(f"gen0: {len(files(at('gen0')))} files built on the host from {count} sources; "
+          f"{len(built)} of them differ in the seed ({SEED_OPT})")
+    done("gen0")
 
 
 def hello():
+    need("gen0")
     image = at("hello.img")
-    shutil.copy(at("gen0.img"), image)
+    shutil.copy(at("seed.img"), image)
     tool(image, "put", f"{HERE}/hello", "/home/hello")
-    text = boot("hello", image, at("gen0/boot/rom.bin"), "cd /home/hello\necho @begin\nsh run.sh\necho @end $?\n")
+    text = boot("hello", image, at("seed/boot/rom.bin"), "cd /home/hello\necho @begin\nsh run.sh\necho @end $?\n")
     got = text.partition("@begin\n")[2].partition("@end 0\n")[0]
     with open(f"{HERE}/hello/expected") as f:
         want = f.read()
@@ -192,14 +249,20 @@ def hello():
 
 
 def gen1():
+    need("gen0")
     image = at("gen1.img.new")
-    shutil.copy(at("gen0.img"), image)
-    world("gen1", image, at("gen0/boot/rom.bin"), WORLD, f"make -f mk/world.mk OUT={WORLD} install || exit 1")
-    # what the next boot runs is generation 1: the boot sectors, and every file in place
+    shutil.copy(at("seed.img"), image)
+    world("gen1", image, at("seed/boot/rom.bin"), WORLD, BY_COMPONENT)
+    # What the next boot runs is generation 1: the boot sectors, and every file in place. The
+    # seed was built at another level, so none of this can be true without the installation.
+    for f in ("boot/kernel.elf", "boot/rom.bin", "bin/ncc1", "usr/lib/libc.a"):
+        if filecmp.cmp(at("seed", f), at("gen1", f), shallow=False):
+            fail(f"gen1: {f} is the same in the seed: the check of the installation would prove nothing")
     with open(image, "rb") as f, open(at("gen1/boot/kernel.elf"), "rb") as k:
         kernel = k.read()
+        size = int.from_bytes(f.read(16)[12:], "little")
         f.seek(8 * 512)
-        if f.read(len(kernel)) != kernel:
+        if size != len(kernel) or f.read(size) != kernel:
             fail("gen1: the boot sectors do not hold the new kernel")
     for d in ("bin", "boot", "usr/lib", "usr/include"):
         shutil.rmtree(at("installed"), ignore_errors=True)
@@ -210,15 +273,18 @@ def gen1():
     shutil.rmtree(at("installed"))
     os.replace(image, at("gen1.img"))
     print(f"gen1: {len(files(at('gen1')))} files built inside the machine and installed")
+    done("gen1")
 
 
 def gen2():
+    need("gen0", "gen1")
     image = at("gen2.img.new")
     shutil.copy(at("gen1.img"), image)
     # Another output directory: nothing of the first build is reused, and its name must not matter.
-    world("gen2", image, at("gen1/boot/rom.bin"), WORLD + "-2", "true")
+    world("gen2", image, at("gen1/boot/rom.bin"), WORLD + "-2", AT_ONCE)
     os.replace(image, at("gen2.img"))
     print(f"gen2: {len(files(at('gen2')))} files built inside generation 1")
+    done("gen2")
 
 
 def files(tree):
@@ -236,18 +302,18 @@ def different(a, b):
 
 
 def compare():
-    g0, g1, g2 = (files(at(g)) for g in ("gen0", "gen1", "gen2"))
-    if not g1 or not g2:
-        fail("compare: generations 1 and 2 have not been built")
-    for what, a, b in (("generations 0 (built on the host) and 1", g0, g1),):
-        bad = different(a, b)
-        print(f"{what}: {len(set(a) | set(b)) - len(bad)} files identical, {len(bad)} differ" +
-              (": " + " ".join(bad) if bad else ""))
-    bad = different(g1, g2)
-    for n in bad:
-        print(f"FAIL {n}: generations 1 and 2 differ")
-    size = sum(os.path.getsize(p) for p in g1.values())
-    print(f"selfhost: {len(set(g1) | set(g2)) - len(bad)} files identical ({size} bytes) in generations 1 and 2, "
+    need("gen0", "gen1", "gen2")
+    g = [files(at(name)) for name in ("gen0", "gen1", "gen2")]
+    bad = set()
+    for a, b, how in ((1, 2, "the fixed point"), (0, 1, "built on the host, and inside")):
+        diff = different(g[a], g[b])
+        print(f"generations {a} and {b} ({how}): {len(set(g[a]) | set(g[b])) - len(diff)} files identical, "
+              f"{len(diff)} differ")
+        bad.update(diff)
+    for n in sorted(bad):
+        print(f"FAIL {n}: the generations differ")
+    size = sum(os.path.getsize(p) for p in g[1].values())
+    print(f"selfhost: {len(set().union(*g)) - len(bad)} files identical ({size} bytes) in generations 0, 1 and 2, "
           f"{len(bad)} differ")
     sys.exit(1 if bad else 0)
 
@@ -258,7 +324,7 @@ STAGES = {"gen0": gen0, "hello": hello, "gen1": gen1, "gen2": gen2, "compare": c
 def main():
     args = sys.argv[1:]
     if args == ["--list"]:
-        for s, mark in (("gen0", "gen0.img"), ("hello", "hello.log"), ("gen1", "gen1.img"), ("gen2", "gen2.img")):
+        for s, mark in (("gen0", "gen0.key"), ("hello", "hello.log"), ("gen1", "gen1.key"), ("gen2", "gen2.key")):
             print(f"{s:8} {'done' if os.path.exists(at(mark)) else '-'}")
         return
     if any(a not in STAGES for a in args):
