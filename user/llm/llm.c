@@ -230,6 +230,7 @@ int main(int argc, char **argv)
             strcat(prompt, argv[j]);
         }
         r = generate(prompt);
+        free(prompt);
     } else {
         char line[1024];
         int tty = isatty(0);
@@ -243,5 +244,7 @@ int main(int argc, char **argv)
             r |= generate(line);
         }
     }
+    lm_free(&model);
+    tok_free(&tk);
     return r;
 }

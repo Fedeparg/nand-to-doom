@@ -124,19 +124,35 @@ static int8_t *read_i8(struct reader *r, size_t n)
     return out;
 }
 
+/* Rows are kept in groups of four, interleaved element by element
+ * (w[r][i], w[r+1][i], w[r+2][i], w[r+3][i], w[r][i+1], ...), so that the matvec
+ * loads every activation once for four rows; leftover rows follow as they are. */
 static void read_mat(struct reader *r, struct lm_mat *mt, int rows, int cols)
 {
-    int i;
+    int i, j, g;
+    int8_t *plain;
     mt->rows = rows;
     mt->cols = cols;
     mt->sm = read_i32(r, (size_t)rows);
     mt->se = read_i8(r, (size_t)rows);
-    mt->w = read_i8(r, (size_t)rows * (size_t)cols);
+    plain = read_i8(r, (size_t)rows * (size_t)cols);
     if (r->bad)
         return;
     for (i = 0; i < rows; i++)
         if (mt->sm[i] < 0 || mt->sm[i] >= 32768 || mt->se[i] < -62 || mt->se[i] > 30)
             r->bad = 1;
+    mt->w = malloc((size_t)rows * (size_t)cols + 4);
+    if (!mt->w) {
+        r->bad = 1;
+        free(plain);
+        return;
+    }
+    for (g = 0; g + 4 <= rows; g += 4)
+        for (i = 0; i < cols; i++)
+            for (j = 0; j < 4; j++)
+                mt->w[(size_t)g * cols + 4 * (size_t)i + j] = plain[(size_t)(g + j) * cols + i];
+    memcpy(mt->w + (size_t)g * cols, plain + (size_t)g * cols, (size_t)(rows - g) * (size_t)cols);
+    free(plain);
 }
 
 static void free_mat(struct lm_mat *mt)
@@ -278,28 +294,62 @@ static int to_block(const int32_t *x, int n, int16_t *out)
     return k;
 }
 
-/* y[r] (Q16) = row r of mt . the block vector (x, e) */
+static int32_t dequant(const struct lm_mat *mt, int r, int32_t acc, int e)
+{
+    /* real = acc * sm * 2^se * 2^(e - 16); Q16 = real * 2^16 */
+    return shift_round((int64_t)acc * mt->sm[r], -(mt->se[r] + e));
+}
+
+/* y[r] (Q16) = row r of mt . the block vector (x, e). The inner loops are the
+ * hot spot of the whole program (docs/LLM.md §7). */
 static void matvec(const struct lm_mat *mt, const int16_t *x, int e, int32_t *y)
 {
     int r, n = mt->cols;
-    for (r = 0; r < mt->rows; r++) {
-        const int8_t *w = mt->w + (size_t)r * (size_t)n;
-        const int16_t *p = x;
+    const int8_t *w = mt->w;
+    for (r = 0; r + 4 <= mt->rows; r += 4) {
+        const int16_t *p = x, *end4 = x + (n & ~3), *end = x + n;
+        int32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0;
+        while (p < end4) {
+            int32_t v0 = p[0], v1 = p[1], v2 = p[2], v3 = p[3];
+            a0 += w[0] * v0;
+            a1 += w[1] * v0;
+            a2 += w[2] * v0;
+            a3 += w[3] * v0;
+            a0 += w[4] * v1;
+            a1 += w[5] * v1;
+            a2 += w[6] * v1;
+            a3 += w[7] * v1;
+            a0 += w[8] * v2;
+            a1 += w[9] * v2;
+            a2 += w[10] * v2;
+            a3 += w[11] * v2;
+            a0 += w[12] * v3;
+            a1 += w[13] * v3;
+            a2 += w[14] * v3;
+            a3 += w[15] * v3;
+            w += 16;
+            p += 4;
+        }
+        while (p < end) {
+            int32_t v = *p++;
+            a0 += w[0] * v;
+            a1 += w[1] * v;
+            a2 += w[2] * v;
+            a3 += w[3] * v;
+            w += 4;
+        }
+        y[r] = dequant(mt, r, a0, e);
+        y[r + 1] = dequant(mt, r + 1, a1, e);
+        y[r + 2] = dequant(mt, r + 2, a2, e);
+        y[r + 3] = dequant(mt, r + 3, a3, e);
+    }
+    for (; r < mt->rows; r++) {
         int32_t acc = 0;
-        int i = n;
-        while (i >= 8) {
-            acc += w[0] * p[0] + w[1] * p[1] + w[2] * p[2] + w[3] * p[3] + w[4] * p[4] + w[5] * p[5] +
-                   w[6] * p[6] + w[7] * p[7];
-            w += 8;
-            p += 8;
-            i -= 8;
-        }
-        while (i > 0) {
-            acc += *w++ * *p++;
-            i--;
-        }
-        /* real = acc * sm * 2^se * 2^(e - 16); Q16 = real * 2^16 */
-        y[r] = shift_round((int64_t)acc * mt->sm[r], -(mt->se[r] + e));
+        int i;
+        for (i = 0; i < n; i++)
+            acc += w[i] * x[i];
+        w += n;
+        y[r] = dequant(mt, r, acc, e);
     }
 }
 
@@ -356,11 +406,20 @@ static int32_t sigmoid_q16(const struct lm *m, int32_t x)
 
 static void embed(const struct lm_mat *mt, int row, int32_t *x, int add)
 {
-    const int8_t *w = mt->w + (size_t)row * (size_t)mt->cols;
+    int n = mt->cols, g = row & ~3, i;
+    const int8_t *w;
+    size_t step;
     int32_t sm = mt->sm[row];
-    int s = -(mt->se[row] + 16), i;
-    for (i = 0; i < mt->cols; i++) {
-        int32_t v = shift_round((int64_t)w[i] * sm, s);
+    int s = -(mt->se[row] + 16);
+    if (g + 4 <= mt->rows) {
+        w = mt->w + (size_t)g * n + (row - g);
+        step = 4;
+    } else {
+        w = mt->w + (size_t)row * n;
+        step = 1;
+    }
+    for (i = 0; i < n; i++) {
+        int32_t v = shift_round((int64_t)w[(size_t)i * step] * sm, s);
         x[i] = add ? sat_add(x[i], v) : v;
     }
 }

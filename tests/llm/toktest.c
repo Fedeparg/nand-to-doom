@@ -132,5 +132,9 @@ int main(int argc, char **argv)
     }
     printf("toktest: vocabulary %d, %ld words compared with the slow BPE, %d failures\n", t.n_vocab, words,
            failures);
+    tok_free(&t);
+    free(pairs);
+    free(params);
+    free(text);
     return failures ? 1 : 0;
 }
