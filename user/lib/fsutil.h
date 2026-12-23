@@ -3,6 +3,7 @@
 #define U_FSUTIL_H
 
 #define COPY_RECURSIVE 1
+#define COPY_PRESERVE 2       /* mode and times */
 
 /* Both return 0, or 1 after having reported the problem. */
 int copy_tree(const char *from, const char *to, int flags);

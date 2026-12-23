@@ -12,6 +12,10 @@
 #include <poll.h>
 #include <time.h>
 #include <termios.h>
+#include <utime.h>
+#include <sys/procinfo.h>
+#include <sys/statfs.h>
+#include <sys/time.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <sys/mman.h>
@@ -115,6 +119,21 @@ static void files(void)
         fclose(f);
     fd = mkstemp(name);
     CHECK(fd >= 0 && close(fd) == 0 && unlink(name) == 0);
+
+    CHECK(link("f", "l") == 0 && stat("l", &st) == 0 && st.st_nlink == 2 && unlink("l") == 0);
+    CHECK(access("f", X_OK) == -1 && errno == EACCES);
+    CHECK(chmod("f", 0755) == 0 && access("f", X_OK) == 0 && stat("f", &st) == 0 && (st.st_mode & 07777) == 0755);
+    {
+        struct utimbuf ub = { 5, 7 };
+        struct timeval tv[2] = { { 8, 0 }, { 9, 0 } };
+        struct statfs sf;
+        struct n2d_procinfo pi;
+        CHECK(utime("f", &ub) == 0 && stat("f", &st) == 0 && st.st_mtime == 7);
+        CHECK(utimes("f", tv) == 0 && stat("f", &st) == 0 && st.st_mtime == 9);
+        CHECK(utimensat(AT_FDCWD, "f", NULL, 0) == 0 && stat("f", &st) == 0 && st.st_mtime != 9);
+        CHECK(statfs(".", &sf) == 0 && sf.f_bsize == 4096 && sf.f_blocks > 0);
+        CHECK(procinfo(0, &pi) == 0 && pi.pid == 1 && procinfo(1000, &pi) == -1 && errno == ESRCH);
+    }
 
     CHECK(rename("g", "h") == 0 && stat("g", &st) == -1 && stat("h", &st) == 0);
     d = opendir(".");

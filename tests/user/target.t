@@ -1,25 +1,19 @@
 #### executable-script
-# the kernel has no chmod: only files that are created executable can run
 /home/hello.sh there | head -n 1
 cp /bin/echo e && ./e copied
 printf 'echo x\n' > t; ./t 2>/dev/null; echo $?
+chmod +x t; ./t
 ---- output
 Hello, there!
 copied
 126
+x
 #### not-found
 nosuchprogram 2>/dev/null; echo $?
 /etc/motd 2>/dev/null; echo $?
 ---- output
 127
 126
-#### link-unsupported
-echo x > a
-ln a b 2>/dev/null; echo $?
-ls
----- output
-1
-a
 #### uname
 uname
 uname -m
@@ -91,3 +85,26 @@ crt0.o
 libc.a
 librt.a
 0
+#### df
+df | head -n 1 | wc -w
+df / | tail -n 1 | cut -d' ' -f1
+dd if=/dev/zero of=big bs=4096 count=256 2>/dev/null
+df -i / > i; test $(tail -n 1 i | tr -s ' ' | cut -d' ' -f3) -gt 0; echo $?
+df /dev | wc -l
+df /nothing 2>/dev/null | wc -l
+---- output
+7
+dev1
+0
+2
+1
+#### ps
+ps | head -n 1
+ps | grep -c ' init$'
+sleep 5 &
+ps | grep ' sleep$' | tr -s ' ' | cut -d' ' -f4
+kill $!; wait
+---- output
+  PID  PPID S  RSS(KiB)    TIME CMD
+1
+S

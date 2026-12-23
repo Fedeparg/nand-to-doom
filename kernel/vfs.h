@@ -36,7 +36,15 @@ struct fsops {
     int (*write)(struct inode *ip, u32 off, const void *buf, u32 n);
     int (*truncate)(struct inode *ip, u32 size);
     int (*sync)(struct super *sb, struct inode *ip);
+    /* optional: NULL gives EPERM; a NULL statfs leaves the counts at zero */
+    int (*link)(struct inode *dir, const char *name, u32 len, struct inode *target);
+    int (*setattr)(struct inode *ip, u32 mask, u32 mode, s64 atime, s64 mtime);
+    int (*statfs)(struct super *sb, struct n2d_statfs *out);
 };
+
+#define ATTR_MODE 1u            /* permission bits */
+#define ATTR_ATIME 8u
+#define ATTR_MTIME 16u
 
 struct super {
     const struct fsops *ops;
@@ -141,6 +149,10 @@ int sys_ioctl_k(u32 fd, u32 cmd, u32 arg);
 int sys_pipe2_k(u32 ufds, u32 flags);
 int sys_poll_k(u32 ufds, u32 nfds, int timeout);
 int sys_fsync_k(u32 fd);
+int sys_linkat_k(int odirfd, u32 uold, int ndirfd, u32 unew, u32 flags);
+int sys_fchmodat_k(int dirfd, u32 upath, u32 mode, u32 flags);
+int sys_utimensat_k(int dirfd, u32 upath, u32 utimes, u32 flags);
+int sys_statfs_k(u32 upath, u32 ubuf);
 
 /* concrete file systems */
 struct super *ramfs_create(void);

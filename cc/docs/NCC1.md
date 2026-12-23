@@ -63,11 +63,24 @@ pairs (`%lo(sym+off)` may be the offset of a load or store). Conditional branche
 measures the function and uses an inverted branch over `j` when the target is far, so the assembler never has to
 relax. Runtime calls: the libgcc names in `libc/rt`, and `memcpy`/`memset` for larger copies.
 
+## Optimisation and register allocation
+
+`-O1` is meant for quick builds: values in registers, folding, value numbering, no inlining and no loop
+transformations. `-O2` adds those. How good the code is: [PERF.md](PERF.md). The passes: [IR.md](IR.md).
+
+`regalloc.c` colours the virtual registers of the machine code in order of the cost of not having a register, over
+their exact live ranges. Copies are coalesced first. Each range takes the cheapest of: a free register; a
+callee-saved one (the first use costs a save); a caller-saved one, stored and reloaded around the calls it lives
+across; a stack slot; or, for constants and addresses, computing the value again at each use. At -O2, ranges
+that lost are split around the loops where they are used and the colouring is repeated, up to four rounds. `t5` and `t6`
+are never allocated: they carry spilled operands. `post.c` then removes redundant moves, threads jumps, drops
+unreachable code, duplicates short returns and turns calls before a return into jumps.
+
 ## Tests (`cc/tests`)
 
 | Program | Judge | Where |
 |---|---|---|
-| `run-regress` | transcripts of the RISC-V GCC (`--ref` runs it again) | `check` |
+| `run-regress` | transcripts of the RISC-V GCC (`--ref` runs it again); at every level, `opt*.c` are about the optimiser | `check` |
 | `run-errors` | expected messages per line; `--fuzz N`: damaged programs must not crash ncc1 | `check` |
 | `run-abi N` | random signatures and structs, linked with GCC objects in both directions | `check` |
 | `run-selfhost` | ncc1 compiled by itself, under QEMU, gives byte-identical assembly | `check` (quick) |
@@ -76,10 +89,13 @@ relax. Runtime calls: the libgcc names in `libc/rt`, and `memcpy`/`memset` for l
 | `run-c-torture [--part K/N] [--ref]` | gcc.c-torture/execute | `test` |
 | `run-kernel [-O0]` | the kernel, compiled by ncc, passes its own QEMU tests | by hand |
 | `run-csmith N [SEED]` | same output as GCC on random programs | by hand |
+| `bench/run` | same output from every compiler and level; writes PERF.md | by hand |
 
     tools/heavy timeout 120 make -C cc check          # the merge gate, seconds of work
     tools/heavy timeout 1800 make -C cc/ncc1 test     # or each runner on its own
     NCC1_FLAGS="-O1" cc/tests/run-regress             # any runner with other ncc1 flags
+
+`cc/tests/profile.c` is an emulator that counts instructions per function (or per address) of a user program.
 
 Exclusions, one line each with the reason: `exclude-c-testsuite.txt`, `exclude-c-torture.txt`.
 

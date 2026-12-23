@@ -9,10 +9,12 @@ static struct mfunc *m;
 static struct ir_func *fn;
 static struct ins **def;                /* single definition of a vreg, or NULL */
 static int *nuses;
+static int *branches;                   /* how many of the uses are conditions of branches */
 static int *mat;                        /* register holding a materialised vreg ... */
 static int *mat_epoch;                  /* ... if this matches the current epoch */
 static int epoch;
 static int nir;                         /* IR vregs */
+static int64_t *access_off;             /* see ir_access_offsets() */
 
 /* ---- emission --------------------------------------------------------- */
 
@@ -152,6 +154,32 @@ static void move_to(int rd, int v)      /* into a given (physical) register */
         put_mv(rd, use(v));
 }
 
+/* Symbol among the operands of the addition d if its result only serves as an address
+ * with one offset: then the low part of the symbol can go into the accesses. */
+static struct ins *indexed(struct ins *d)
+{
+    struct ins *s;
+
+    if (!d || d->op != IR_ADD || access_off[d->dst] < 0)
+        return NULL;
+    if ((s = foldable(d->b)) != NULL && s->op == IR_SYM && !foldable(d->a))
+        return s;
+    if ((s = foldable(d->a)) != NULL && s->op == IR_SYM && !foldable(d->b))
+        return s;
+    if ((s = def[d->b]) != NULL && s->op == IR_HI)
+        return s;
+    return NULL;
+}
+
+static void put_hi(int rd, struct symbol *s, uint32_t off)
+{
+    struct mins *i = put(M_LUI);
+
+    i->rd = rd;
+    i->u.sym = s;
+    i->imm = (int32_t)off;
+}
+
 /* ---- arithmetic ------------------------------------------------------- */
 
 static int log2_exact(uint32_t k)
@@ -175,10 +203,18 @@ static void sel_binary(struct ins *i)
     int rd = vreg(i->dst), a = i->a, b = i->b, n, ra;
     uint32_t k;
 
-    if (i->op == IR_MULHU) {
+    if (i->op == IR_MULHU || i->op == IR_MULHS) {
         ra = use(a);
         n = use(b);
-        put_rr(M_MULHU, rd, ra, n);
+        put_rr(i->op == IR_MULHU ? M_MULHU : M_MULH, rd, ra, n);
+        return;
+    }
+    if (i->op == IR_ADD && indexed(i) && indexed(i)->op == IR_SYM) {
+        struct ins *s = indexed(i);
+        ra = use(s == foldable(b) ? a : b);
+        n = new_reg();
+        put_hi(n, s->sym, (uint32_t)((s->imm + (uint64_t)access_off[i->dst]) & 0xffffffffu));
+        put_rr(M_ADD, rd, ra, n);
         return;
     }
     if ((i->op == IR_ADD || i->op == IR_AND || i->op == IR_OR || i->op == IR_XOR || i->op == IR_MUL)
@@ -294,7 +330,7 @@ static void sel_memory(struct ins *i)
     static const uint8_t store[] = {0, M_SB, M_SB, M_SH, M_SH, M_SW};
     int is_load = i->op == IR_LOAD, val = -1, base = -1, mode = A_IMM;
     uint32_t off = (uint32_t)(i->imm & 0xffffffffu);
-    struct ins *d = foldable(i->a);
+    struct ins *d = foldable(i->a), *x = indexed(def[i->a]);
     struct mins *n;
 
     if (!is_load)
@@ -308,12 +344,18 @@ static void sel_memory(struct ins *i)
             mode = A_SYM;
         } else {
             base = new_reg();
-            n = put(M_LUI);
-            n->rd = base;
-            n->u.sym = d->sym;
-            n->imm = (int32_t)off;
+            put_hi(base, d->sym, off);
             mode = A_LO;
         }
+    } else if (i->sym) {
+        base = use(i->a);
+        mode = A_LO;
+        d = i;
+    } else if (x) {
+        off = (uint32_t)((x->op == IR_HI ? x->imm : x->imm + off) & 0xffffffffu);
+        base = vreg(i->a);
+        mode = A_LO;
+        d = x;
     } else {
         if (d) {                        /* absolute address */
             uint32_t k = off + (uint32_t)(d->imm & 0xffffffffu);
@@ -474,7 +516,7 @@ static void sel_ins(struct ins *i, struct block *next)
 
     if (i->flags & INS_FUSED)
         return;
-    if (i->dst >= 0 && nuses[i->dst] == 0 && ir_is_pure(i) && i->op != IR_PARAM)
+    if (i->dst >= 0 && nuses[i->dst] == 0 && (i->dst2 < 0 || nuses[i->dst2] == 0) && ir_is_pure(i) && i->op != IR_PARAM)
         return;
     switch (i->op) {
     case IR_NOP:
@@ -483,11 +525,15 @@ static void sel_ins(struct ins *i, struct block *next)
         if (!foldable(i->dst))
             materialise(rd, i);
         break;
+    case IR_HI:
+        put_hi(rd, i->sym, (uint32_t)(i->imm & 0xffffffffu));
+        break;
     case IR_COPY:
         move_to(rd, i->a);
         break;
     case IR_ADD: case IR_SUB: case IR_MUL: case IR_DIVS: case IR_DIVU: case IR_REMS: case IR_REMU:
     case IR_AND: case IR_OR: case IR_XOR: case IR_SHL: case IR_SHRS: case IR_SHRU: case IR_MULHU:
+    case IR_MULHS:
         sel_binary(i);
         break;
     case IR_NEG:
@@ -544,7 +590,7 @@ static void sel_ins(struct ins *i, struct block *next)
         break;
     case IR_FRAMEADDR:
         if (i->imm) {
-            m->has_calls = 1;           /* forces ra to be saved */
+            m->has_calls = m->uses_ra = 1;
             put_mv(rd, R_RA);
         } else {
             n = put(M_ADDI);
@@ -602,11 +648,15 @@ static void analyse(void)
 
     def = NEWN(&bemem, struct ins *, nir + 1);
     nuses = NEWN(&bemem, int, nir + 1);
+    branches = NEWN(&bemem, int, nir + 1);
     mat = NEWN(&bemem, int, nir + 1);
     mat_epoch = NEWN(&bemem, int, nir + 1);
+    access_off = ir_access_offsets(fn, &bemem);
     for (b = fn->blocks; b; b = b->next)
         for (i = b->first; i; i = i->next) {
             i->flags &= (uint8_t)~INS_FUSED;
+            if (i->op == IR_BR)
+                branches[i->a]++;
             note_def(i->dst, i, ndefs);
             note_def(i->dst2, i, ndefs);
             ir_uses(i, count_use, NULL);
@@ -615,7 +665,16 @@ static void analyse(void)
      * provided its operands cannot change in between. */
     for (b = fn->blocks; b; b = b->next) {
         struct ins *c, *t = b->last, *p;
-        if (t->op != IR_BR || !(c = def[t->a]) || c->op < IR_EQ || c->op > IR_LEU || nuses[t->a] != 1)
+        if (t->op != IR_BR || !(c = def[t->a]) || c->op < IR_EQ || c->op > IR_LEU)
+            continue;
+        if (opt_level > 0) {
+            /* In code that was in SSA form, operands with one definition cannot change
+             * between the comparison and any branch on it. */
+            if (nuses[t->a] == branches[t->a] && def[c->a] && def[c->b])
+                c->flags |= INS_FUSED;
+            continue;
+        }
+        if (nuses[t->a] != 1)
             continue;
         for (p = t->prev; p && p != c; p = p->prev)
             if (p->dst >= 0 && (p->dst == c->a || p->dst == c->b))
@@ -656,6 +715,23 @@ static void entry_params(void)
     }
 }
 
+/* The only way into the loop with header h, if it ends in a jump. */
+static int preheader_of(struct block *h)
+{
+    int k, n = 0, id = -1;
+
+    for (k = 0; k < h->npreds; k++) {
+        struct block *p = h->preds[k], *q = p->is_head ? p : p->head;
+        while (q && q != h)
+            q = q->head;
+        if (!q) {
+            n++;
+            id = p->last->op == IR_JMP ? p->id : -1;
+        }
+    }
+    return n == 1 ? id : -1;
+}
+
 void isel(struct mfunc *mf, struct ir_func *f)
 {
     struct block *b;
@@ -670,20 +746,23 @@ void isel(struct mfunc *mf, struct ir_func *f)
     m->ncode = 0;
     m->nregs = FIRST_VREG + nir;
     m->out_size = 0;
-    m->has_calls = 0;
+    m->has_calls = m->uses_ra = 0;
     m->nblocks = f->nblocks;
     m->blocks = NEWN(&bemem, struct mblock, f->nblocks);
     analyse();
     for (b = f->blocks; b; b = b->next) {
         struct mblock *mb = &m->blocks[b->id];
         mb->first = m->ncode;
-        mb->depth = b->depth;
+        mb->freq = b->freq ? b->freq : (uint32_t)256 << 3 * (b->depth > 4 ? 4 : b->depth);
         epoch++;
         if (b == f->blocks)
             entry_params();
         for (i = b->first; i; i = i->next)
             sel_ins(i, b->next);
         mb->end = m->ncode;
+        mb->head = b->head ? b->head->id : -1;
+        mb->is_head = b->is_head;
+        mb->entry = b->is_head ? preheader_of(b) : -1;
         mb->nsucc = ir_nsuccs(b->last);
         mb->succ = NEWN(&bemem, int, mb->nsucc + 1);
         for (k = 0; k < mb->nsucc; k++)

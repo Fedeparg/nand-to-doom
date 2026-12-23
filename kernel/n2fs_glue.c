@@ -195,10 +195,49 @@ static int g_sync(struct super *sb, struct inode *ip)
     return ip ? n2fs_fsync(fs_of(sb), ip->ino) : n2fs_sync(fs_of(sb));
 }
 
+static int g_link(struct inode *dir, const char *name, u32 len, struct inode *target)
+{
+    int r = n2fs_link(fs_of(dir->sb), target->ino, dir->ino, name, len);
+    if (r < 0) return r;
+    mark_dirty(dir->sb);
+    refresh(target);
+    return refresh(dir);
+}
+
+static int g_setattr(struct inode *ip, u32 mask, u32 mode, s64 atime, s64 mtime)
+{
+    struct n2fs_attr a;
+    int r;
+    memset(&a, 0, sizeof a);
+    a.mode = mode;
+    a.atime = atime;
+    a.mtime = mtime;
+    r = n2fs_setattr(fs_of(ip->sb), ip->ino, &a,            /* ATTR_* are N2FS_SET_* */
+                     mask);
+    if (r < 0) return r;
+    mark_dirty(ip->sb);
+    return refresh(ip);
+}
+
+static int g_statfs(struct super *sb, struct n2d_statfs *out)
+{
+    struct n2fs_statfs s;
+    int r = n2fs_statfs(fs_of(sb), &s);
+    if (r < 0) return r;
+    out->f_bsize = s.block_size;
+    out->f_blocks = s.total_blocks;
+    out->f_bfree = s.free_blocks;
+    out->f_files = s.total_inodes;
+    out->f_ffree = s.free_inodes;
+    out->f_namemax = s.name_max;
+    return 0;
+}
+
 static const struct fsops n2fs_ops = {
     .name = "n2fs", .load = g_load, .evict = g_evict, .lookup = g_lookup, .create = g_create,
     .unlink = g_unlink, .rename = g_rename, .readdir = g_readdir, .read = g_read,
-    .write = g_write, .truncate = g_truncate, .sync = g_sync
+    .write = g_write, .truncate = g_truncate, .sync = g_sync,
+    .link = g_link, .setattr = g_setattr, .statfs = g_statfs
 };
 
 #define FS_CACHE_BLOCKS 1024u           /* 4 MiB */

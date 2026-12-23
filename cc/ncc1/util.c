@@ -4,7 +4,7 @@
 #include <string.h>
 #include "ncc1.h"
 
-struct arena perm, fnmem, bemem;
+struct arena perm, fnmem, bemem, tmpmem;
 
 /* ---- memory ----------------------------------------------------------- */
 

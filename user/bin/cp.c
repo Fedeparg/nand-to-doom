@@ -25,9 +25,13 @@ int main(int argc, char **argv)
             break;
         }
         for (o = argv[i] + 1; *o; o++) {
-            if (*o == 'r' || *o == 'R' || *o == 'a')
+            if (*o == 'r' || *o == 'R')
                 flags |= COPY_RECURSIVE;
-            else if (*o != 'f' && *o != 'p')    /* there is nothing else to preserve */
+            else if (*o == 'p')
+                flags |= COPY_PRESERVE;
+            else if (*o == 'a')
+                flags |= COPY_RECURSIVE | COPY_PRESERVE;
+            else if (*o != 'f')
                 usage("[-fpRr] source... target");
         }
     }

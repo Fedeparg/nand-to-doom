@@ -2,6 +2,7 @@
 #define _SYS_STAT_H
 #include <n2d/abi.h>
 #include <sys/types.h>
+#include <time.h>
 struct stat {               /* same layout as struct n2d_stat */
     dev_t st_dev;
     ino_t st_ino;
@@ -50,4 +51,10 @@ int fstat(int fd, struct stat *st);
 int fstatat(int dirfd, const char *path, struct stat *st, int flags);
 int mkdir(const char *path, mode_t mode);
 int mkdirat(int dirfd, const char *path, mode_t mode);
+int chmod(const char *path, mode_t mode);
+int fchmodat(int dirfd, const char *path, mode_t mode, int flags);
+#define UTIME_NOW N2D_UTIME_NOW
+#define UTIME_OMIT N2D_UTIME_OMIT
+int utimensat(int dirfd, const char *path, const struct timespec times[2], int flags);
+int futimens(int fd, const struct timespec times[2]);
 #endif

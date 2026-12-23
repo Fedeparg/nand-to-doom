@@ -566,6 +566,42 @@ static struct addr gen_ptr(struct node *n)
     return reg_addr(gen_expr(n), 1);
 }
 
+static uint32_t object_known(struct node *n);
+
+/* What is known about the alignment of the object p points into when p is made from the
+ * name of an array: a packed member stays one when it is indexed. 0: only the type. */
+static uint32_t pointee_align(struct node *p)
+{
+    uint32_t a, step;
+
+    if (p->op == N_ADDR)
+        return object_known(p->a);
+    if (p->op == N_CAST && p->type->kind == TY_PTR && p->a->type->kind == TY_PTR
+        && p->a->type->base->kind == TY_ARRAY && p->a->type->base->base == p->type->base)
+        return pointee_align(p->a);     /* array to pointer */
+    if ((p->op != N_ADD && p->op != N_SUB) || p->a->type->kind != TY_PTR || (a = pointee_align(p->a)) == 0)
+        return 0;
+    step = p->b->op == N_NUM ? low_bit((uint32_t)p->b->val) : type_align(p->type->base);
+    return step && step < a ? step : a;
+}
+
+static uint32_t object_known(struct node *n)
+{
+    uint32_t a, b;
+
+    if (n->op == N_DEREF) {
+        a = type_align(n->type);
+        b = pointee_align(n->a);
+        return b && b < a ? b : a;
+    }
+    if (n->op == N_MEMBER) {
+        a = object_known(n->a);
+        b = low_bit(n->v.off);
+        return b && b < a ? b : a;
+    }
+    return n->type->kind == TY_FUNC ? 4 : type_align(n->type);
+}
+
 static struct addr gen_addr(struct node *n)
 {
     struct addr a;
@@ -576,7 +612,7 @@ static struct addr gen_addr(struct node *n)
         break;
     case N_DEREF:
         a = gen_ptr(n->a);
-        a.align = type_align(n->type);
+        a.align = object_known(n);
         break;
     case N_MEMBER:
         a = gen_addr(n->a);

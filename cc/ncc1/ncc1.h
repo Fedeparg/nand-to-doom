@@ -22,6 +22,7 @@ struct arena {
 extern struct arena perm;       /* lives until exit */
 extern struct arena fnmem;      /* AST of the current external declaration */
 extern struct arena bemem;      /* back end, reset per function */
+extern struct arena tmpmem;     /* scratch of one optimiser pass */
 
 void *arena_alloc(struct arena *a, size_t n);   /* zeroed, 8-aligned */
 void arena_reset(struct arena *a);
@@ -253,6 +254,7 @@ struct symbol {
     uint8_t implicit;           /* implicitly declared function */
     uint8_t is_weak;
     uint8_t noreturn;
+    uint8_t noinline;
     uint8_t by_ref;             /* the slot holds the address of the object */
     int scope;                  /* depth */
     int slot;                   /* automatic objects: IR slot, -1 none yet */
@@ -266,6 +268,9 @@ struct symbol {
     struct symbol *all_next;    /* statics in definition order */
     struct data *init;
     struct ir_func *fn;
+    int ncalls;                 /* optimiser: direct calls in this file */
+    uint8_t address_taken;      /* used other than by calling it */
+    uint8_t visited, optimised;
     const char *alias;          /* __attribute__((alias)) */
 };
 
@@ -478,7 +483,7 @@ enum irop {
     IR_ADD, IR_SUB, IR_MUL, IR_DIVS, IR_DIVU, IR_REMS, IR_REMU,
     IR_AND, IR_OR, IR_XOR, IR_SHL, IR_SHRS, IR_SHRU,
     IR_NEG, IR_NOT,
-    IR_MULHU,                   /* high word of a 32x32 unsigned product */
+    IR_MULHU, IR_MULHS,         /* high word of a 32x32 product, unsigned or signed */
     IR_FADD, IR_FSUB, IR_FMUL, IR_FDIV, IR_FNEG,
     IR_EQ, IR_NE, IR_LTS, IR_LES, IR_LTU, IR_LEU,       /* i32 0/1; operands of type aty */
     IR_FEQ, IR_FNE, IR_FLT, IR_FLE, IR_FGT, IR_FGE,
@@ -496,6 +501,7 @@ enum irop {
     IR_VASTART,                 /* dst = address of the first variadic argument */
     IR_ALLOCA,                  /* dst = new stack block of a bytes, 16-aligned */
     IR_STACKSAVE, IR_STACKRESTORE,
+    IR_HI,                      /* dst = %hi(sym + imm); accesses with 'sym' set add the %lo part */
     IR_FRAMEADDR,               /* dst = frame address (imm = 0) or return address (1) */
     IR_PHI,                     /* dst = phi(args), one per predecessor */
     IR_TERMINATORS,
@@ -507,7 +513,11 @@ enum irop {
     IR_NOPS
 };
 
-enum { INS_VOLATILE = 1, INS_FUSED = 2 };
+enum {
+    INS_VOLATILE = 1,
+    INS_FUSED = 2,
+    INS_PURE = 4                /* call without side effects, does not read memory */
+};
 
 struct ir_call {
     int nargs, nfixed;
@@ -557,8 +567,17 @@ struct block {
     int id;
     int mark;
     int depth;                  /* loop nesting estimate */
+    uint32_t freq;              /* estimated executions, 256 = once per call; 0: go by depth */
     int npreds;                 /* valid after ir_cfg() */
     struct block **preds;
+    /* analysis results of the optimiser (optcfg.c), valid after cfg_analyse() */
+    int rpo;                    /* number in reverse postorder */
+    struct block *idom, *domchild, *domnext;    /* dominator tree, children by rpo */
+    int domin, domout;          /* nesting of tree intervals */
+    struct loop *loop;          /* innermost loop */
+    /* for the register allocator, set by the last pass that changes the graph */
+    struct block *head;         /* header of the innermost loop; for headers, of the next one out */
+    int is_head;
 };
 
 struct slot {
@@ -587,6 +606,7 @@ struct ir_func {
     int ret_type;
     int has_alloca;
     int calls_setjmp;
+    int ssa;                    /* phis allowed, one definition per vreg */
 };
 
 /* ir.c */
@@ -601,6 +621,7 @@ void place_block(struct ir_func *f, struct block *b);
 void ir_cfg(struct ir_func *f, struct arena *a);        /* prune, number, compute preds */
 int ir_nsuccs(struct ins *term);
 struct block *ir_succ(struct ins *term, int i);
+int64_t *ir_access_offsets(struct ir_func *f, struct arena *a);
 void ir_uses(struct ins *i, void (*fn)(int *v, void *ctx), void *ctx);
 void ir_dump(struct ir_func *f, struct buf *b);
 void ir_verify(struct ir_func *f, const char *when);
@@ -617,6 +638,8 @@ extern int opt_level;
 extern int opt_dump, opt_verify;
 void optimize_unit(struct symbol *fns);
 void optimize_func(struct ir_func *f);
+void optimize_late(struct ir_func *f);          /* right before legalisation */
+void optimize_lowered(struct ir_func *f);       /* after legalisation; leaves SSA form */
 
 /* legal.c */
 struct abi_state { int words; };        /* argument words used so far: 0-7 registers, 8+ stack */

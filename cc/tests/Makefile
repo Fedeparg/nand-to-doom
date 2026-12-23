@@ -21,17 +21,26 @@ check: tools $(FPTEST)
 	./run-regress
 	NCC1_FLAGS=-regs=2 ./run-regress
 	NCC_TOOLCHAIN=n2d ./run-regress
+	NCC1_FLAGS=-O1 ./run-regress
+	NCC1_FLAGS=-O2 ./run-regress
+	NCC1_FLAGS="-O2 -regs=2" ./run-regress
 	./run-errors --fuzz 200
 	./run-abi 6
 	NCC_TOOLCHAIN=n2d ./run-selfhost --quick
+	NCC1_FLAGS=-O2 NCC_TOOLCHAIN=n2d ./run-selfhost --quick
 
 test: check
 	$(FPTEST) 5000000
 	./run-c-testsuite
 	./run-c-torture
+	NCC1_FLAGS=-O1 ./run-c-testsuite
+	NCC1_FLAGS=-O1 ./run-c-torture
+	NCC1_FLAGS=-O2 ./run-c-testsuite
+	NCC1_FLAGS=-O2 ./run-c-torture
 	NCC_TOOLCHAIN=n2d ./run-c-torture
 	./run-selfhost
 	NCC_TOOLCHAIN=n2d ./run-selfhost
+	NCC1_FLAGS=-O2 NCC_TOOLCHAIN=n2d ./run-selfhost
 
 clean:
 	rm -rf $(TOP)/build/cctest $(FPTEST)
