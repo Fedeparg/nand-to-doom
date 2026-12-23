@@ -32,6 +32,7 @@ struct channel {
 
 static struct channel chan[CHANNELS];
 static boolean prefix, active;
+unsigned int n2d_sound_frames, n2d_sound_audible, n2d_sound_lost;
 
 /* configuration variables that i_sound.c and m_config.c expect */
 int use_libsamplerate = 0;
@@ -89,7 +90,9 @@ void n2d_sound_pump(void)
         for (i = 0; i < CHANNELS; i++)
             if (chan[i].pos) mix_channel(i, acc, n);
         for (i = 0; i < 2 * n; i++) out[i] = (short)limit(acc[i]);
-        n2d_audio_write(out, n);
+        for (i = 0; i < 2 * n; i += 2) n2d_sound_audible += (out[i] | out[i + 1]) != 0;
+        n2d_sound_frames += (unsigned int)n;
+        n2d_sound_lost += (unsigned int)(n - n2d_audio_write(out, n));
     }
 }
 

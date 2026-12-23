@@ -43,7 +43,7 @@ void DG_SleepMs(uint32_t ms)
 /* The mixer runs here too, with a device that swallows everything. */
 int n2d_audio_open(int rate) { (void)rate; return 1; }
 int n2d_audio_queued(void) { return 0; }
-void n2d_audio_write(const short *frames, int n) { (void)frames; (void)n; }
+int n2d_audio_write(const short *frames, int n) { (void)frames; return n; }
 void n2d_audio_close(void) { }
 
 static void screenshot(const char *path)

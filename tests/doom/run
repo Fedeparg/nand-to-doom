@@ -234,6 +234,9 @@ def session(name, steps, shot):
     with open(path, "w") as f:
         f.write(f"{10000 * MS} move 0 0\n")             # title page or first demo by then
         for k, wait, hold in steps:
+            if k == "mouse":                            # dx, then both edges of a button press
+                f.write(f"+{wait * MS} move {hold} 0\n+{300 * MS} button 0 1\n+{100 * MS} button 0 0\n")
+                continue
             f.write(f"+{wait * MS} down {KEYS[k]}\n+{hold * MS} up {KEYS[k]}\n")
     return kernel(["-check", "100000"], name, ["--events", path, "--screenshot", shot], ticks=60000 * MS)
 
@@ -246,15 +249,32 @@ def play():
     leave = [("f10", 1500, 100), ("y", 500, 100)]
     more = [("right", 1000, 600), ("up", 200, 900)]
     load = [("f3", 1500, 100), ("enter", 500, 100)]
-    ends = {}
+    mouse = [("mouse", 3000, 200)]
+    ends, sound = {}, {}
     for name, steps in (("start", start), ("saved", start + walk + save), ("moved", start + walk + save + more),
-                        ("loaded", start + walk + save + more + load)):
+                        ("loaded", start + walk + save + more + load), ("mouse", start + mouse)):
         out = session(f"play-{name}", steps + leave, f"{OUT}/play-{name}.ppm")
         e = final(out)
+        m = re.search(r"^A (\d+) (\d+) (\d+)$", out, re.M)
+        sound[name] = [int(x) for x in m.groups()] if m else None
         ends[name] = e.split()[2:7] if e else None      # level, x, y, z, angle
     where = "; ".join(f"{k} {v}" for k, v in ends.items())
     report("play", None not in ends.values() and ends["start"][0] == "e1m1" and ends["start"] != ends["saved"]
            and ends["saved"] != ends["moved"] and ends["loaded"] == ends["saved"], where)
+    # The mouse turns the player on the spot
+    report("mouse", None not in ends.values() and ends["mouse"][1:4] == ends["start"][1:4]
+           and ends["mouse"][4] != ends["start"][4], str(ends["mouse"]))
+    # Frames mixed, frames that are not silence, frames the device refused. "mouse" differs from
+    # "start" by a pistol shot.
+    report("sound", None not in sound.values() and all(f > 0 and lost == 0 for f, _, lost in sound.values())
+           and sound["mouse"][1] > sound["start"][1], str(sound))
+    # ^C at the console: the video mode comes back and the machine goes on
+    events = f"{OUT}/interrupt.events"
+    with open(events, "w") as f:
+        f.write(f"{6000 * MS} text \\x03\n")
+    shot = f"{OUT}/interrupt.ppm"
+    out = kernel([], "interrupt", ["--events", events, "--screenshot", shot], ticks=20000 * MS)
+    report("interrupt", read_ppm(shot)[:2] == (640, 480) and "init: done" in out)
     # A picture of the running game, during the walk
     shot = f"{OUT}/play.ppm"
     path = f"{OUT}/play-saved.events"

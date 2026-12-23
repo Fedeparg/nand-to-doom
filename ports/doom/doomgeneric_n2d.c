@@ -264,7 +264,12 @@ int n2d_audio_open(int rate)
 }
 
 int n2d_audio_queued(void) { return ioctl(audio, N2D_IOC_AUDIO_LEVEL); }
-void n2d_audio_write(const short *frames, int n) { write(audio, frames, (size_t)n * 4); }
+
+int n2d_audio_write(const short *frames, int n)
+{
+    int r = (int)write(audio, frames, (size_t)n * 4);
+    return r > 0 ? r / 4 : 0;
+}
 
 void n2d_audio_close(void)
 {

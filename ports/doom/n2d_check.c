@@ -2,6 +2,7 @@
  *
  *   F <gametic> <frame hash> <palette hash> <state hash>
  *   E <gametic> <level> <x> <y> <z> <angle> <health> <rndindex> <prndindex> <state hash>
+ *   A <sound frames mixed> <not silent> <not taken by the device>
  *
  * The frame hash covers the 320x200 paletted screen as it is at the end of a
  * main loop pass; frames of a screen wipe depend on the clock and are not
@@ -16,6 +17,7 @@
 #include "m_argv.h"
 #include "p_local.h"
 #include "n2d_check.h"
+#include "n2d_sound.h"
 
 extern int rndindex, prndindex;     /* m_random.c */
 
@@ -109,4 +111,5 @@ void check_end(void)
     else
         printf(" - - - -");
     printf(" %d %d %d %08x\n", players[consoleplayer].health, rndindex, prndindex, (unsigned)state);
+    printf("A %u %u %u\n", n2d_sound_frames, n2d_sound_audible, n2d_sound_lost);
 }
