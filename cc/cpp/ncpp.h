@@ -39,7 +39,8 @@ enum {
     TF_SPACE = 2,    /* preceded by white space */
     TF_NOEXPAND = 4, /* "painted blue": never macro expand again */
     TF_FILE = 8,     /* taken straight from a file, not from an expansion */
-    TF_REPLACED = 16 /* part of a replacement list after substitution */
+    TF_REPLACED = 16, /* part of a replacement list after substitution */
+    TF_AFTERGONE = 32 /* something before it expanded to nothing */
 };
 
 typedef struct Tok {
@@ -123,7 +124,7 @@ int macro_stack_pragma(const Tok *t, int n);
 void macro_builtin(const char *name, int builtin);
 void next_expanded(Tok *t);
 /* Fully macro expand a token list in isolation. */
-void expand_list(const Tok *in, int n, TokVec *out);
+int expand_list(const Tok *in, int n, TokVec *out);
 int is_punct(const Tok *t, const char *p);
 int is_hash(const Tok *t);
 

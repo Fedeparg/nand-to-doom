@@ -94,8 +94,12 @@ void do_layout(struct layout *l, uint32_t text_addr)
         /* Code, read-only data and writable data each start a new page. */
         if (out == OUT_RODATA || out == OUT_DATA)
             a = PAGE;
-        if (out != OUT_TEXT)
-            addr = align_up(addr, a);
+        if (out != OUT_TEXT) {
+            uint32_t start = align_up(addr, a);
+            if (start < addr)
+                fatal("%s: does not fit in the address space", "program");
+            addr = start;
+        }
         l->addr[out] = addr;
         for (; i < n && l->order[i]->out == out; i++) {
             struct insec *s = l->order[i];
@@ -117,10 +121,11 @@ void do_layout(struct layout *l, uint32_t text_addr)
                     fatal("%s: bad common alignment", s->name);
                 if (al > l->align[out])
                     l->align[out] = al;
-                addr = align_up(addr, al);
-                s->value = addr;
+                s->value = align_up(addr, al);
                 s->section = OUT_BSS;
-                addr += s->size;
+                if (s->value < addr || s->value + s->size < s->value)
+                    fatal("%s: program does not fit in the address space", s->name);
+                addr = s->value + s->size;
             }
         }
         l->size[out] = addr - l->addr[out];
@@ -190,32 +195,45 @@ static void patch(unsigned char *p, uint32_t mask, uint32_t bits)
     put32(p, (get32(p) & ~mask) | bits);
 }
 
-/* The value of the %pcrel_hi that a %pcrel_lo relocation points to. */
+/* The value of the %pcrel_hi that a %pcrel_lo relocation points to. The label
+ * may be global; an addend, as in %pcrel_lo(label+4), moves the target and not
+ * the place of the auipc. */
 static int paired_hi(const struct insec *s, const struct rela *r, uint32_t *value)
 {
     const struct esym *y = &s->obj->sym[r->sym];
     const struct insec *hs;
-    uint32_t lo = 0, hi, addr;
+    const struct object *o = s->obj;
+    uint32_t lo = 0, hi, addr, shndx = y->shndx, value_at = y->value;
     const char *name;
 
-    if (y->g || !r->sym || y->shndx >= s->obj->nsec || s->obj->sec[y->shndx].out == OUT_NONE) {
-        where(s, r->off, "%pcrel_lo does not point to a local label", y->name);
+    if (y->g) {
+        o = y->g->obj;
+        shndx = y->g->state == G_DEF || y->g->state == G_DEF_WEAK ? y->g->shndx : SHN_UNDEF;
+        value_at = y->g->value;
+    }
+    if (!r->sym || !shndx || !o || shndx >= o->nsec || o->sec[shndx].out == OUT_NONE) {
+        where(s, r->off, "%pcrel_lo does not point to a label", y->name);
         return 0;
     }
-    hs = &s->obj->sec[y->shndx];
+    hs = &o->sec[shndx];
     hi = hs->nrel;
     while (lo < hi) {
         uint32_t mid = lo + (hi - lo) / 2;
-        if (hs->rel[mid].off < y->value)
+        if (hs->rel[mid].off < value_at)
             lo = mid + 1;
         else
             hi = mid;
     }
-    for (; lo < hs->nrel && hs->rel[lo].off == y->value; lo++)
+    for (; lo < hs->nrel && hs->rel[lo].off == value_at; lo++)
         if (hs->rel[lo].type == R_RISCV_PCREL_HI20) {
             if (!target(hs, &hs->rel[lo], &addr, &name))
                 return 0;
-            *value = addr + hs->rel[lo].addend - (hs->addr + y->value);
+            *value = addr + hs->rel[lo].addend - (hs->addr + value_at);
+            if (hi20(*value) != hi20(*value + r->addend)) {
+                where(s, r->off, "%pcrel_lo addend does not fit the %pcrel_hi of", y->name);
+                return 0;
+            }
+            *value += r->addend;
             return 1;
         }
     where(s, r->off, "%pcrel_lo without a matching %pcrel_hi", y->name);

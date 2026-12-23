@@ -15,10 +15,12 @@ int vfprintf(FILE *f, const char *fmt, va_list ap)
 {
     struct filesink s;
     unsigned char tmp[256];
-    int r, unbuffered;
+    int r, unbuffered, old;
 
     if (__prepare_write(f))
         return -1;
+    old = f->flags & F_ERR;     /* only an error of this call counts */
+    f->flags &= ~F_ERR;
     s.base.write = file_write;
     s.base.count = 0;
     s.f = f;
@@ -36,7 +38,10 @@ int vfprintf(FILE *f, const char *fmt, va_list ap)
         f->cap = 1;
         f->mode = _IONBF;
     }
-    return (f->flags & F_ERR) ? -1 : r;
+    if (f->flags & F_ERR)
+        r = -1;
+    f->flags |= old;
+    return r;
 }
 
 int fprintf(FILE *f, const char *fmt, ...)

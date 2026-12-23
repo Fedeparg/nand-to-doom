@@ -18,11 +18,11 @@ int is_const(const struct value *v)
 static void reduce(struct value *v)
 {
     if (v->add && v->add->sec == SEC_ABS) {
-        v->num += (int32_t)v->add->value;
+        v->num = (int64_t)((uint64_t)v->num + (uint64_t)v->add->num);
         v->add = 0;
     }
     if (v->sub && v->sub->sec == SEC_ABS) {
-        v->num -= (int32_t)v->sub->value;
+        v->num = (int64_t)((uint64_t)v->num - (uint64_t)v->sub->num);
         v->sub = 0;
     }
     if (v->add && v->sub && v->add->sec >= 0 && v->add->sec == v->sub->sec) {
@@ -194,9 +194,9 @@ struct binop {
 
 /* Longer operators come first so that "<<" is not read as "<". */
 static const struct binop binops[] = {
-    {"||", 0}, {"&&", 1}, {"==", 2}, {"!=", 2}, {"<>", 2}, {"<<", 4}, {">>", 4},
-    {"<=", 2}, {">=", 2}, {"<", 2}, {">", 2}, {"+", 2}, {"-", 2},
-    {"|", 3}, {"&", 3}, {"^", 3}, {"*", 4}, {"/", 4}, {"%", 4},
+    {"||", 0}, {"&&", 1}, {"==", 2}, {"!=", 2}, {"<>", 2}, {"<<", 5}, {">>", 5},
+    {"<=", 2}, {">=", 2}, {"<", 2}, {">", 2}, {"+", 3}, {"-", 3},
+    {"|", 4}, {"&", 4}, {"^", 4}, {"*", 5}, {"/", 5}, {"%", 5},
 };
 
 static int apply(struct value *a, const struct binop *op, struct value *b)
@@ -286,7 +286,7 @@ static int apply(struct value *a, const struct binop *op, struct value *b)
 
 static int parse_binary(const char **p, struct value *v, int level)
 {
-    if (level > 4)
+    if (level > 5)
         return parse_primary(p, v);
     if (!parse_binary(p, v, level + 1))
         return 0;

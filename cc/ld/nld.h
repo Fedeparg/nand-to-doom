@@ -13,7 +13,7 @@ enum out { OUT_TEXT, OUT_RODATA, OUT_DATA, OUT_BSS, OUT_COUNT, OUT_NONE = OUT_CO
 struct object;
 
 struct rela {
-    uint32_t off, type, sym, addend;
+    uint32_t off, type, sym, addend, order;
 };
 
 struct insec {
