@@ -5,7 +5,7 @@
 #include <limits.h>
 #include "format.h"
 
-#define NUMBUF 1100
+#define NUMBUF 128      /* longer numbers go to the heap */
 
 enum { L_NONE, L_HH, L_H, L_L, L_LL, L_J, L_Z, L_T, L_BIGL };
 
@@ -42,15 +42,26 @@ static void skip_space(struct reader *r)
 /* A field being collected: characters are accepted while the field has width. */
 struct field {
     struct reader *r;
-    char buf[NUMBUF];
-    int len;
+    char small[NUMBUF];
+    char *buf;      /* small, or from malloc */
+    int len, cap;
     int left;       /* remaining width */
     int c;          /* lookahead, not yet consumed by the field */
 };
 
 static void advance(struct field *f)
 {
-    if (f->len < NUMBUF - 1)
+    if (f->len == f->cap - 1 && f->cap <= INT_MAX / 2) {
+        char *p = malloc((size_t)f->cap * 2);
+        if (p) {
+            memcpy(p, f->buf, (size_t)f->len);
+            if (f->buf != f->small)
+                free(f->buf);
+            f->buf = p;
+            f->cap *= 2;
+        }
+    }
+    if (f->len < f->cap - 1)
         f->buf[f->len++] = (char)f->c;
     f->c = --f->left > 0 ? rd(f->r) : -1;
 }
@@ -125,8 +136,15 @@ static int collect_float(struct field *f)
             return collect_word(f, "inity");
         return 1;
     }
-    if (f->c >= 0 && tolower(f->c) == 'n')
-        return collect_word(f, "nan");
+    if (f->c >= 0 && tolower(f->c) == 'n') {
+        if (!collect_word(f, "nan"))
+            return 0;
+        if (!accept_ci(f, '('))
+            return 1;
+        while (f->c >= 0 && (isalnum(f->c) || f->c == '_'))
+            advance(f);
+        return accept_ci(f, ')');
+    }
     if (f->c == '0') {
         advance(f);
         digits = 1;
@@ -319,7 +337,9 @@ int __vscan(struct __source *src, const char *fmt, va_list args)
             int base = 0, ok;
 
             f.r = &r;
+            f.buf = f.small;
             f.len = 0;
+            f.cap = NUMBUF;
             f.left = width ? width : INT_MAX;
             f.c = rd(&r);
             if (f.c < 0) {
@@ -331,7 +351,10 @@ int __vscan(struct __source *src, const char *fmt, va_list args)
             case 'i': ok = collect_int(&f, 0, &base); break;
             case 'u': ok = collect_int(&f, 10, &base); break;
             case 'o': ok = collect_int(&f, 8, &base); break;
-            case 'x': case 'X': case 'p': ok = collect_int(&f, 16, &base); break;
+            case 'x': case 'X': ok = collect_int(&f, 16, &base); break;
+            case 'p':       /* printf writes a null pointer as "(nil)" */
+                ok = f.c == '(' ? collect_word(&f, "(nil)") : collect_int(&f, 16, &base);
+                break;
             case 'a': case 'A': case 'e': case 'E':
             case 'f': case 'F': case 'g': case 'G': ok = collect_float(&f); break;
             default:
@@ -339,8 +362,11 @@ int __vscan(struct __source *src, const char *fmt, va_list args)
                 goto fail;
             }
             unrd(&r, f.c);
-            if (!ok)
+            if (!ok) {
+                if (f.buf != f.small)
+                    free(f.buf);
                 goto fail;
+            }
             f.buf[f.len] = 0;
             if (conv == 'd' || conv == 'i') {
                 long long v = strtoll(f.buf, NULL, base);
@@ -363,6 +389,8 @@ int __vscan(struct __source *src, const char *fmt, va_list args)
                     memcpy(va_arg(ap, float *), &v, sizeof v);
                 }
             }
+            if (f.buf != f.small)
+                free(f.buf);
         }
         converted = 1;
         if (!suppress)
