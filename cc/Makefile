@@ -15,3 +15,5 @@ clean: GOAL := clean
 clean: $(DIRS)
 $(DIRS):
 	@$(MAKE) --no-print-directory -C $@ $(GOAL)
+# ar and ld rebuild ../as themselves; without this order a parallel make runs as's check while they rewrite its programs.
+ar ld: as
