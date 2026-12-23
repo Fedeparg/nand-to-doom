@@ -14,6 +14,7 @@
 
 #include "gfx.h"
 #include "keymap.h"
+#include "text.h"
 #include "wmproto.h"
 
 /* Theme */
@@ -36,12 +37,6 @@ struct mouse {
     int clicks;                 /* M_DOWN: 2 for the second of a double click */
     int held;                   /* bit mask of buttons down */
 };
-
-/* A growing string */
-struct text { char *s; int len, cap; };
-void text_add(struct text *t, const char *s, int len);      /* len < 0: to the end */
-void text_printf(struct text *t, const char *fmt, ...);     /* up to 1000 characters */
-void text_free(struct text *t);
 
 /* A widget begins with this. All functions are optional. */
 struct widget {
