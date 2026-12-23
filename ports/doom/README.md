@@ -79,19 +79,20 @@ and the speed. See that file.
 
 ### Speed
 
-`-timedemo` draws every tic. On our kernel, with sound, at the nominal 50 MHz (one instruction per tick), built with GCC -O2 (for ncc see `cc/docs/PERF.md`):
+`-timedemo` draws every tic. On our kernel, with sound, at the machine's 100 MHz (one instruction per tick), built with
+our compiler at `-O2`, as the demo is (`tests/doom/run`; machine time, so the same on any host):
 
 | Demo | Frames | Frames per second | Instructions per frame |
 |---|---|---|---|
-| 1 (E1M6) | 7117 | 27.7 | 1.80 M |
-| 2 (E2M4) | 7089 | 28.9 | 1.73 M |
-| 3 (E3M9) | 6042 | 23.5 | 2.12 M |
-| 4 (E4M6) | 3136 | 29.1 | 1.72 M |
+| 1 (E1M6) | 7117 | 51.4 | 1.95 M |
+| 2 (E2M4) | 7089 | 54.2 | 1.84 M |
+| 3 (E3M9) | 6042 | 43.1 | 2.32 M |
+| 4 (E4M6) | 3136 | 55.7 | 1.80 M |
 
-35 frames per second would need 1.43 M. When playing, the game skips frames and keeps its 35 tics per second. In a
-profile of demo 4, wall columns take 21 %, the copy to the framebuffer 17 %, floors 13 %,
-sound 4 %, the kernel under 1 %. A compiler that produces slower code needs a faster timebase to stay playable
-(`n2d-emu --timebase`; the game only uses the system's clock).
+The game's 35 frames per second need no more than 2.86 M. Built with GCC -O2 the same four took 1.80, 1.73, 2.12 and
+1.72 M, measured earlier at 50 MHz, where they gave 23 to 29 frames per second; `cc/docs/PERF.md` compares the two
+compilers. When the machine is too slow the game skips frames and keeps its 35 tics per second. In a profile of demo 4
+(of the GCC build), wall columns take 21 %, the copy to the framebuffer 17 %, floors 13 %, sound 4 %, the kernel under 1 %.
 
 ## Known issues
 
