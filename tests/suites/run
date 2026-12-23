@@ -207,8 +207,10 @@ def main():
         for p in chosen:
             old = parts.get(p["name"])
             label = f"{s['id']}:{p['name']}"
-            if not a.force and reusable(s, p, old) and old["status"] == "pass":
-                print(f"{label}: up to date ({old['passed']} passed at {old['commit'][:7]})")
+            # A turn with a budget resumes: a finished failure of this tree is not run again (--force does).
+            if not a.force and reusable(s, p, old) and (old["status"] == "pass" or a.budget and old["status"] == "fail"):
+                bad += old["status"] == "fail"
+                print(f"{label}: up to date ({old['passed']} passed, {old['failed']} failed at {old['commit'][:7]})")
                 continue
             limit = p["timeout"]
             if a.budget:
