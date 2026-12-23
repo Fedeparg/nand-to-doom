@@ -1,0 +1,69 @@
+#!/bin/bash
+# Train the language model on the NAS GPU (DECISIONS.md #21, docs/LLM.md §4b).
+#
+#   tools/llm/nas-train setup            copy the sources, build bpe/encode/train with gcc,
+#                                        fetch the corpus, tokenise it (inside ml-lab)
+#   tools/llm/nas-train launch NAME ARGS queue one training run (pueue, after any earlier
+#                                        run of ours), e.g. launch m160 --d 160 --L 6 --H 5 --F 448
+#   tools/llm/nas-train status           GPU, our pueue tasks, the tail of each run log
+#   tools/llm/nas-train get NAME         copy NAME's model.f16 and log.csv to build/llm/gpu/NAME/
+#
+# Rules (DECISIONS.md #21): the only commands run on the NAS are `docker exec ml-lab`
+# and `docker cp` into it; every file lives under /work/nand-to-doom-llm; every ssh
+# call has a timeout. The vocabulary is the one built here (build/llm/vocab.bin),
+# so the GPU model uses exactly the tokenizer of the machine.
+set -euo pipefail
+top=$(cd "$(dirname "$0")/../.." && pwd)
+W=/work/nand-to-doom-llm
+rev=f54c09fd23315a6f9c86f9dc80f725de7d8f9c64
+base=https://huggingface.co/datasets/roneneldan/TinyStories/resolve/$rev
+valid_sha=6874bae9a4c1a4e7edcf0e53b86c17817e9cf881fc75ff2368da457b80c0585d
+
+# ssh joins its arguments and the remote shell splits them again, so quote the script for it.
+nas() { timeout "${NAS_TIMEOUT:-120}" ssh -o BatchMode=yes nas "docker exec -i ml-lab bash -c $(printf %q "$1")"; }
+
+case "${1:-}" in
+setup)
+    [ -f "$top/build/llm/vocab.bin" ] || { echo "nas-train: build/llm/vocab.bin missing (make -C user/llm vocab builds it)"; exit 1; }
+    nas "mkdir -p $W/src $W/data $W/runs"
+    tar -C "$top" -cf - tools/llm user/llm/tok.c user/llm/tok.h build/llm/vocab.bin |
+        nas "tar -x -C $W/src && mv $W/src/build/llm/vocab.bin $W/data/vocab.bin"
+    NAS_TIMEOUT=3600 nas "set -e; cd $W/data
+        gcc -std=c99 -O2 -funsigned-char -o ../bpe-encode ../src/tools/llm/encode.c ../src/user/llm/tok.c
+        if [ ! -f valid.tok ]; then
+            curl -fL --retry 3 -sS -o valid.txt $base/TinyStoriesV2-GPT4-valid.txt
+            echo '$valid_sha  valid.txt' | sha256sum --check --quiet
+            ../bpe-encode vocab.bin valid.txt valid.tok
+        fi
+        if [ ! -f train.tok ]; then
+            curl -fL --retry 3 -sS -o train.txt $base/TinyStoriesV2-GPT4-train.txt
+            sha256sum train.txt > train.sha256
+            ../bpe-encode vocab.bin train.txt train.tok
+            rm -f train.txt
+        fi
+        cat train.sha256; ls -l"
+    ;;
+launch)
+    name=$2
+    shift 2
+    nas "cd $W && mkdir -p runs/$name && dep=\$(cat last-task 2>/dev/null || true)
+        id=\$(pueue add --print-task-id --label n2d-llm-$name -w $W \${dep:+--after \$dep} -- \
+            python3 src/tools/llm/train_torch.py --run runs/$name --data data/train.tok \
+            --valid data/valid.tok --vocab data/vocab.bin $* '>' runs/$name/out.txt '2>&1')
+        echo \$id > last-task; echo queued task \$id"
+    ;;
+status)
+    nas "nvidia-smi --query-gpu=memory.used,utilization.gpu --format=csv,noheader
+        pueue status | grep -E 'n2d-llm|Id' || true
+        for f in $W/runs/*/out.txt; do echo == \$f; tail -n 3 \$f; done 2>/dev/null"
+    ;;
+get)
+    mkdir -p "$top/build/llm/gpu/$2"
+    nas "cd $W/runs/$2 && tar -cf - model.f16 log.csv out.txt" | tar -x -C "$top/build/llm/gpu/$2"
+    ls -l "$top/build/llm/gpu/$2"
+    ;;
+*)
+    sed -n 2,14p "$0"
+    exit 2
+    ;;
+esac

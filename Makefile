@@ -1,6 +1,6 @@
 # Top-level entry points. Heavy targets must be invoked as `tools/heavy timeout N make <target>`
 # by the caller; nothing in here calls tools/heavy.
-SUBDIRS := cc libc rom kernel fs net user desktop ports/doom rtl web tests
+SUBDIRS := cc libc rom kernel fs net user desktop user/llm ports/doom rtl web tests
 ACTIVE  := $(foreach d,$(SUBDIRS),$(if $(wildcard $(d)/Makefile),$(d)))
 
 PORT ?= 8000
@@ -34,6 +34,7 @@ image:
 	$(MAKE) -C ports/doom install
 	$(MAKE) -C cc all
 	$(MAKE) -f mk/world.mk T=$(CURDIR)/build/host/bin/ headers libs toolchain fs build/world/root/bin/mkfont
+	$(MAKE) -C user/llm install
 	cargo build --release -p n2d-emu
 	tools/demo/mkimage $(DEMO)
 

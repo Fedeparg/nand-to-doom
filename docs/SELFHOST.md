@@ -101,8 +101,8 @@ kernel with n2fs, n2net and the initrd with its test programs; the boot ROM; ini
 Doom is built when its sources are present. They are third party, so the repository and the demo image do not carry
 them; `tests/selfhost/run` puts the patched copy in `/usr/src/ports/doom/game` if `tools/third_party/fetch doomgeneric` has run.
 
-Out: the kernel's two test variants (`kernel-quick.elf`, `kernel-full.elf`: the same kernel with another initrd); the test
-suites; and everything in Rust, that is, the hardware language, the simulators and the emulator, which run on the host.
+Out: the language model (`/bin/llm` and its weights, `user/llm`), which `mk/world.mk` does not build yet; the kernel's two test
+variants (`kernel-quick.elf`, `kernel-full.elf`: the same kernel with another initrd); the test suites; and everything in Rust, that is, the hardware language, the simulators and the emulator, which run on the host.
 
 ## Limits
 
