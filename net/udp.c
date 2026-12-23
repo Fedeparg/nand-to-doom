@@ -51,7 +51,7 @@ void n2n_udp_input(struct n2net *n, uint32_t src, uint32_t dst, const uint8_t *i
     if (n2n_dns_input(n, src, sport, dport, p + UDP_HLEN, ulen - UDP_HLEN)) return;
     s = lookup(n, dst, dport, src, sport);
     if (!s) {
-        n2n_icmp_unreachable(n, 3, ip, get16(ip + 2));
+        n2n_icmp_error(n, 3, 3, ip, get16(ip + 2));
         return;
     }
     if (s->rd_shut || s->rxq_bytes + ulen + PKT_COST > RXQ_MAX) goto bad;

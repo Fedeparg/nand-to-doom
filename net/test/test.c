@@ -1420,6 +1420,49 @@ static void t_icmp_and_garbage(void)
     sim_free(&s);
 }
 
+/* ================================================================ fragments */
+
+/* An echo request in d: len bytes of ICMP in all. */
+static void echo_request(uint8_t *d, uint32_t len)
+{
+    uint32_t i;
+    memset(d, 0, 8);
+    d[0] = 8;
+    put32(d + 4, 0x12340001u);
+    for (i = 8; i < len; i++) d[i] = pattern(1, i);
+    put16(d + 2, n2n_fold(n2n_sum(0, d, len)));
+}
+
+/* No frame carries this much: it is what reassembly will hand over. The answer is cut
+ * to what fits in a frame (RFC 1122 3.2.2.6). */
+static void t_big_echo(void)
+{
+    struct sim s;
+    struct n2net_sock *a = peer_setup(&s, NULL);
+    static uint8_t d[20 + 8 + 4000];
+    const uint8_t *f = peer.f[0];
+
+    n2net_close(a);
+    d[0] = 0x45;
+    put16(d + 2, sizeof d);
+    d[8] = 64;
+    d[9] = PROTO_ICMP;
+    put32(d + 12, IP_B);
+    put32(d + 16, IP_A);
+    put16(d + 10, n2n_fold(n2n_sum(0, d, 20)));
+    echo_request(d + 20, 4008);
+    n2n_enter(s.h[0].n);
+    n2n_ip_input(s.h[0].n, d, sizeof d, 0);
+    n2n_leave(s.h[0].n);
+    sim_run(&s, 10);
+    EQ(peer.n, 1);
+    EQ(peer.len[0], 1514);
+    EQ(f[34], 0);
+    EQ(n2n_fold(n2n_sum(0, f + 34, 1480)), 0);
+    CHECK(memcmp(f + 38, d + 24, 1476) == 0);
+    sim_free(&s);
+}
+
 /* ================================================================ DHCP and DNS */
 
 struct dhcpd { int offers, requests, nak_next, silent; uint32_t last_dst, lease; };
@@ -1785,7 +1828,7 @@ int main(int argc, char **argv)
         T(refused_and_errors), T(listen_accept), T(eof_epipe_poll), T(loopback), T(udp_ping), T(arp),
         T(rto_backoff), T(fast_retransmit), T(segments_in), T(blind_attacks), T(ack_war), T(blind_ack), T(syn_flood), T(simultaneous),
         T(reset_every_state), T(nagle_sws), T(fin_and_window), T(icmp_and_garbage), T(zero_window), T(dead_peer),
-        T(time_wait_reuse), T(time_wait_limit), T(address_change), T(dhcp), T(dns), T(close_orders), T(bulk_configs),
+        T(big_echo), T(time_wait_reuse), T(time_wait_limit), T(address_change), T(dhcp), T(dns), T(close_orders), T(bulk_configs),
         T(bulk_no_memory), T(bulk_one_way), T(bulk),
     };
     unsigned i;

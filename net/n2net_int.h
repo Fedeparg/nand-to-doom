@@ -18,6 +18,7 @@ int memcmp(const void *a, const void *b, size_t n);
 #define IP_MTU 1500u
 #define FRAME_MAX (ETH_HLEN + IP_MTU)
 #define UDP_MAX (IP_MTU - IP_HLEN - UDP_HLEN)
+#define ICMP_MAX (IP_MTU - IP_HLEN - ICMP_HLEN)     /* data of an echo */
 
 #define ETYPE_IP 0x0800u
 #define ETYPE_ARP 0x0806u
@@ -229,7 +230,7 @@ int n2n_is_broadcast(const struct n2net *n, uint32_t ip);
 uint32_t n2n_route(const struct n2net *n, uint32_t dst);
 void n2n_loop_run(struct n2net *n);
 /* ICMP error about the received packet ip (header included, len bytes). */
-void n2n_icmp_unreachable(struct n2net *n, uint32_t code, const uint8_t *ip, uint32_t len);
+void n2n_icmp_error(struct n2net *n, uint32_t type, uint32_t code, const uint8_t *ip, uint32_t len);
 void n2n_ping_timers(struct n2net *n);
 
 /* udp.c */

@@ -93,13 +93,14 @@ static int icmp_send(struct n2net *n, uint32_t src, uint32_t dst, uint32_t type,
     return n2n_ip_output(n, src, dst, PROTO_ICMP, ICMP_HLEN + datalen);
 }
 
-/* Destination unreachable, with the header and 8 more bytes of the culprit;
- * never about broadcasts or other errors (RFC 1122 3.2.2), at most 50 a second. */
-void n2n_icmp_unreachable(struct n2net *n, uint32_t code, const uint8_t *ip, uint32_t len)
+/* With the header and 8 more bytes of the culprit; never about broadcasts or
+ * other errors (RFC 1122 3.2.2), at most 50 a second. */
+void n2n_icmp_error(struct n2net *n, uint32_t type, uint32_t code, const uint8_t *ip, uint32_t len)
 {
-    uint32_t src = get32(ip + 12), dst = get32(ip + 16);
-    uint32_t cut = min32(len, (ip[0] & 15u) * 4 + 8);
+    uint32_t src = get32(ip + 12), dst = get32(ip + 16), hl = (ip[0] & 15u) * 4;
+    uint32_t cut = min32(len, hl + 8);
 
+    if (ip[9] == PROTO_ICMP && (len <= hl || (ip[hl] != 0 && ip[hl] != 8))) return;
     if (n2n_is_broadcast(n, dst) || !n2n_route(n, src) || n2n_is_broadcast(n, src)) return;
     if (tdiff(n->now, n->icmp_err_at) >= 1000 || tdiff(n->now, n->icmp_err_at) < 0) {
         n->icmp_err_at = n->now;
@@ -108,7 +109,7 @@ void n2n_icmp_unreachable(struct n2net *n, uint32_t code, const uint8_t *ip, uin
     if (n->icmp_err_n >= 50) return;
     n->icmp_err_n++;
     memcpy(n->txbuf + L4_OFF + ICMP_HLEN, ip, cut);
-    icmp_send(n, dst, src, 3, code, 0, cut);
+    icmp_send(n, dst, src, type, code, 0, cut);
 }
 
 static void unreachable_received(struct n2net *n, uint32_t code, const uint8_t *q, uint32_t len)
@@ -159,8 +160,10 @@ static void icmp_input(struct n2net *n, uint32_t src, uint32_t dst, const uint8_
     }
     if (p[0] == 8 && p[1] == 0) {
         if (n2n_is_broadcast(n, dst) || n2n_is_broadcast(n, src) || !n2n_route(n, src)) return;
-        memcpy(n->txbuf + L4_OFF + ICMP_HLEN, p + ICMP_HLEN, len - ICMP_HLEN);
-        icmp_send(n, dst, src, 0, 0, get32(p + 4), len - ICMP_HLEN);
+        /* we make no fragments: of a longer one, only what fits returns (RFC 1122 3.2.2.6) */
+        len = min32(len - ICMP_HLEN, ICMP_MAX);
+        memcpy(n->txbuf + L4_OFF + ICMP_HLEN, p + ICMP_HLEN, len);
+        icmp_send(n, dst, src, 0, 0, get32(p + 4), len);
     } else if (p[0] == 0 && p[1] == 0) {
         ping_reply(n, src, get32(p + 4), len - ICMP_HLEN);
     } else if (p[0] == 3) {
@@ -170,10 +173,26 @@ static void icmp_input(struct n2net *n, uint32_t src, uint32_t dst, const uint8_
 
 /* ---- input ---- */
 
+/* A whole datagram, with a valid header of hl bytes, total bytes in all: perhaps more than any frame carries. */
+static void ip_deliver(struct n2net *n, const uint8_t *p, uint32_t hl, uint32_t total)
+{
+    uint32_t src = get32(p + 12), dst = get32(p + 16), len = total - hl;
+    const uint8_t *l4 = p + hl;
+
+    switch (p[9]) {
+    case PROTO_ICMP: icmp_input(n, src, dst, l4, len); break;
+    case PROTO_UDP: n2n_udp_input(n, src, dst, p, l4, len); break;
+    case PROTO_TCP:
+        if (n2n_is_broadcast(n, dst)) n->st.rx_dropped++;
+        else n2n_tcp_input(n, src, dst, l4, len);
+        break;
+    default: n2n_icmp_error(n, 3, 2, p, total);
+    }
+}
+
 void n2n_ip_input(struct n2net *n, const uint8_t *p, uint32_t len, int looped)
 {
     uint32_t hl, total, src, dst, proto;
-    const uint8_t *l4;
 
     if (len < IP_HLEN || (p[0] >> 4) != 4) goto bad;
     hl = (p[0] & 15u) * 4;
@@ -187,8 +206,6 @@ void n2n_ip_input(struct n2net *n, const uint8_t *p, uint32_t len, int looped)
     src = get32(p + 12);
     dst = get32(p + 16);
     proto = p[9];
-    l4 = p + hl;
-    len = total - hl;
     if (!looped) {
         if (n2n_is_local(n, src) || (dst >> 24) == 127 || src >= 0xe0000000u) goto bad;
         if (n2n_is_broadcast(n, src)) goto bad;
@@ -197,15 +214,7 @@ void n2n_ip_input(struct n2net *n, const uint8_t *p, uint32_t len, int looped)
         if (!n->ifc.ip && n->dhcp.state == DH_OFF) goto bad;
         if (n->ifc.ip && !n2n_is_local(n, dst) && !n2n_is_broadcast(n, dst)) goto bad;
     }
-    switch (proto) {
-    case PROTO_ICMP: icmp_input(n, src, dst, l4, len); break;
-    case PROTO_UDP: n2n_udp_input(n, src, dst, p, l4, len); break;
-    case PROTO_TCP:
-        if (n2n_is_broadcast(n, dst)) goto bad;
-        n2n_tcp_input(n, src, dst, l4, len);
-        break;
-    default: n2n_icmp_unreachable(n, 2, p, total);
-    }
+    ip_deliver(n, p, hl, total);
     return;
 bad:
     n->st.rx_dropped++;
@@ -219,7 +228,7 @@ int n2net_ping_start(struct n2net *n, uint32_t ip, uint32_t payload, uint32_t ti
     uint32_t src, k;
     struct ping *g;
 
-    if (payload > IP_MTU - IP_HLEN - ICMP_HLEN) return N2NET_EMSGSIZE;
+    if (payload > ICMP_MAX) return N2NET_EMSGSIZE;
     n2n_enter(n);
     r = N2NET_ENOBUFS;
     for (i = 0; i < PING_SLOTS; i++)
