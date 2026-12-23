@@ -223,7 +223,7 @@ static int pipe_read(struct file *f, u32 ubuf, u32 n)
 static int pipe_write(struct file *f, u32 ubuf, u32 n)
 {
     struct pipe *p = f->priv;
-    u32 done = 0;
+    u32 done = 0, told = 0;
     int r = 0;
 
     while (done < n) {
@@ -238,7 +238,10 @@ static int pipe_write(struct file *f, u32 ubuf, u32 n)
                 r = -N2D_EAGAIN;
                 break;
             }
-            if (done) pipe_changed(p);      /* let the reader make room */
+            /* Let the reader make room. Only for new data: two writers that wake each
+             * other for nothing would never let anybody else run. */
+            if (done > told) pipe_changed(p);
+            told = done;
             r = sleep_on(p);
             if (r < 0) break;
             continue;

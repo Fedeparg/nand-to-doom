@@ -2371,6 +2371,59 @@ static void t_pty(void)
     EQ(sys_read(p[0], b, 1), -N2D_EAGAIN);
 }
 
+/* Two blocked writers must not keep waking each other: nobody else would ever run. They write to
+ * w0 and w1; what they write comes out of r0 and r1. */
+static void two_writers(int w0, int w1, int r0, int r1)
+{
+    static u8 b[40000];
+    int w[2], r[2], pid[2], i, n, st;
+    u32 left = 2 * sizeof b;
+
+    w[0] = w0;
+    w[1] = w1;
+    r[0] = r0;
+    r[1] = r1;
+    memset(b, 'z', sizeof b);
+    for (i = 0; i < 2; i++) {
+        pid[i] = sys_fork();
+        if (pid[i] == 0) {
+            EQ(sys_write(w[i], b, sizeof b), sizeof b);
+            sys_exit(0);
+        }
+    }
+    msleep(50);                             /* both are blocked, and we are back */
+    for (i = 0; left > 0; i ^= 1) {
+        if (!(ready(r[i]) & N2D_POLLIN)) {
+            msleep(1);
+            continue;
+        }
+        n = sys_read(r[i], b, 3000);
+        CHECK(n > 0);
+        left -= (u32)n;
+    }
+    for (i = 0; i < 2; i++) {
+        EQ(sys_wait4(pid[i], &st, 0), pid[i]);
+        EQ(st, 0);
+    }
+}
+
+static void t_writers(void)
+{
+    int p[2], l, c, s;
+
+    EQ(sys_pipe2(p, 0), 0);
+    two_writers(p[1], p[1], p[0], p[0]);
+    EQ(sys_openpty(p, NULL), 0);
+    two_writers(p[1], p[1], p[0], p[0]);
+    l = local_to("writers", SYS_bind);
+    EQ(SC2(SYS_listen, l, 1), 0);
+    c = local_to("writers", SYS_connect);
+    CHECK(c >= 0);
+    s = SC3(SYS_accept, l, 0, 0);
+    CHECK(s >= 0);
+    two_writers(c, s, s, c);                /* each to the other */
+}
+
 /* ---- runner ---- */
 
 struct test { const char *name; void (*fn)(void); };
@@ -2386,7 +2439,7 @@ static const struct test tests[] = {
     T(disk), T(fb), T(audio), T(mnt),
     T(pipe), T(pipe_big), T(pipe_atomic), T(nonblock), T(poll),
     T(signal), T(signal_mask), T(signal_stack), T(kill_child), T(eintr), T(signal_regs), T(signal_fault), T(stop_cont), T(sigchld),
-    T(shm), T(local), T(pty),
+    T(shm), T(local), T(pty), T(writers),
     T(time), T(sleep_order), T(preempt),
     T(bad_pointers), T(partial_pointers), T(fuzz), T(mix)
 };

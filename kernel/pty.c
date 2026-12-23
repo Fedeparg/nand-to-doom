@@ -50,7 +50,7 @@ static int slave_write(struct file *f, u32 ubuf, u32 n)
 {
     struct pty *p = f->priv;
     u8 b[128];
-    u32 done = 0, i;
+    u32 done = 0, told = 0, i;
     int r = 0;
 
     while (done < n) {
@@ -64,7 +64,8 @@ static int slave_write(struct file *f, u32 ubuf, u32 n)
                 r = -N2D_EAGAIN;
                 break;
             }
-            out_changed(p);
+            if (done > told) out_changed(p);        /* as in pipe_write */
+            told = done;
             r = sleep_on(&p->obuf);
             if (r < 0) break;
             continue;
