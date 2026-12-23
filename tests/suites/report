@@ -22,6 +22,8 @@ SNAPSHOT = os.path.join(HERE, "results.json")
 # What no suite covers yet, so that its absence is not read as success.
 NOT_COVERED = [
     "riscv-arch-test 3.10.0 has no rv32 Zicsr or Sv32 tests; Sv32 is exercised by riscv-tests `-v-` and the kernel.",
+    "The long programs in lock-step on the circuit (`rtl/tests/long kernel|doom SECONDS`, several bounded runs "
+    "each) are not rows here: too long for a turn. What was last run is recorded in STATUS.md.",
 ]
 
 
