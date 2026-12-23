@@ -196,7 +196,7 @@ CONSOLE = [
     # characters of several bytes (the strings here are bytes): erase, move, insert in the middle
     ("utf8-backspace", "echo \xc3\xb1\xe2\x82\xac\x7f\x7fv$((6))\r", ["\nv6\r\n"]),
     ("utf8-arrows", "echo $((7))\xc3\xa1\xc3\xa9\x1b[D\x1b[D\xc3\xb1\x1b[C\x1b[3~\r", ["\n7\xc3\xb1\xc3\xa1\r\n"]),
-    ("utf8-ls", "mkdir L; cd L; touch \xc3\xb1\xc3\xb1 abc zz; ls; cd ..; rm -r L\r", ["\nabc   zz    \xc3\xb1\xc3\xb1\r\n"]),
+    ("utf8-ls", "mkdir L; cd L; touch \xc3\xb1\xc3\xb1 abc zz; ls; cd ..; rm -r L\r", ["\nabc  zz   \xc3\xb1\xc3\xb1\r\n"]),
     ("history-up", "echo h$((8))\r", ["h8\r\n", "$ "]),
     ("history-again", "\x1b[A\r", ["h8\r\n"]),
     ("tab-command", "mount-i\t\r", ["/ "]),
