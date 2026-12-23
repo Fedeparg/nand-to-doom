@@ -14,6 +14,7 @@ Updated by the orchestrator at every merge. A new session must be able to contin
 - Own userland (`user/`: init, a real `sh` with line editing/scripts/functions, ~55 utilities incl. grep/sed/find/diff/less, and our own `make`), linked with our `nld`: `tools/heavy timeout 590 make -C user test` (111 host differential cases vs dash/coreutils; 124 + 24 in-system cases on n2fs root under n2d-emu).
 - Own libm (`libc/math`, all C99 real functions except erf/gamma/fma; ≤ 1 ulp on sampled exact judge; table in `libc/math/ACCURACY.md`): `tools/heavy timeout 300 make -C libc/math check`. Link order: `libm.a libc.a librt.a`.
 - Own TCP/IP stack n2net + kernel sockets + emulator virtual gateway (10.0.2.2: DHCP, DNS, built-in HTTP, NAT to host sockets with `--net`): `make -C net check`; `tools/heavy timeout 590 make -C net test` (ASan, Linux TAP interop 37/37); in-system `nettest` inside `make -C kernel test`.
+- Emulator independently reviewed (`docs/reviews/emulator.md`): random-program differential against QEMU, 401 equal / 0 different: `tools/heavy timeout 600 tests/emu-diff/run 1 400`.
 - Own HDL "NHDL" (`docs/hdl/LANGUAGE.md`, `docs/hdl/TOOLS.md`): parser, checks, elaboration to NAND2+DFF+memory macros, `gate` and `fast` simulators (fast JITs to x86-64; ~0.9 MHz on a 50k-NAND design), `equiv`: `tools/heavy timeout 300 cargo test -p n2d-hdl --release`.
 - Own file system n2fs (journaled; 913k simulated power cuts, model-differential, corrupted-image fuzzing): `tools/heavy timeout 300 make -C fs check`. Format: `docs/contracts/FS.md`.
 - Own preprocessor `ncpp`: 10,215 differential tests vs GCC, 0 failed: `tools/heavy timeout 170 make -C cc/cpp check`; full: `tools/heavy timeout 400 make -C cc/cpp test`.
@@ -47,6 +48,7 @@ The 5-hour usage window was exhausted at ~02:00 on 2026-12-23 with 12 agents in 
 - GNU gcc/as/ld (Docker) build the kernel, ROM, `user/mini` and librt. `kernel/compat/std{int,def}.h` until libc headers land.
 
 ## Known problems
+- **Chip/emulator mismatch (being fixed)**: emulator now page-faults on non-leaf PTEs with D/A/U set (spec, QEMU); `rtl/core/core.nhdl` `pte_ok` still follows them. `make -C rtl check` does not cover it.
 - Doom in a real (headed) browser untested: first Esc probably releases pointer lock before reaching the game; nobody has listened to the audio/music.
 - Kernel lacks `link`, `chmod`, `utime`, `statfs`, process listing (follow-up in progress); `nld` writes outputs without the execute bit. Both block an in-system self-rebuild.
 - Chip: full kernel suite was run on the circuit but not in lock-step (longest lock-step kernel run: 44M records); random torture programs raise no external interrupts; riscv-arch-test not run; no write buffer (CPI ~5 with slow RAM + caches).
