@@ -372,24 +372,31 @@ static void count_use(int *v, void *ctx)
 void find_defs(struct ir_func *f, struct defs *d)
 {
     uint8_t *many = NEWN(&tmpmem, uint8_t, f->nvregs + 1);
-    struct block *b;
-    struct ins *i;
-    int k, v;
+    struct block *b, **blk;
+    struct ins *i, **def;
+    int k, v, *uses;
 
     d->cap = f->nvregs;
-    d->def = NEWN(&tmpmem, struct ins *, f->nvregs + 1);
-    d->blk = NEWN(&tmpmem, struct block *, f->nvregs + 1);
-    d->uses = NEWN(&tmpmem, int, f->nvregs + 1);
+    d->def = def = NEWN(&tmpmem, struct ins *, f->nvregs + 1);
+    d->blk = blk = NEWN(&tmpmem, struct block *, f->nvregs + 1);
+    d->uses = uses = NEWN(&tmpmem, int, f->nvregs + 1);
     for (b = f->blocks; b; b = b->next)
         for (i = b->first; i; i = i->next) {
-            for (k = 0, v = i->dst; k < 2; k++, v = i->dst2) {
-                if (v < 0)
-                    continue;
-                d->def[v] = many[v] ? NULL : i;
-                d->blk[v] = many[v] ? NULL : b;
+            for (k = 0, v = i->dst; k < 2 && v >= 0; k++, v = i->dst2) {
+                def[v] = many[v] ? NULL : i;
+                blk[v] = many[v] ? NULL : b;
                 many[v] = 1;
             }
-            ir_uses(i, count_use, d);
+            if (i->a >= 0)              /* ir_uses(), in line */
+                uses[i->a]++;
+            if (i->b >= 0)
+                uses[i->b]++;
+            if (i->op == IR_CALL || i->op == IR_PHI) {
+                int n = i->op == IR_CALL ? i->x.call->nargs : i->x.phi->n;
+                const int *args = i->op == IR_CALL ? i->x.call->args : i->x.phi->args;
+                for (k = 0; k < n; k++)
+                    uses[args[k]]++;
+            }
         }
 }
 
