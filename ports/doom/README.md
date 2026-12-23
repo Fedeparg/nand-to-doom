@@ -54,7 +54,7 @@ and saved games go to `/home/doom`.
 - Our files are N2D-C and are compiled with the strict flags. The game is C99 with a few GNU habits and is compiled
   with warnings off, `-fwrapv -fno-strict-aliasing`.
 
-It links with `nld` against `crt0.o`, `libc.a`, `libm.a` and `librt.a` only. GNU GCC is still the compiler (a crutch).
+It links against `crt0.o`, `libc.a`, `libm.a` and `librt.a` only. `TOOLCHAIN=` (`mk/toolchain.mk`) selects the compiler and linker, ours or GNU's.
 
 ### Patches
 
