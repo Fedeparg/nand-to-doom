@@ -554,6 +554,61 @@ static void t_commit_far(void)
     EQ(st, 0);
 }
 
+/* A new name for a file is a new record of it, larger if the name is longer. */
+static void long_name(char *b, int d, int k)
+{
+    u32 n;
+    snprint(b, 64, "/tmp/cm%d/%d-", d, k);
+    n = str_len(b);
+    memset(b + n, 'n', 240);
+    b[n + 240] = 0;
+}
+
+static void commit_rename(void)
+{
+    char from[128], to[320];
+    u32 len, i, before;
+    u8 *p = take_everything(&len);
+    int d, k;
+    before = kstat("pages_free");
+    for (d = 0; d < 5; d++)
+        for (k = 0; k < 100; k++) {
+            snprint(from, sizeof from, CM_NAME, d, k);
+            long_name(to, d, k);
+            sys_rename(from, to);
+        }
+    CHECK((int)(before - kstat("pages_free")) < 16);
+    for (i = 0; i < len; i += 4096) p[i] = 1;
+}
+
+static void t_commit_rename(void)
+{
+    char name[320];
+    int d, k, fd = 0, st;
+    for (d = 0; d < 5 && fd >= 0; d++) {
+        snprint(name, sizeof name, "/tmp/cm%d", d);
+        if (sys_mkdir(name) < 0) break;
+        for (k = 0; k < 100; k++) {
+            snprint(name, sizeof name, CM_NAME, d, k);
+            fd = sys_open(name, N2D_O_CREAT);
+            if (fd < 0) break;                  /* a small disk is full */
+            sys_close(fd);
+        }
+    }
+    st = in_child(commit_rename);
+    for (d = 0; d < 5; d++) {
+        for (k = 0; k < 100; k++) {
+            snprint(name, sizeof name, CM_NAME, d, k);
+            if (sys_unlink(name) == 0) continue;
+            long_name(name, d, k);
+            sys_unlink(name);
+        }
+        snprint(name, sizeof name, "/tmp/cm%d", d);
+        sys_rmdir(name);
+    }
+    EQ(st, 0);
+}
+
 /* Page tables are memory too: one page in each of many 4 MiB regions. */
 static void t_commit_tables(void)
 {
@@ -2613,7 +2668,8 @@ static const struct test tests[] = {
     T(ids), T(uname), T(unknown_syscall), T(sockets_absent), T(syscall_regs),
     T(bss_data), T(brk), T(faults), T(misaligned), T(mmap), T(mmap_file), T(mmap_shared),
     T(stack_growth), T(cow), T(cow_parent_first), T(cow_kernel_write), T(overcommit),
-    T(commit_readonly), T(commit_pipes), T(commit_files), T(commit_links), T(commit_far), T(commit_datagrams), T(commit_tables), T(prot_none), T(stop_blocked), T(long_calls),
+    T(commit_readonly), T(commit_pipes), T(commit_files), T(commit_links), T(commit_far), T(commit_rename),
+    T(commit_datagrams), T(commit_tables), T(prot_none), T(stop_blocked), T(long_calls),
     T(exit_status), T(wait), T(orphan), T(fork_storm), T(fork_exit_loop),
     T(exec_args), T(exec_errors), T(exec_mutated), T(shebang), T(exec_fds), T(exec_storm),
     T(file_io), T(big_file), T(open_errors), T(dirs), T(getdents), T(unlink_open), T(rename), T(link), T(attr), T(statfs), T(procinfo), T(fds), T(dev),
