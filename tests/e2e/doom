@@ -1,0 +1,227 @@
+#!/usr/bin/env python3
+"""doom [--site DIR] [--timebase HZ] [--picture OUT.png]: play Doom in the demo page.
+
+Boots the demo image (default build/demo) in headless Chrome, types `doom` at the shell and
+compares the canvas, pixel by pixel, with pictures drawn by the same game built for the host
+(build/host/ports/doom/doom-ref): the title page; a new game started from the menu with key
+events, whose untouched first seconds must be frames of the reference; and the last frame of a
+timed demo. Then walking and firing must change the picture, and sound must have been played.
+Prints frames presented per second (the game may present one twice: it moves at 35 Hz) and speed
+relative to real time.
+
+Without Doom in the image it says SKIP. Needs `make image`. Heavy (Chrome):
+tools/heavy timeout 400 tests/e2e/doom
+"""
+import argparse
+import base64
+import importlib.util
+import json
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from importlib.machinery import SourceFileLoader
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.dont_write_bytecode = True
+loader = SourceFileLoader("e2e_run", os.path.join(HERE, "run"))
+e2e = importlib.util.module_from_spec(importlib.util.spec_from_loader("e2e_run", loader))
+loader.exec_module(e2e)
+Failure, step, CONSOLE, ROOT = e2e.Failure, e2e.step, e2e.CONSOLE, e2e.ROOT
+
+TOTAL = 330  # seconds for the whole run
+OUT = os.path.join(ROOT, "build/e2e")
+REF = os.path.join(ROOT, "build/host/ports/doom/doom-ref")
+SIZE = 320 * 200 * 3
+DEMO_TIC = 700
+# What the user sees: the canvas itself, not the emulator's memory.
+CANVAS = """(() => {
+  const c = document.getElementById("screen");
+  if (c.width !== 320 || c.height !== 200) return `${c.width}x${c.height}`;
+  const d = c.getContext("2d").getImageData(0, 0, 320, 200).data;
+  let s = "";
+  for (let i = 0; i < d.length; i += 4) s += String.fromCharCode(d[i], d[i + 1], d[i + 2]);
+  return btoa(s);
+})()"""
+KEYS = {"Enter": 13, "Escape": 27, "ArrowUp": 38, "ArrowRight": 39, "ControlLeft": 17, "F10": 121, "KeyY": 89}
+
+
+def canvas(page):
+    """The 320x200 RGB bytes on the canvas, or None while it has another size."""
+    got = page.js(CANVAS)
+    return base64.b64decode(got) if got and len(got) > 100 else None
+
+
+def reference(wad, *args):
+    """What the host build draws; '@' in the arguments stands for the output file."""
+    with tempfile.TemporaryDirectory() as home:  # the game writes its configuration to the current directory
+        out = os.path.join(home, "out")
+        subprocess.run([REF, "-iwad", wad, "-mb", "24", "-nogui", *[out if a == "@" else a for a in args]],
+                       cwd=home, check=True, timeout=60, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        with open(out, "rb") as f:
+            return f.read()
+
+
+def hold(page, code, ms):
+    key = {"key": code, "code": code, "windowsVirtualKeyCode": KEYS[code]}
+    page.chrome.call("Input.dispatchKeyEvent", type="rawKeyDown", **key)
+    time.sleep(ms / 1000)
+    page.chrome.call("Input.dispatchKeyEvent", type="keyUp", **key)
+
+
+def press(page, code):
+    hold(page, code, 120)
+    time.sleep(0.4)
+
+
+def until(page, what, test, timeout):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        picture = canvas(page)
+        if picture and test(picture):
+            return picture
+        time.sleep(0.03)
+    raise Failure(f"timed out after {timeout} s waiting for {what}")
+
+
+class Meter:
+    """Frames presented and machine time against the browser's clock."""
+    NOW = "JSON.stringify([performance.now(), n2d.machine.frameSeq, n2d.machine.mtime, n2d.machine.timebase])"
+
+    def __init__(self, page):
+        self.page, self.start = page, json.loads(page.js(self.NOW))
+
+    def read(self, name):
+        a, b = self.start, json.loads(self.page.js(self.NOW))
+        seconds, machine = (b[0] - a[0]) / 1000, (b[2] - a[2]) / b[3]
+        percent = 100 * machine / seconds
+        print(f"   {name}: {(b[1] - a[1]) / seconds:.1f} fps, {percent:.0f} % of real time at {b[3] / 1e6:.0f} MHz "
+              f"({seconds:.1f} s; {self.page.js('document.getElementById(`speed`).textContent')})", flush=True)
+        return percent
+
+
+def scenario(page, url, wad, picture):
+    title = reference(wad, "-stopat", "100", "-shot", "@")[-SIZE:]
+    # A game that nobody touches, from the first tic; -skill 3 is the menu's default.
+    data = reference(wad, "-skill", "3", "-warp", "1", "1", "-stopat", "700", "-frames", "@")
+    frames = [data[i:i + SIZE] for i in range(0, len(data), SIZE)]
+    # The first pictures belong to the screen wipe or come before the level.
+    untouched = {f: i for i, f in reversed(list(enumerate(frames)))}
+    demo = reference(wad, "-timedemo", "demo1", "-stopat", str(DEMO_TIC), "-shot", "@")[-SIZE:]
+    step(f"references drawn ({len(untouched)} different frames of an untouched game)")
+
+    page.chrome.open(url)
+    e2e.boot(page)
+    if "doom" not in page.command("ls /bin").split():
+        print("SKIP: no doom in this image")
+        return
+    page.type("doom\n")
+    until(page, "the title page, equal to the reference", lambda p: p == title, 60)
+    step("title page equals the reference")
+
+    page.click_on("screen")
+    page.expect("the screen to have the focus", 'document.activeElement.id === "screen"', 5)
+    press(page, "Escape")
+    for _ in range(3):  # new game, first episode, default skill
+        press(page, "Enter")
+    seen = set()
+
+    def in_game(p):
+        if p in untouched:
+            seen.add(untouched[p])
+        return len(seen) >= 10
+    until(page, "ten different frames of a new game, equal to the reference", in_game, 30)
+    step(f"new game from the menu: {len(seen)} frames equal the reference's (numbers {min(seen)} to {max(seen)})")
+
+    meter = Meter(page)
+    hold(page, "ArrowUp", 700)
+    hold(page, "ControlLeft", 700)
+    walked = canvas(page)
+    if walked is None or walked in untouched:
+        raise Failure("walking and firing did not change the picture")
+    page.chrome.screenshot(os.path.join(OUT, "doom.png"))
+    if picture:
+        page.chrome.screenshot(picture)
+    hold(page, "ArrowRight", 350)
+    hold(page, "ArrowUp", 1300)
+    if canvas(page) in (None, walked):
+        raise Failure("the picture stopped changing")
+    step("walking and firing change the picture")
+    if meter.read("play") < 50:  # a floor only: how fast it is depends on what else the host runs
+        raise Failure("the page runs the machine at less than half of real time")
+
+    page.expect("sound", "n2d.audio.report?.audible > 0", 5)
+    report = json.loads(page.js("JSON.stringify(n2d.audio.report)"))
+    step(f"sound played by the browser: {report['played']:.0f} frames, {report['audible']:.0f} of them not silent, "
+         f"queue empty {report['dry']} times")
+
+    press(page, "F10")
+    mark = len(page.js(CONSOLE))
+    press(page, "KeyY")
+    page.expect("the shell prompt after quitting", f"{CONSOLE}.length > {mark} && {CONSOLE}.endsWith('$ ')", 20)
+    page.js("document.exitPointerLock()")  # a user presses Esc
+    page.expect("the mouse to be released", "!document.pointerLockElement", 5)
+    page.click_on("console")
+    if "back" not in page.command("echo back").split("\n"):
+        raise Failure("the shell does not answer after the game")
+    step("quit from the game to the shell")
+
+    page.type(f"doom -timedemo demo1 -stopat {DEMO_TIC}\n")
+    page.expect("the game's screen mode", 'document.getElementById("screen").width === 320', 30)
+    meter = Meter(page)
+    until(page, f"tic {DEMO_TIC} of demo 1, equal to the reference", lambda p: p == demo, 90)
+    meter.read("demo 1, every tic drawn (start-up included)")
+    page.expect("the prompt", f"{CONSOLE}.endsWith('$ ')", 10)
+    step(f"demo 1: the frame of tic {DEMO_TIC} equals the reference")
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--site", default=os.path.join(ROOT, "build/demo"))
+    p.add_argument("--timebase", type=int, help="instead of the page's default")
+    p.add_argument("--picture", help="also save the screenshot of the game here")
+    o = p.parse_args()
+    if not os.path.isfile(os.path.join(o.site, "disk.img")):
+        sys.exit(f"e2e: no demo image in {o.site}: run `make image` first")
+    third = os.environ.get("N2D_THIRD_PARTY") or os.path.join(os.path.dirname(subprocess.run(
+        ["git", "-C", ROOT, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+        check=True, capture_output=True, text=True).stdout.strip()), "third_party")
+    wad = os.path.join(third, "freedoom/freedoom1.wad")
+    if not os.path.isfile(REF) or not os.path.isfile(wad):
+        print("SKIP e2e doom: no reference build or no game data")
+        return 0
+    os.makedirs(OUT, exist_ok=True)
+
+    def too_long(*_):
+        raise Failure(f"the run exceeded {TOTAL} s")
+
+    signal.signal(signal.SIGALRM, too_long)
+    signal.alarm(TOTAL)
+    server = chrome = page = None
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
+        try:
+            server, url = e2e.serve(o.site)
+            chrome = e2e.Chrome(profile, TOTAL)
+            page = e2e.Page(chrome)
+            scenario(page, url + (f"?timebase={o.timebase}" if o.timebase else ""), wad, o.picture)
+        except (Failure, TimeoutError, RuntimeError, subprocess.SubprocessError) as error:
+            print(f"FAIL {error}", flush=True)
+            signal.alarm(20)
+            if page and chrome.session:
+                print("---- console ----\n" + str(page.js(CONSOLE))[-2000:])
+                chrome.screenshot(os.path.join(OUT, "doom-failure.png"))
+            return 1
+        finally:
+            if chrome:
+                chrome.close()
+            if server:
+                server.kill()
+                server.wait()
+    print("e2e doom: PASS")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

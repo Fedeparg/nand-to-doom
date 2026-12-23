@@ -21,7 +21,7 @@ module Finisher(port regs: flip RegPort<12>, out halted: bit, out status: bits<3
 }
 
 // Constants describing the machine; `rtc` is the Unix time at reset.
-module SysInfo<RAM_SIZE: nat = 0x0800_0000, TIMEBASE_HZ: nat = 50000000>(port regs: flip RegPort<12>, in rtc: bits<64>) {
+module SysInfo<RAM_SIZE: nat = 0x0800_0000, TIMEBASE_HZ: nat = 100000000>(port regs: flip RegPort<12>, in rtc: bits<64>) {
   regs.rdata = match regs.addr {
     0x00 => 0x3144_324e,
     0x04 => 1,

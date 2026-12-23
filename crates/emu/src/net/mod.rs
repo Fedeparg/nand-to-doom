@@ -7,8 +7,8 @@
 //!
 //! With a `Host` (native builds, not in deterministic mode) the gateway is also a user-mode NAT:
 //! it terminates the guest's TCP connections itself and relays the bytes through ordinary host
-//! sockets, and forwards UDP. Port P of 10.0.2.2 is then port P of the host's loopback interface,
-//! except for the built-in services.
+//! sockets, and forwards UDP. It only goes where `HostAccess` says, by default nowhere: a listed
+//! port P of 10.0.2.2 is port P of the host's loopback interface, except for the built-in services.
 mod http;
 mod tcp;
 #[cfg(not(target_arch = "wasm32"))]
@@ -75,7 +75,11 @@ struct Link {
 }
 
 impl Link {
+    /// Dropped if the guest is not taking the ones before, as on any full link.
     fn frame(&mut self, now: u64, dst: [u8; 6], ethertype: u16, payload: &[u8]) {
+        if self.out.len() >= MAX_FRAMES {
+            return;
+        }
         let mut f = Vec::with_capacity(14 + payload.len());
         f.extend(dst);
         f.extend(MAC);
@@ -144,6 +148,7 @@ pub struct Gateway {
     link: Link,
     flows: BTreeMap<FlowId, (Flow, App)>,
     host: Option<Host>,
+    access: HostAccess,
     /// Ticks of `mtime` per millisecond.
     ms: u64,
     /// Earliest time at which `run` has something to do without new frames.
@@ -153,13 +158,33 @@ pub struct Gateway {
 const NEVER: u64 = u64::MAX;
 /// A guest that opens connections without end does not exhaust the host.
 const MAX_FLOWS: usize = 256;
+/// Nor does one that provokes answers and never receives them.
+const MAX_FRAMES: usize = 1024;
+
+/// What the guest may reach through the host's sockets.
+#[derive(Clone, Default, Debug)]
+pub struct HostAccess {
+    /// Ports of the host's 127.0.0.1, TCP and UDP, that 10.0.2.2 forwards.
+    pub ports: Vec<u16>,
+    /// Everything the host can reach by its network, and names resolved by the host.
+    pub lan: bool,
+}
+
+impl HostAccess {
+    fn any(&self) -> bool {
+        self.lan || !self.ports.is_empty()
+    }
+    fn allows(&self, addr: u32, port: u16) -> bool {
+        if addr == GATEWAY { self.ports.contains(&port) } else { self.lan && routable(addr) }
+    }
+}
 
 impl Gateway {
-    /// `nat`: also give access to the host's network (ignored in builds that have none).
-    pub fn new(timebase: u32, nat: bool) -> Gateway {
+    /// `access` is ignored in builds without a host network.
+    pub fn new(timebase: u32, access: HostAccess) -> Gateway {
         let ms = (timebase as u64 / 1000).max(1);
         let link = Link { guest_mac: [0xff; 6], out: VecDeque::new(), delay: ms / 10 + 1, ident: 1 };
-        Gateway { link, flows: BTreeMap::new(), host: if nat { Host::new() } else { None }, ms, next: NEVER }
+        Gateway { link, flows: BTreeMap::new(), host: if access.any() { Host::new() } else { None }, access, ms, next: NEVER }
     }
 
     /// Back to the state after `new`: connections and frames in flight are lost.
@@ -318,7 +343,7 @@ impl Gateway {
         if dst == (GATEWAY, 53) {
             let Some((name, kind)) = dns_question(data) else { return };
             let known = NAMES.contains(&name.as_str());
-            match &mut self.host {
+            match self.host.as_mut().filter(|_| self.access.lan) {
                 Some(h) if !known && kind == 1 && !name.ends_with(".n2d") => {
                     h.resolve(src, dst, data.to_vec(), name);
                 }
@@ -332,7 +357,7 @@ impl Gateway {
             return;
         }
         let sent = match &mut self.host {
-            Some(h) if routable(dst.0) => h.send_udp(src, dst, data),
+            Some(h) if self.access.allows(dst.0, dst.1) => h.send_udp(src, dst, data),
             _ => false,
         };
         if !sent {
@@ -357,7 +382,7 @@ impl Gateway {
             Some(App::Http(http::Server::default()))
         } else {
             match &mut self.host {
-                Some(h) if routable(dst) => h.connect(dst, id.port).map(App::Relay),
+                Some(h) if self.access.allows(dst, id.port) => h.connect(dst, id.port).map(App::Relay),
                 _ => None,
             }
         };
@@ -375,9 +400,16 @@ impl Gateway {
     }
 }
 
-/// Can the host's network be of any use for this address?
+/// Addresses outside 169.254.0.0/16 where cloud providers serve credentials to their machines.
+const METADATA: [u32; 3] = [ip(100, 100, 100, 200), ip(168, 63, 129, 16), ip(192, 0, 0, 192)];
+
+/// Is it an address of some other machine that the guest may know about? Not our own network, the
+/// host itself (0/8, 127/8), link-local, metadata, multicast or reserved addresses.
 fn routable(a: u32) -> bool {
-    a == GATEWAY || ((a ^ GATEWAY) & NETMASK != 0 && a >> 24 != 0 && a >> 24 != 127 && a < ip(224, 0, 0, 0))
+    (a ^ GATEWAY) & NETMASK != 0
+        && !matches!(a >> 24, 0 | 127 | 224..)
+        && a >> 16 != ip(0, 0, 169, 254)
+        && !METADATA.contains(&a)
 }
 
 // ---------------------------------------------------------------- DHCP (RFC 2131)

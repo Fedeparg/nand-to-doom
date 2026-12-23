@@ -26,16 +26,16 @@ static void put(struct out *o, const char *p, size_t n)
     o->len += n;
 }
 
-static void num(struct out *o, const char *fmt, long v)
+static void num(struct out *o, const char *fmt, long long v)
 {
     char buf[32];
     put(o, buf, (size_t)snprintf(buf, sizeof buf, fmt, v));
 }
 
 /* ISO 8601 week number and week-based year */
-static int iso_week(const struct tm *tm, long *year)
+static int iso_week(const struct tm *tm, long long *year)
 {
-    long y = (long)tm->tm_year + 1900;
+    long long y = (long long)tm->tm_year + 1900;
     int wd = (tm->tm_wday + 6) % 7;          /* Monday = 0 */
     int thu = tm->tm_yday - wd + 3;          /* yday of this week's Thursday */
 
@@ -52,7 +52,7 @@ static int iso_week(const struct tm *tm, long *year)
 
 static void convert(struct out *o, char c, const struct tm *tm)
 {
-    long year = (long)tm->tm_year + 1900, iso_year;
+    long long year = (long long)tm->tm_year + 1900, iso_year;
     int h12 = tm->tm_hour % 12 ? tm->tm_hour % 12 : 12;
     const char *wd = tm->tm_wday >= 0 && tm->tm_wday < 7 ? wdays[tm->tm_wday] : "?";
     const char *mo = tm->tm_mon >= 0 && tm->tm_mon < 12 ? months[tm->tm_mon] : "?";
@@ -64,32 +64,32 @@ static void convert(struct out *o, char c, const struct tm *tm)
     case 'b': case 'h': put(o, mo, strnlen(mo, 3)); break;
     case 'B': put(o, mo, strlen(mo)); break;
     case 'c': sub = "%a %b %e %H:%M:%S %Y"; break;
-    case 'C': num(o, "%02ld", year / 100); break;
-    case 'd': num(o, "%02ld", tm->tm_mday); break;
+    case 'C': num(o, "%02lld", year / 100); break;
+    case 'd': num(o, "%02lld", tm->tm_mday); break;
     case 'D': case 'x': sub = "%m/%d/%y"; break;
-    case 'e': num(o, "%2ld", tm->tm_mday); break;
+    case 'e': num(o, "%2lld", tm->tm_mday); break;
     case 'F': sub = "%Y-%m-%d"; break;
-    case 'g': iso_week(tm, &iso_year); num(o, "%02ld", iso_year % 100); break;
-    case 'G': iso_week(tm, &iso_year); num(o, "%ld", iso_year); break;
-    case 'H': num(o, "%02ld", tm->tm_hour); break;
-    case 'I': num(o, "%02ld", h12); break;
-    case 'j': num(o, "%03ld", tm->tm_yday + 1); break;
-    case 'm': num(o, "%02ld", tm->tm_mon + 1); break;
-    case 'M': num(o, "%02ld", tm->tm_min); break;
+    case 'g': iso_week(tm, &iso_year); num(o, "%02lld", iso_year % 100); break;
+    case 'G': iso_week(tm, &iso_year); num(o, "%lld", iso_year); break;
+    case 'H': num(o, "%02lld", tm->tm_hour); break;
+    case 'I': num(o, "%02lld", h12); break;
+    case 'j': num(o, "%03lld", tm->tm_yday + 1); break;
+    case 'm': num(o, "%02lld", tm->tm_mon + 1); break;
+    case 'M': num(o, "%02lld", tm->tm_min); break;
     case 'n': put(o, "\n", 1); break;
     case 'p': put(o, tm->tm_hour < 12 ? "AM" : "PM", 2); break;
     case 'r': sub = "%I:%M:%S %p"; break;
     case 'R': sub = "%H:%M"; break;
-    case 'S': num(o, "%02ld", tm->tm_sec); break;
+    case 'S': num(o, "%02lld", tm->tm_sec); break;
     case 't': put(o, "\t", 1); break;
     case 'T': case 'X': sub = "%H:%M:%S"; break;
-    case 'u': num(o, "%ld", tm->tm_wday ? tm->tm_wday : 7); break;
-    case 'U': num(o, "%02ld", (tm->tm_yday + 7 - tm->tm_wday) / 7); break;
-    case 'V': num(o, "%02ld", iso_week(tm, &iso_year)); break;
-    case 'w': num(o, "%ld", tm->tm_wday); break;
-    case 'W': num(o, "%02ld", (tm->tm_yday + 7 - (tm->tm_wday + 6) % 7) / 7); break;
-    case 'y': num(o, "%02ld", (year % 100 + 100) % 100); break;
-    case 'Y': num(o, "%ld", year); break;
+    case 'u': num(o, "%lld", tm->tm_wday ? tm->tm_wday : 7); break;
+    case 'U': num(o, "%02lld", (tm->tm_yday + 7 - tm->tm_wday) / 7); break;
+    case 'V': num(o, "%02lld", iso_week(tm, &iso_year)); break;
+    case 'w': num(o, "%lld", tm->tm_wday); break;
+    case 'W': num(o, "%02lld", (tm->tm_yday + 7 - (tm->tm_wday + 6) % 7) / 7); break;
+    case 'y': num(o, "%02lld", (year % 100 + 100) % 100); break;
+    case 'Y': num(o, "%lld", year); break;
     case 'z': put(o, "+0000", 5); break;
     case 'Z': put(o, "UTC", 3); break;
     case '%': put(o, "%", 1); break;

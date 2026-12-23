@@ -17,8 +17,14 @@ static int sink_write(struct file *f, u32 ubuf, u32 n)
 
 static int zero_read(struct file *f, u32 ubuf, u32 n)
 {
+    u32 done, c;
     (void)f;
-    return zero_user(ubuf, n) < 0 ? -N2D_EFAULT : (int)n;
+    for (done = 0; done < n; done += c) {
+        c = min_u32(n - done, 65536);
+        if (done && breathe() < 0) break;
+        if (zero_user(ubuf + done, c) < 0) return -N2D_EFAULT;
+    }
+    return (int)done;
 }
 
 int random_to_user(u32 ubuf, u32 n)
@@ -27,6 +33,7 @@ int random_to_user(u32 ubuf, u32 n)
     u32 done = 0;
     while (done < n) {
         u32 c = min_u32(n - done, sizeof b);
+        if (done && done % 4096 == 0 && breathe() < 0) break;
         random_bytes(b, c);
         if (copy_to_user(ubuf + done, b, c) < 0) return done ? (int)done : -N2D_EFAULT;
         done += c;

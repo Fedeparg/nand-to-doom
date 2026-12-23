@@ -1,9 +1,10 @@
-/* Sound effects: a software mixer for the samples of the WAD.
+/* Sound effects: a software mixer for the samples of the WAD; and the glue
+ * between the game and the synthesizer of n2d_music.c.
  *
  * A sound lump is { u16 format = 3, u16 rate, u32 length } followed by unsigned
  * 8-bit mono samples; the first and last 16 of them are padding. Every channel
  * steps through its samples in 16.16 fixed point (no interpolation) and is
- * added to a stereo buffer. There is no music: the music module is silent. */
+ * added to a stereo buffer, and so is the music. */
 #include <stdio.h>
 #include <string.h>
 
@@ -14,6 +15,7 @@
 #include "m_misc.h"
 #include "w_wad.h"
 #include "z_zone.h"
+#include "n2d_music.h"
 #include "n2d_sound.h"
 
 #define RATE 22050
@@ -89,6 +91,7 @@ void n2d_sound_pump(void)
         memset(acc, 0, sizeof acc);
         for (i = 0; i < CHANNELS; i++)
             if (chan[i].pos) mix_channel(i, acc, n);
+        n2d_music_mix(acc, n);
         for (i = 0; i < 2 * n; i++) out[i] = (short)limit(acc[i]);
         for (i = 0; i < 2 * n; i += 2) n2d_sound_audible += (out[i] | out[i + 1]) != 0;
         n2d_sound_frames += (unsigned int)n;
@@ -166,17 +169,39 @@ sound_module_t DG_sound_module = {
     snd_params, snd_start, snd_stop, snd_playing, NULL
 };
 
-/* ---- music: silent ---- */
+/* ---- music ---- */
 
-static boolean mus_init(void) { return true; }
-static void mus_nothing(void) { }
-static void mus_volume(int v) { (void)v; }
-static void *mus_register(void *data, int len) { (void)len; return data; }
-static void mus_unregister(void *h) { (void)h; }
-static void mus_play(void *h, boolean looping) { (void)h; (void)looping; }
-static boolean mus_playing(void) { return false; }
+/* The game has one song at a time; its data stays in memory until it is unregistered. */
+static const byte *mus_data;
+static unsigned int mus_size;
+
+static boolean mus_init(void)
+{
+    n2d_music_init(RATE);
+    return true;
+}
+static void mus_pause(void) { n2d_music_pause(1); }
+static void mus_resume(void) { n2d_music_pause(0); }
+static void *mus_register(void *data, int len)
+{
+    mus_data = data;
+    mus_size = (unsigned int)len;
+    return data;
+}
+static void mus_unregister(void *h)
+{
+    (void)h;
+    n2d_music_stop();
+    mus_data = NULL;
+}
+static void mus_play(void *h, boolean looping)
+{
+    (void)h;
+    if (mus_data) n2d_music_start(mus_data, mus_size, looping);
+}
+static boolean mus_playing(void) { return n2d_music_playing() != 0; }
 
 music_module_t DG_music_module = {
-    sfx_devices, arrlen(sfx_devices), mus_init, mus_nothing, mus_volume, mus_nothing, mus_nothing,
-    mus_register, mus_unregister, mus_play, mus_nothing, mus_playing, NULL
+    sfx_devices, arrlen(sfx_devices), mus_init, n2d_music_stop, n2d_music_volume, mus_pause, mus_resume,
+    mus_register, mus_unregister, mus_play, n2d_music_stop, mus_playing, NULL
 };

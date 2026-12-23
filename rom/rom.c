@@ -45,6 +45,26 @@ static u8 byte(struct disk *d, u32 off) { return (u8)(word(d, off & ~3u) >> (8 *
 /* ELF32: e_ident 0, e_type/e_machine 16, e_entry 24, e_phoff 28,
  * e_phentsize/e_phnum 42/44. Program header: type 0, offset 4, vaddr 8,
  * paddr 12, filesz 16, memsz 20. */
+
+/* Checks the program header at h, or loads its segment. The segment must end by
+ * limit: the 64 KiB above it hold our stack. */
+static int segment(struct disk *d, u32 h, u32 bytes, u32 limit, int load)
+{
+    u32 off = word(d, h + 4), pa = word(d, h + 12), filesz = word(d, h + 16), memsz = word(d, h + 20), k = 0;
+    if (word(d, h) != 1 || memsz == 0) return 1;
+    /* GNU ld makes a segment of just the ELF headers below the first page. */
+    if (pa < N2D_RAM_BASE) return 1;
+    if (filesz > memsz || pa >= limit || memsz > limit - pa || off > bytes || filesz > bytes - off) return 0;
+    if (!load) return 1;
+    if (((off | pa) & 3) == 0)
+        for (; k + 4 <= filesz; k += 4) *(u32 *)(pa + k) = word(d, off + k);
+    for (; k < filesz; k++) *(u8 *)(pa + k) = byte(d, off + k);
+    for (; k < memsz && ((pa + k) & 3); k++) *(u8 *)(pa + k) = 0;
+    for (; k + 4 <= memsz; k += 4) *(u32 *)(pa + k) = 0;
+    for (; k < memsz; k++) *(u8 *)(pa + k) = 0;
+    return 1;
+}
+
 unsigned int rom_load(void)
 {
     struct disk d;
@@ -67,24 +87,14 @@ unsigned int rom_load(void)
     phoff = word(&d, 28);
     phnum = word(&d, 44) & 0xffff;
     if ((phoff & 3) || (word(&d, 40) >> 16) != 32) goto bad;
+    if ((entry & 3) || entry < N2D_RAM_BASE || entry >= ram_end) goto bad;
 
-    for (i = 0; i < phnum; i++) {
-        u32 h = phoff + i * 32;
-        u32 off = word(&d, h + 4), pa = word(&d, h + 12), filesz = word(&d, h + 16), memsz = word(&d, h + 20), k = 0;
-        if (word(&d, h) != 1 || memsz == 0) continue;
-        /* GNU ld makes a segment of just the ELF headers below the first page. */
-        if (pa < N2D_RAM_BASE) continue;
-        /* the top 64 KiB hold our stack */
-        if (filesz > memsz || pa >= ram_end || memsz > ram_end - 0x10000 - pa || off > bytes || filesz > bytes - off)
-            goto bad;
-        if (((off | pa) & 3) == 0)
-            for (; k + 4 <= filesz; k += 4) *(u32 *)(pa + k) = word(&d, off + k);
-        for (; k < filesz; k++) *(u8 *)(pa + k) = byte(&d, off + k);
-        for (; k < memsz && ((pa + k) & 3); k++) *(u8 *)(pa + k) = 0;
-        for (; k + 4 <= memsz; k += 4) *(u32 *)(pa + k) = 0;
-        for (; k < memsz; k++) *(u8 *)(pa + k) = 0;
-    }
-    if (d.failed || entry < N2D_RAM_BASE || entry >= ram_end) goto bad;
+    /* Check everything first: the fallback is a kernel already in memory. */
+    for (i = 0; i < phnum; i++)
+        if (!segment(&d, phoff + i * 32, bytes, ram_end - 0x10000, 0)) goto bad;
+    if (d.failed) goto bad;
+    for (i = 0; i < phnum; i++) segment(&d, phoff + i * 32, bytes, ram_end - 0x10000, 1);
+    if (d.failed) goto bad;
     return entry;
 bad:
     puts_uart("rom: bad kernel image\n");

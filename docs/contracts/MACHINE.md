@@ -32,7 +32,7 @@ SiFive PLIC/CLINT register layouts, NS16550A.
 This is what makes the circuit and the fast emulator comparable instruction by instruction, and Doom demos reproducible.
 
 - `mtime` **increments by exactly 1 for every retired instruction**. `mcycle` ≡ `minstret` ≡ low bits of the same count as written by software rules; `time` CSR reads `mtime`. An instruction that traps does not retire (and `ecall`/`ebreak` do not retire).
-- `mtime` is read-only (CLINT writes to it are ignored). Nominal frequency `SYSINFO.TIMEBASE_HZ` (default 50 MHz): a host running in real time throttles to that many instructions per second.
+- `mtime` is read-only (CLINT writes to it are ignored). Nominal frequency `SYSINFO.TIMEBASE_HZ` (default 100 MHz): a host running in real time throttles to that many instructions per second.
 - **WFI**: retires normally. If afterwards no interrupt is pending in `mip & mie`, the machine is *idle*: `mtime` advances with no instructions retiring until `mip & mie != 0`. In the circuit, `mtime` then counts clock cycles; in the emulator it jumps to the next event time (earliest of `mtimecmp`, `stimecmp`, the next device event). Both give the same `mtime` at wake-up. WFI with TW=1 from S/U traps per spec.
 - **Interrupt sampling point**: after an instruction retires and `mtime`/device state are updated, if an interrupt is pending and enabled it is taken *before the next instruction retires*. So the trap happens at an exact, reproducible instruction boundary.
 - **Every device behaviour that depends on time is a pure function of `mtime`** (vblank, audio consumption). External inputs (keys, mouse, UART RX, network frames) are *events stamped with an `mtime` value*; they become visible to the guest when `mtime` reaches the stamp. In deterministic mode they come from an event script; in real-time mode the host stamps them with the current `mtime`.
@@ -98,7 +98,7 @@ Event word: bits 31:24 = type. `KEY_DOWN`=1 / `KEY_UP`=2: bits 15:0 = USB HID ke
 ### NET — Ethernet frames
 `MAC_LO` (bytes 0–3), `MAC_HI` (bytes 4–5) (RO; default 52:54:00:12:34:56), `TX_LEN` (WO: transmits the first *n* bytes of the TX buffer at +0x800; 14 ≤ n ≤ 1514),
 `RX_LEN` (RO: length of the frame currently in the RX buffer at `N2D_NET_RX_BASE`, 0 = none), `RX_ACK` (WO: drop the current frame and load the next queued one),
-`CTRL` (bit0 = RX interrupt enable; level: `RX_LEN > 0`). Frames carry no FCS. Host RX queue: 64 frames, overflow drops.
+`CTRL` (bit0 = RX interrupt enable; level: `RX_LEN > 0`). Frames carry no FCS. Host RX queue: 64 frames besides the one in the buffer, overflow drops.
 
 ## 5. Boot
 
@@ -140,6 +140,9 @@ orchestrator decides and records it in `DECISIONS.md`. Never silently diverge.
 - **Periodic devices**: vblank and audio consumption happen when `mtime` is a non-zero multiple of the period (first vblank at one period, not at 0).
 - **Fault priority**: misaligned beats page/access fault. LR/SC/AMO addressed to a device is an access fault. SC translates its address (and can fault) before checking the reservation. WFI in U mode is always an illegal instruction.
 - **WARL**: writing MPP=2 keeps the old value; `mtvec`/`stvec` bit 1 reads 0; `medeleg` writable mask 0xB3FF; `mideleg` writable mask 0x222.
-- **Trace**: store addresses are virtual; store values print 8 hex digits; AMO and successful SC print the register part then the memory part. A trap consumes one unit of a host run budget but no `mtime` tick.
+- **Trace**: store addresses are virtual; store values print 8 hex digits; AMO and successful SC print the register part then the memory part. Traps take no `mtime` tick. An exception consumes one unit of a host run budget (so that a trap loop returns to the host); entering an interrupt consumes none.
+- **Fences and lock-step**: normative is the RISC-V rule: a changed PTE is certain to be seen only after `SFENCE.VMA` (a write that changes `satp` also flushes on this machine); until then the old translation, the new one, or either in turn may be used. TLB sizes are not part of the contract and differ (emulator: 1024 data + 256 fetch entries per mode; chip: 16 + 16), so traces are only comparable for programs that execute the fence before using a changed translation. An unfenced difference is a bug in the program, not in a machine.
+- **STIP and STCE**: `mip.STIP` has a software bit, writable only while STCE = 0. Setting STCE hides it and keeps its value; clearing STCE makes it visible again, unchanged. Writing `stimecmp` never touches it.
+- **NET receive capacity**: 64 frames queued plus the one in the RX buffer (65 in all); a frame that arrives beyond that is dropped.
 - **Host interface additions** (WASM.md): `n2d_set_rtc(lo, hi)`; `n2d_run`'s budget counts `mtime` ticks including idle time; `n2d_audio_read` returns only real frames; `n2d_fb_*` return the snapshot taken at the last present.
 - **QEMU differences the kernel must tolerate**: 10 MHz timebase, misaligned accesses succeed there.

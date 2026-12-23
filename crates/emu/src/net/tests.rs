@@ -14,8 +14,11 @@ struct Lan {
 }
 
 impl Lan {
-    fn new(nat: bool) -> Lan {
-        Lan { g: Gateway::new(HZ, nat), now: 1000, lose: 0, count: 0 }
+    fn new() -> Lan {
+        Lan::with(HostAccess::default())
+    }
+    fn with(access: HostAccess) -> Lan {
+        Lan { g: Gateway::new(HZ, access), now: 1000, lose: 0, count: 0 }
     }
     fn lost(&mut self) -> bool {
         self.count += 1;
@@ -167,7 +170,7 @@ fn fetch(lan: &mut Lan, port: u16, to: (u32, u16), request: &[u8], slow: bool) -
 
 #[test]
 fn arp_and_ping() {
-    let mut l = Lan::new(false);
+    let mut l = Lan::new();
     let mut q = vec![0, 1, 8, 0, 6, 4, 0, 1];
     q.extend(GMAC);
     q.extend(GUEST.to_be_bytes());
@@ -191,7 +194,7 @@ fn arp_and_ping() {
 
 #[test]
 fn dhcp_leases_the_address() {
-    let mut l = Lan::new(false);
+    let mut l = Lan::new();
     let mut m = vec![0; 240];
     m[..3].copy_from_slice(&[1, 1, 6]);
     m[4..8].copy_from_slice(&[9, 8, 7, 6]);
@@ -215,7 +218,7 @@ fn dhcp_leases_the_address() {
 
 #[test]
 fn dns_names() {
-    let mut l = Lan::new(false);
+    let mut l = Lan::new();
     let mut ask = |name: &[u8], kind: u8| {
         let mut q = vec![1, 2, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0];
         q.extend(name);
@@ -233,7 +236,7 @@ fn dns_names() {
 
 #[test]
 fn web_server() {
-    let mut l = Lan::new(false);
+    let mut l = Lan::new();
     for lose in [0, 7, 3] {
         l.lose = lose;
         let mut port = 1000 + lose as u16 * 100;
@@ -263,7 +266,7 @@ fn web_server() {
 #[test]
 fn big_answers_survive_loss_and_slow_readers() {
     for (i, (lose, slow)) in [(0, false), (10, false), (4, false), (0, true), (9, true)].into_iter().enumerate() {
-        let mut l = Lan::new(false);
+        let mut l = Lan::new();
         l.lose = lose;
         let n = if slow { 50_000 } else { 400_000 };
         let r = fetch(&mut l, 2000 + i as u16, (GATEWAY, 80), format!("GET /pattern/{n} HTTP/1.0\r\n\r\n").as_bytes(), slow);
@@ -277,7 +280,7 @@ fn big_answers_survive_loss_and_slow_readers() {
 
 #[test]
 fn the_rest_is_refused() {
-    let mut l = Lan::new(false);
+    let mut l = Lan::new();
     assert_eq!(fetch(&mut l, 1, (GATEWAY, 81), b"", false), Err("reset"));
     assert_eq!(fetch(&mut l, 1, (ip(1, 2, 3, 4), 80), b"", false), Err("reset"));
     l.send_udp((GUEST, 9), (GATEWAY, 9), b"x");
@@ -288,7 +291,7 @@ fn the_rest_is_refused() {
 /// Frames of noise and damaged frames must not panic.
 #[test]
 fn garbage() {
-    let mut l = Lan::new(false);
+    let mut l = Lan::new();
     let mut x = 1u32;
     let mut rnd = |n: u32| {
         x ^= x << 13;
@@ -342,9 +345,11 @@ fn garbage() {
 #[test]
 fn relay_to_the_host() {
     use std::io::{Read, Write};
-    let mut l = Lan::new(true);
     let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = server.local_addr().unwrap().port();
+    let u = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let to = (GATEWAY, u.local_addr().unwrap().port());
+    let mut l = Lan::with(HostAccess { ports: vec![port, to.1], lan: true });
     let echo = std::thread::spawn(move || {
         let (mut c, _) = server.accept().unwrap();
         let mut all = Vec::new();
@@ -358,8 +363,6 @@ fn relay_to_the_host() {
     assert_eq!(fetch(&mut l, 7001, (GATEWAY, port), b"", false), Err("reset"));
     assert!(!l.g.host_busy());
 
-    let u = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
-    let to = (GATEWAY, u.local_addr().unwrap().port());
     l.send_udp((GUEST, 8000), to, b"question");
     let mut b = [0; 100];
     let (n, from) = u.recv_from(&mut b).unwrap();
@@ -371,4 +374,179 @@ fn relay_to_the_host() {
     l.send_udp((GUEST, 8001), (GATEWAY, 53), b"\x01\x02\x01\0\0\x01\0\0\0\0\0\0\x09localhost\0\0\x01\0\x01");
     let r = l.next_udp(5000).unwrap().2;
     assert_eq!((r[3] & 15, be32(&r, r.len() - 4)), (0, GATEWAY));
+}
+
+/// The guest is told no at once, by RST and by ICMP, and no socket or thread was used.
+fn assert_refused(l: &mut Lan, to: (u32, u16)) {
+    let start = l.now;
+    assert_eq!(fetch(l, 7100, to, b"x", false), Err("reset"), "{to:x?}");
+    l.send_udp((GUEST, 8100), to, b"x");
+    let (proto, from, icmp) = l.next_ip(100).unwrap();
+    assert_eq!((proto, from, &icmp[..2]), (1, GATEWAY, &[3, 3][..]), "{to:x?}");
+    assert_eq!(be32(&icmp, 8 + 16), to.0);
+    assert!(l.now - start < 100 * MS);
+    assert!(!l.g.host_busy() && l.g.flows.is_empty());
+}
+
+#[test]
+fn the_host_is_closed_unless_opened() {
+    let tcp = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = tcp.local_addr().unwrap().port();
+    let udp = std::net::UdpSocket::bind(("127.0.0.1", port)).ok();
+    tcp.set_nonblocking(true).unwrap();
+    let lan = (ip(192, 168, 1, 1), 80);
+    let internet = (ip(93, 184, 216, 34), 80);
+    let other = if port == 9 { 10 } else { 9 };
+    let access = |ports: &[u16], lan: bool| HostAccess { ports: ports.to_vec(), lan };
+
+    for a in [access(&[], false), access(&[other], false), access(&[], true), access(&[other], true)] {
+        assert_refused(&mut Lan::with(a), (GATEWAY, port));
+    }
+    // Naming a port opens it on 10.0.2.2 only.
+    for a in [access(&[], false), access(&[80, port], false)] {
+        for to in [lan, internet] {
+            assert_refused(&mut Lan::with(a.clone()), to);
+        }
+    }
+    // The host itself, link-local and metadata addresses: never, not even for a listed port.
+    for a in [ip(127, 0, 0, 1), ip(127, 9, 9, 9), 0, ip(0, 1, 2, 3), ip(169, 254, 169, 254), ip(169, 254, 0, 1),
+              ip(100, 100, 100, 200), ip(168, 63, 129, 16), ip(192, 0, 0, 192), ip(10, 0, 2, 3), ip(224, 0, 0, 1),
+              ip(255, 255, 255, 254)] {
+        assert_refused(&mut Lan::with(access(&[port], true)), (a, port));
+    }
+    // Nor the host by its address in the LAN (if it has one), where most services listen too.
+    let probe = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
+    if probe.connect("192.0.2.1:9").is_ok() {
+        let std::net::IpAddr::V4(own) = probe.local_addr().unwrap().ip() else { unreachable!() };
+        let all = std::net::TcpListener::bind("0.0.0.0:0").unwrap();
+        let p = all.local_addr().unwrap().port();
+        assert_refused(&mut Lan::with(access(&[p], true)), (own.into(), p));
+    }
+    assert!(tcp.accept().is_err(), "somebody connected");
+    if let Some(u) = udp {
+        u.set_nonblocking(true).unwrap();
+        assert!(u.recv(&mut [0; 10]).is_err(), "somebody wrote");
+    }
+    // The other side of the rules.
+    assert!(access(&[port], false).allows(GATEWAY, port));
+    assert!(access(&[], true).allows(lan.0, lan.1) && access(&[], true).allows(internet.0, internet.1));
+}
+
+#[test]
+fn names_leave_the_machine_only_with_lan() {
+    let mut l = Lan::with(HostAccess { ports: vec![9], lan: false });
+    l.send_udp((GUEST, 8001), (GATEWAY, 53), b"\x01\x02\x01\0\0\x01\0\0\0\0\0\0\x09localhost\0\0\x01\0\x01");
+    assert!(!l.g.host_busy());
+    assert_eq!(l.next_udp(100).unwrap().2[3] & 15, 3); // no such name
+}
+
+#[test]
+fn a_guest_that_never_receives_does_not_fill_the_host() {
+    let mut lan = Lan::new();
+    let mut ping = vec![8, 0, 0, 0, 0, 1, 0, 1];
+    ping.resize(1400, 0x55);
+    let sum = checksum(0, &ping);
+    ping[2..4].copy_from_slice(&sum.to_be_bytes());
+    for _ in 0..20_000 {
+        lan.send_ip(GUEST, GATEWAY, 1, &ping); // and nobody takes the answers
+    }
+    let held: usize = lan.g.link.out.iter().map(|f| f.1.len()).sum();
+    assert!(held <= 2 << 20, "{held} bytes held");
+    lan.now += MS;
+    assert!(lan.g.take_frame(lan.now).is_some());
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn abandoned_connections_do_not_pile_up_threads() {
+    let threads = || std::fs::read_dir("/proc/self/task").unwrap().count();
+    let mut lan = Lan::with(HostAccess { ports: vec![], lan: true });
+    let before = threads();
+    for i in 0..600u32 {
+        // SYN to an address where nothing answers (TEST-NET-1), and RST at once.
+        for (seq, flags) in [(100u32, 2u8), (101, 4)] {
+            let mut t = Vec::new();
+            t.extend((2000 + i as u16).to_be_bytes());
+            t.extend(9u16.to_be_bytes());
+            t.extend(seq.to_be_bytes());
+            t.extend([0; 4]);
+            t.extend([0x50, flags, 0xff, 0xff, 0, 0, 0, 0]);
+            let sum = checksum(pseudo(GUEST, ip(192, 0, 2, 1), 6, t.len()), &t);
+            t[16..18].copy_from_slice(&sum.to_be_bytes());
+            lan.send_ip(GUEST, ip(192, 0, 2, 1), 6, &t);
+        }
+        if i % 50 == 0 {
+            lan.g.reset(); // a guest can also reset the machine
+        }
+    }
+    let now = threads();
+    assert!(now < before + 100, "{before} threads before, {now} after");
+}
+
+#[test]
+fn malformed_packets_do_no_harm() {
+    let mut seed = 7u64;
+    let mut rnd = |n: usize| {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (seed >> 33) as usize % n
+    };
+    let mut lan = Lan::new();
+    let query = [0, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 3, b'n', b'2', b'd', 0, 0, 1, 0, 1];
+    let mut lease = vec![0u8; 240];
+    lease[0] = 1;
+    lease[236..].copy_from_slice(&[0x63, 0x82, 0x53, 0x63]);
+    lease.extend([53, 1, 3, 50, 4, 10, 0, 2, 15, 54, 4, 10, 0, 2, 2, 255]);
+    for _ in 0..200_000 {
+        // Damage a plausible payload, then give it correct checksums so that it gets through.
+        let damage = |b: &mut Vec<u8>, rnd: &mut dyn FnMut(usize) -> usize| {
+            for _ in 0..rnd(4) {
+                let at = rnd(b.len());
+                b[at] = [0, 1, 0xff, 0x80, rnd(256) as u8][rnd(5)];
+            }
+            if rnd(4) == 0 {
+                b.truncate(rnd(b.len() + 1));
+            }
+        };
+        match rnd(4) {
+            0 => {
+                let mut q = query.to_vec();
+                damage(&mut q, &mut rnd);
+                lan.send_udp((GUEST, 1000), (GATEWAY, 53), &q);
+            }
+            1 => {
+                let mut d = lease.clone();
+                damage(&mut d, &mut rnd);
+                lan.send_udp((0, 68), (u32::MAX, 67), &d);
+            }
+            2 => {
+                let mut t = vec![0u8; 20 + 4 * rnd(11) + rnd(40)];
+                t[..4].copy_from_slice(&[4, rnd(3) as u8, 0, 80]);
+                t[4..12].fill_with(|| [0, 0xff, rnd(256) as u8][rnd(3)]);
+                t[12] = (rnd(16) as u8) << 4;
+                t[13] = rnd(64) as u8;
+                t[14..16].fill_with(|| rnd(256) as u8);
+                t[20..].fill_with(|| [0, 1, 2, 4, rnd(256) as u8][rnd(5)]);
+                t[16..18].fill(0);
+                let sum = checksum(pseudo(GUEST, GATEWAY, 6, t.len()), &t);
+                t[16..18].copy_from_slice(&sum.to_be_bytes());
+                lan.send_ip(GUEST, GATEWAY, 6, &t);
+            }
+            _ => {
+                let mut f = MAC.to_vec();
+                f.extend(GMAC);
+                f.extend([8, [0, 6][rnd(2)]]);
+                f.extend((0..rnd(80)).map(|_| rnd(256) as u8));
+                if f.len() > 14 {
+                    f[14] = 0x40 | rnd(16) as u8;
+                }
+                lan.g.receive(lan.now, &f);
+            }
+        }
+        lan.now += rnd(20) as u64 * MS;
+        lan.g.run(lan.now);
+        while let Some(f) = lan.g.take_frame(lan.now) {
+            assert!((14..=1514).contains(&f.len()));
+        }
+        assert!(lan.g.next_event() > lan.now && lan.g.flows.len() <= MAX_FLOWS);
+    }
 }

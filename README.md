@@ -63,6 +63,12 @@ make demo-native            # the same system in this terminal; Ctrl-A x quits
 The page boots `rom.bin` + `disk.img` by default; `?kernel=URL` or `?rom=URL&disk=URL` select something
 else (`ram`, `timebase`, `deterministic=1` are also read).
 
+`make image` includes Doom when its source and data have been fetched
+(`tools/third_party/fetch doomgeneric freedoom`): type `doom`, then click the screen to play. See
+[`ports/doom/README.md`](ports/doom/README.md).
+
+![Doom in the page](docs/img/doom-browser.png)
+
 In the page, click the console to type into the serial port. Try `ls /bin`, `cat /etc/motd`,
 `echo hi | cat`. The screen appears when a program presents a frame (`ktest fb` does); click it to
 give it the keyboard and capture the mouse (`intest` prints the events, Escape ends it).

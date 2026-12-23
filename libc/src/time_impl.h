@@ -3,7 +3,7 @@
 #include <time.h>
 #include <stdint.h>
 
-static inline int __is_leap(long y)
+static inline int __is_leap(long long y)
 {
     return y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
 }

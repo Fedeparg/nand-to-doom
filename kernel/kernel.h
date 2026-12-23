@@ -70,6 +70,8 @@ void *kmalloc(u32 size);              /* 8-byte aligned (16 for size >= 16) */
 void *kzalloc(u32 size);
 void kfree(void *p);
 
+u32 vm_available(void);               /* vm.c: pages not in use and not promised to anybody */
+
 /* time.c */
 struct ktimer {
     struct ktimer *next;
