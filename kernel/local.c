@@ -40,7 +40,7 @@ static struct local *local_new(void)
 {
     struct local *s = kzalloc(sizeof *s);
     if (!s) return NULL;
-    s->buf = kmalloc(LBUF);
+    s->buf = vm_available() > LBUF / PAGE_SIZE ? kmalloc(LBUF) : NULL;
     if (!s->buf) {
         kfree(s);
         return NULL;

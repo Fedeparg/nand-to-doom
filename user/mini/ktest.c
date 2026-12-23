@@ -2027,7 +2027,7 @@ static void t_shm(void)
     EQ(b[0], 77);
     fault_addr = (u32)b;
     EQ(in_child(do_write), N2D_SIGSEGV);
-    fault_addr = (u32)sys_mmap(0, 4096, N2D_PROT_NONE, N2D_MAP_SHARED, fd, 0);
+    fault_addr = (u32)sys_mmap(0, 4096, 0, N2D_MAP_SHARED, fd, 0);
     CHECK(!IS_ERR(fault_addr));
     EQ(in_child(do_read), N2D_SIGSEGV);
     EQ(sys_munmap(fault_addr, 4096), 0);

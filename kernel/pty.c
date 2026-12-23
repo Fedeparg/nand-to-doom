@@ -138,7 +138,9 @@ static int master_write(struct file *f, u32 ubuf, u32 n)
 
     for (done = 0; done < n; done++) {
         char c;
-        int r = copy_from_user(&c, ubuf + done, 1);
+        int r;
+        if (done && done % 1024 == 0 && breathe() < 0) return (int)done;        /* ^U and the like fill nothing */
+        r = copy_from_user(&c, ubuf + done, 1);
         if (r == 0 && p->slaves == 0) r = -N2D_EIO;
         while (r == 0 && !tty_room(&p->tty, c)) {
             if (f->flags & N2D_O_NONBLOCK) r = -N2D_EAGAIN;
@@ -187,7 +189,7 @@ int sys_openpty_k(u32 ufds, u32 usize)
     p->tty.out = pty_echo;
     p->tty.size[0] = 80;
     p->tty.size[1] = 25;
-    p->obuf = kmalloc(OBUF);
+    p->obuf = vm_available() > OBUF / PAGE_SIZE ? kmalloc(OBUF) : NULL;
     m = p->obuf ? file_alloc(&master_ops, N2D_O_RDWR) : NULL;
     if (!m) {
         r = p->obuf ? -N2D_ENFILE : -N2D_ENOMEM;

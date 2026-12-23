@@ -1,6 +1,7 @@
 /* Shared memory objects: a descriptor that owns zeroed pages, to be mapped with
  * MAP_SHARED by whoever holds it. Pages are single blocks with their own
  * reference count, so mappings outlive the descriptor. */
+#include "proc.h"
 #include "vfs.h"
 #include "vm.h"
 
