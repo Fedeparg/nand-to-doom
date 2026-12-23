@@ -22,8 +22,15 @@ static const struct pass passes[] = {
     {"value", 1, pass_value},
     {"dce", 1, pass_dce},
     {"cfg", 1, pass_cfg},
-    {"value", 2, pass_value},
-    {"dce", 2, pass_dce},
+    {0, 0, 0}
+};
+
+/* After calls have been inlined at -O2, or once more anyway */
+static const struct pass again[] = {
+    {"mem2reg (again)", 2, pass_mem2reg},
+    {"value (again)", 2, pass_value},
+    {"dce (again)", 2, pass_dce},
+    {"cfg (again)", 2, pass_cfg},
     {0, 0, 0}
 };
 
@@ -32,6 +39,12 @@ static const struct pass lowered[] = {
     {"value (lowered)", 1, pass_value},
     {"dce (lowered)", 1, pass_dce},
     {"cfg (lowered)", 1, pass_cfg},
+    {"split slots", 2, pass_split_slots},
+    {"mem2reg (lowered)", 2, pass_mem2reg},
+    {"value (split)", 2, pass_value},
+    {"dead stores", 2, pass_dead_stores},
+    {"dce (split)", 2, pass_dce},
+    {"cfg (split)", 2, pass_cfg},
     {"licm", 2, pass_licm},
     {"ivs", 2, pass_ivs},
     {"value (after loops)", 2, pass_value},
@@ -64,6 +77,12 @@ void optimize_func(struct ir_func *f)
     irmem = &perm;
     opt_lowered = 0;
     run_passes(passes, f);
+    if (opt_level >= 2) {
+        if (inline_calls(f) && opt_verify)
+            ir_verify(f, "inline");
+        arena_reset(&tmpmem);
+        run_passes(again, f);
+    }
 }
 
 void optimize_lowered(struct ir_func *f)
@@ -73,11 +92,14 @@ void optimize_lowered(struct ir_func *f)
     run_passes(lowered, f);
 }
 
-/* Whole-unit hook: all functions are in memory, so inlining and removal of
- * unused statics can happen here. */
+/* Whole-unit hook: all functions are in memory, callees are optimised first so that
+ * they can be inlined. */
 void optimize_unit(struct symbol *s)
 {
-    for (; s; s = s->all_next)
-        if (s->fn)
-            optimize_func(s->fn);
+    if (opt_level > 0)
+        bottom_up(s, optimize_func);
+    else if (opt_verify)
+        for (; s; s = s->all_next)
+            if (s->fn)
+                ir_verify(s->fn, "after irgen");
 }

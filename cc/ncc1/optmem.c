@@ -13,6 +13,8 @@ static uint8_t *escapes;                /* by slot */
 /* ---- escape analysis -------------------------------------------------- */
 
 static int *slot_base;                  /* slot + 1 a vreg points into, or 0 */
+static int nbases;                      /* vregs known to slot_base */
+#define ANYTHING (-2)                   /* 'var' of a pointer we know nothing about */
 
 struct escape_ctx {
     struct ins *i;
@@ -59,6 +61,7 @@ void mem_analyse(struct ir_func *f, struct defs *d)
     du = d;
     escapes = NEWN(&tmpmem, uint8_t, f->nslots + 1);
     slot_base = NEWN(&tmpmem, int, f->nvregs + 1);
+    nbases = f->nvregs;
     for (k = 0; k < cfg.n; k++)
         for (c.i = cfg.rpo[k]->first; c.i; c.i = c.i->next) {
             if (c.i->op == IR_SLOT)
@@ -138,6 +141,13 @@ static struct ref find_ref(int addr, uint32_t off, uint32_t size, int *budget)
         break;
     }
     r.id = v;
+    if (v >= nbases) {
+        r.var = ANYTHING;
+    } else if (slot_base[v]) {          /* gave up on the way to a slot */
+        r.kind = REF_SLOT;
+        r.id = slot_base[v] - 1;
+        r.var = v;
+    }
     return r;
 }
 
@@ -173,6 +183,8 @@ int may_alias(const struct ref *a, const struct ref *b)
 {
     const struct ref *t;
 
+    if (a->var == ANYTHING || b->var == ANYTHING)
+        return !same_base(a, b) || b->off - a->off < a->size || a->off - b->off < b->size;
     if (same_base(a, b))                /* distances are exact, modulo 2^32 */
         return b->off - a->off < a->size || a->off - b->off < b->size;
     if (a->kind != REF_PTR && b->kind != REF_PTR)

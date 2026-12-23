@@ -85,7 +85,10 @@ void pass_mem2reg(struct ir_func *f);           /* optssa.c */
 void pass_out_of_ssa(struct ir_func *f);
 void pass_value(struct ir_func *f);             /* optval.c: folding, GVN, load elimination */
 void pass_dce(struct ir_func *f);
-void pass_dead_stores(struct ir_func *f);       /* optmem.c */
+void pass_split_slots(struct ir_func *f);       /* optslot.c */
+void pass_dead_stores(struct ir_func *f);
+int inline_calls(struct ir_func *f);            /* optinline.c */
+void bottom_up(struct symbol *unit, void (*work)(struct ir_func *f));
 
 void pass_licm(struct ir_func *f);              /* optloop.c */
 void pass_ivs(struct ir_func *f);

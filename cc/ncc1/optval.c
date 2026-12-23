@@ -1155,6 +1155,10 @@ static void fold_address(struct ins *i)
         if ((d->op == IR_SYM || d->op == IR_SLOT) && d->imm) {
             i->imm = (i->imm + d->imm) & 0xffffffffu;
             i->a = leaf(d->op, IT_I32, 0, d->sym, d->slot);
+            /* the position in the object can disprove the alignment of the type, when
+             * members of packed structures are accessed through pointer arithmetic */
+            while (i->align > 0 && (i->imm & (((uint64_t)1 << i->align) - 1)))
+                i->align--;
         } else if (d->op == IR_ADD && constant(d->b, &k) && fits12(i->imm + k)) {
             i->imm = (i->imm + k) & 0xffffffffu;
             i->a = d->a;
@@ -1348,6 +1352,12 @@ static int visit(struct ins *i, struct ins *pos)
         du.def[i->dst] = i;
         du.blk[i->dst] = cur;
         find_bits(i);
+        if (ubits(i->dst) == 0 && i->op != IR_PARAM && i->op != IR_PHI && i->dst2 < 0) {
+            v = konst(i->ty, 0);
+            repl[i->dst] = v;           /* the instruction itself is dead now */
+            du.uses[v] += du.uses[i->dst];
+            return v;
+        }
         if (i->dst2 >= 0) {
             du.def[i->dst2] = i;
             du.blk[i->dst2] = cur;

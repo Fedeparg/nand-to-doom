@@ -267,6 +267,9 @@ struct symbol {
     struct symbol *all_next;    /* statics in definition order */
     struct data *init;
     struct ir_func *fn;
+    int ncalls;                 /* optimiser: direct calls in this file */
+    uint8_t address_taken;      /* used other than by calling it */
+    uint8_t visited, optimised;
     const char *alias;          /* __attribute__((alias)) */
 };
 
