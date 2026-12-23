@@ -204,7 +204,7 @@ logic {
 (which may assign it many times). Different bits, fields or elements of one signal may have different drivers. A memory is written from only one `logic` block.
 
 **Assignable places.** `name`, then any mix of `.field`, `[index]`, `[hi:lo]`, `[base +: W]`. Indices may be signals inside `logic` (the block then owns the whole indexed vector, and the
-unselected elements keep the value assigned so far, or hold, for registers). A write with an out-of-range index does nothing. In module-level assignments indices must be compile-time.
+unselected elements keep the value assigned so far, or hold, for registers). A write with an out-of-range index does nothing; of a part `[base +: W]` that is partly out of range, the bits inside are written. In module-level assignments indices must be compile-time.
 
 ## 7. Memories
 
