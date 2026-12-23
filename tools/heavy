@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Run a heavy command: at most HEAVY_SLOTS (2) at a time for this project, each capped in memory and threads.
+# Run a heavy command: at most three at a time for this project, each capped in memory and threads.
 # Do not nest calls: the inner one would wait for the outer one forever.
 # Containers run under the Docker daemon, so give them their own --memory and --cpus.
 set -euo pipefail
 base="${XDG_RUNTIME_DIR:-/tmp}/heavy-nand-to-doom"
 # Slot 1 keeps the historical lock name so that jobs queued by an older copy still count.
-locks=("$base.lock" "$base.2.lock")
+locks=("$base.lock" "$base.2.lock" "$base.3.lock")
 while :; do
   for l in "${locks[@]}"; do
     exec 9>"$l"
@@ -14,4 +14,4 @@ while :; do
   sleep $((2 + RANDOM % 3))
 done
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}" MAKEFLAGS="${MAKEFLAGS:--j2}" RAYON_NUM_THREADS="${RAYON_NUM_THREADS:-2}"
-systemd-run --user --scope --quiet -p MemoryMax="${HEAVY_MEM:-2500M}" -p CPUQuota=250% -- "$@" 9>&-
+systemd-run --user --scope --quiet -p MemoryMax="${HEAVY_MEM:-1800M}" -p CPUQuota=200% -- "$@" 9>&-

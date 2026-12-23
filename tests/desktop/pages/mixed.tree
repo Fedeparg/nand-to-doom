@@ -1,0 +1,105 @@
+html
+  head
+    title
+      "Test — page"
+    link rel=stylesheet href=s.css
+    style
+      "h1{color:navy} .box{background:#eef;border:1px solid #99c;padding:10px;margin:10px 40px} nav li{display:inline;margin-right:12px} .r{text-align:right}"
+  body
+    h1
+      "A bigger test"
+    nav
+      ul
+        li
+          a href=index.html
+            "Start"
+        li
+          a href=elements.html
+            "Elements"
+        li
+          a href=#end
+            "End"
+    "
+"
+    div class=box
+      p
+        "In a box, with "
+        b
+          "bold"
+        ", "
+        i
+          "italic"
+        " and "
+        small
+          "small"
+        " text; H"
+        sub
+          "2"
+        "O and E = mc"
+        sup
+          "2"
+        ". El niño comió piñones — ¿verdad? €5"
+    "
+"
+    table border=1 cellpadding=4
+      tr
+        th
+          "Layer"
+        th
+          "Language"
+        th
+          "Lines"
+      tr
+        td
+          "Gates"
+        td
+          "N2D-HDL"
+        td class=r
+          "1200"
+      tr
+        td rowspan=2
+          "Kernel"
+        td
+          "C"
+        td class=r
+          "8000"
+      tr
+        td colspan=2 bgcolor=#ffe
+          "both columns"
+    "
+"
+    p
+      img src=a.png alt=picture
+      " a picture in the line "
+      img src=none.png alt=[missing]
+    "
+"
+    form action=elements.html
+      input name=q value=search
+      " "
+      input type=checkbox name=c checked=
+      " Check "
+      input type=submit value=Go
+    "
+"
+    p style=text-align:center
+      "Centred text "
+      span style=background:yellow
+        "highlighted"
+    "
+"
+    ol type=a
+      li
+        "One"
+      li
+        "Two"
+        ol
+          li
+            "Deep"
+    "
+"
+    p id=end
+      "The end.
+"
+      "
+"

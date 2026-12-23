@@ -1,0 +1,59 @@
+# Light CI: the host-only quick gates, one job. Everything that needs the toolchain image
+# (RISC-V GCC, QEMU, the external suites) runs locally: tests/suites/run, docs/SUITES.md.
+name: ci
+on:
+  push:
+    branches: [main]
+    paths:
+      - "crates/**"
+      - "rtl/**"
+      - "cc/**"
+      - "libc/rt/**"
+      - "fs/**"
+      - "net/**"
+      - "include/**"
+      - "contracts/**"
+      - "tools/gendefs"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/ci.yml"
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup default 1.100.1
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ runner.os }}-1.100.1-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: cargo-${{ runner.os }}-1.100.1-${{ hashFiles('Cargo.lock') }}-
+      - name: Generated definitions are current
+        run: tools/gendefs --check
+      - name: HDL, emulator and trace tests
+        run: cargo test --release -p n2d-hdl -p n2d-emu -p n2d-cosim
+      - name: Compiler gate without the toolchain image (our as/ld, run on our emulator)
+        run: |
+          cargo build --release -p n2d-emu
+          make -C cc/tests tools "$PWD/build/host/test/fptest"
+          build/host/test/fptest 200000
+          export NCC_TOOLCHAIN=n2d N2D_EMU="$PWD/target/release/n2d-emu" NCC_DK=/bin/false
+          cc/tests/run-regress
+          cc/tests/run-errors --fuzz 200
+          cc/tests/run-selfhost --quick
+      - name: File system gate
+        run: make -C fs check
+      - name: Network stack gate
+        run: make -C net check

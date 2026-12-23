@@ -10,5 +10,7 @@ struct winsize {
 /* A libc request, translated by ioctl() into N2D_IOC_TTY_GETSIZE, whose own
  * argument is unsigned int[2] {columns, rows} (kernel/docs/VFS.md). */
 #define TIOCGWINSZ 0x5413
+/* Same for TIOCSWINSZ and N2D_IOC_TTY_SETSIZE. */
+#define TIOCSWINSZ 0x5414
 int ioctl(int fd, unsigned long req, ...);
 #endif
