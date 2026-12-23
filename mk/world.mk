@@ -261,7 +261,7 @@ $(IMGTOOLS:%=$(BIN)/%): $(BIN)/%: $(O)/kernel/tools/%.o $(LIBS)
 # collide, hence _s.
 K      := $(O)/kernel
 KSRC_S := entry.S $(filter-out entry.S,$(notdir $(sort $(wildcard kernel/*.S))))
-KSRC_C := $(filter-out n2fs_none.c,$(notdir $(sort $(wildcard kernel/*.c))))
+KSRC_C := $(filter-out n2fs_none.c crash.c,$(notdir $(sort $(wildcard kernel/*.c))))
 KNET   := $(notdir $(sort $(wildcard net/*.c)))
 KOBJ_S := $(KSRC_S:%.S=$(K)/%_s.o)
 KOBJ_C := $(KSRC_C:%.c=$(K)/%.o)
