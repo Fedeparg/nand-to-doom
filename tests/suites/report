@@ -21,7 +21,6 @@ DOC = os.path.join(ROOT, "docs/SUITES.md")
 SNAPSHOT = os.path.join(HERE, "results.json")
 # What no suite covers yet, so that its absence is not read as success.
 NOT_COVERED = [
-    "Desktop: no suite on this commit.",
     "riscv-arch-test 3.10.0 has no rv32 Zicsr or Sv32 tests; Sv32 is exercised by riscv-tests `-v-` and the kernel.",
 ]
 

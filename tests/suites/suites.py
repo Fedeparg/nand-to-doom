@@ -184,7 +184,7 @@ def chip_kernel(out):
 COMMON = ["include", "contracts", "Cargo.toml", "Cargo.lock", "tools/dk", "tools/docker/Dockerfile"]
 HW = ["rtl", "crates", "tests/riscv-tests"]
 CC = ["cc", "libc/rt"]
-OS = ["kernel", "fs", "net", "libc", "crates", "tests/kernel"]
+OS = ["kernel", "fs", "net", "libc", "crates", "tests/kernel", "user/mini"]
 SW = OS + ["cc", "user", "tests/user"]
 
 BUILD_EMU = "cargo build --release -q -p n2d-emu && "
@@ -203,7 +203,8 @@ def suite(id, layer, what, judge, paths, parts, quick=False, unit="tests"):
 
 # Seconds a part is expected to take (measured on this machine), for `--budget`; default: a third of its limit.
 EXPECTED = {"cc-c-torture": 150, "cc-c-torture-n2d": 150, "cc-csmith": 250, "kernel": 500, "chip-kernel": 800,
-            "libc-math": 500, "libc-rt": 400, "chip-arch-test": 60, "hdl-tests": 120}
+            "libc-math": 60, "libc-rt": 60, "chip-arch-test": 60, "hdl-tests": 120,
+            "fs-long": 300, "doom": 350, "e2e": 120, "e2e-doom": 150, "desktop": 300, "emu-web": 60}
 
 
 L_HW, L_EMU, L_CC, L_OS, L_DESK, L_DOOM = ("HDL and chip", "Emulator", "Compiler, binutils, libc",
@@ -346,13 +347,39 @@ def user(out):
 suite("user", L_OS, "shell and utilities: host differential, then inside the system", "dash/coreutils, n2d-emu", SW,
       [("test", BUILD_EMU + f"make -C user test EMU={EMU}", 900, user)], unit="cases")
 
+# -- desktop
+def desktop(out):
+    """tests/desktop: host tests ("X of Y passed"), then the scripted session on the emulator."""
+    r = result()
+    host = re.search(r"^desktop, host: (\d+) of (\d+) passed", out, re.M)
+    emu = re.search(r"^desktop, emulator: (\d+) steps passed(, then a failure)?", out, re.M)
+    if host:
+        r = result(int(host[1]), int(host[2]) - int(host[1]))
+    if emu:
+        r["passed"] += int(emu[1])
+        r["failed"] += bool(emu[2])
+    elif host:
+        r["failed"] += 1
+        r["failures"].append(["desktop on the emulator", "did not run to its end"])
+    r["failures"] += [[f.strip()[:200], ""] for f in re.findall(r"^FAIL (.*)$", out, re.M)]
+    for what in re.findall(r"^skip (.*)$", out, re.M):
+        r["skipped"] += 1
+        r["skips"].append([what.split(":")[0], what])
+    return r
+
+
+suite("desktop", L_DESK, "window server, terminal, editor, browser: on the host (sanitizers), then on our system",
+      "own scripts and golden screenshots", SW + ["desktop", "tests/desktop"],
+      [("test", BUILD_EMU + "make -C user install && make -C fs all && make -C kernel all && make -C desktop test",
+        900, desktop)], unit="tests and steps")
+
 # -- Doom and browser
 suite("doom", L_DOOM, "four Freedoom demos: frame, palette, state hash every tic; play and screenshots",
       "x86-64 reference build of the same game", SW + ["ports", "tests/doom"],
       [("demos", BUILD_EMU + f"make -C ports/doom test EMU={EMU}", 900, lines(r"^PASS\b", r"^FAIL (.*)$"))],
       unit="checks")
 suite("e2e", L_DOOM, "demo image booted and used in headless Chrome", "own page script (screenshots)",
-      SW + ["web", "tools", "tests/e2e", "ports"],
+      SW + ["web", "tools", "tests/e2e", "ports", "desktop"],
       [("e2e", "make image && python3 -I tests/e2e/run", 900, lines(r"^ok ", r"^FAIL (.*)$"))], unit="checks")
 def e2e_doom(out):
     r = lines(r"^ok ", r"^FAIL (.*)$")(out)
@@ -363,5 +390,5 @@ def e2e_doom(out):
 
 
 suite("e2e-doom", L_DOOM, "Doom played in the demo page: canvas against the reference build", "x86-64 reference build",
-      SW + ["web", "tools", "tests/e2e", "ports"],
+      SW + ["web", "tools", "tests/e2e", "ports", "desktop"],
       [("doom", "make image && python3 -I tests/e2e/doom", 900, e2e_doom)], unit="checks")
