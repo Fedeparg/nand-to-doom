@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::io::{ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, Shutdown, SocketAddr, SocketAddrV4, TcpStream, ToSocketAddrs, UdpSocket};
 use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -17,6 +18,8 @@ const UDP_IDLE: Duration = Duration::from_secs(60);
 const UDP_WAIT: Duration = Duration::from_secs(3);
 const UDP_FLOWS: usize = 64;
 const DNS_THREADS: usize = 16;
+/// Connections being opened. A guest that drops one leaves its thread waiting for the host.
+const CONNECT_THREADS: usize = 64;
 
 /// The gateway's own address stands for the host.
 fn to_host((a, port): Addr) -> SocketAddr {
@@ -44,15 +47,21 @@ pub struct Host {
     udp: HashMap<Addr, UdpFlow>,
     answers: (Sender<Reply>, Receiver<Reply>),
     resolving: usize,
+    /// One reference per running thread of each kind, and ours; they outlive a reset.
+    dns_threads: Arc<()>,
+    connect_threads: Arc<()>,
 }
 
 impl Host {
     pub fn new() -> Option<Host> {
-        Some(Host { udp: HashMap::new(), answers: channel(), resolving: 0 })
+        let (dns_threads, connect_threads) = Default::default();
+        Some(Host { udp: HashMap::new(), answers: channel(), resolving: 0, dns_threads, connect_threads })
     }
 
     pub fn reset(&mut self) {
-        *self = Host::new().unwrap();
+        self.udp.clear();
+        self.answers = channel(); // late answers go nowhere
+        self.resolving = 0;
     }
 
     pub fn busy(&self) -> bool {
@@ -81,12 +90,13 @@ impl Host {
     }
 
     pub fn resolve(&mut self, guest: Addr, server: Addr, query: Vec<u8>, name: String) {
-        if self.resolving >= DNS_THREADS {
+        if Arc::strong_count(&self.dns_threads) > DNS_THREADS {
             return; // it will ask again
         }
-        self.resolving += 1;
         let tx = self.answers.0.clone();
-        thread::spawn(move || {
+        let running = self.dns_threads.clone();
+        let started = thread::Builder::new().spawn(move || {
+            let _running = running;
             let found = (name.as_str(), 0u16).to_socket_addrs().ok().and_then(|mut all| {
                 all.find_map(|a| match a {
                     SocketAddr::V4(a) => Some(u32::from(*a.ip())),
@@ -97,6 +107,7 @@ impl Host {
             let addr = found.map(|a| if a >> 24 == 127 { ip(10, 0, 2, 2) } else { a });
             let _ = tx.send(Reply::Dns { guest, server, query, addr });
         });
+        self.resolving += started.is_ok() as usize;
     }
 
     /// False if the host cannot send it.
@@ -128,10 +139,15 @@ impl Host {
     }
 
     pub fn connect(&mut self, addr: u32, port: u16) -> Option<Stream> {
+        if Arc::strong_count(&self.connect_threads) > CONNECT_THREADS {
+            return None; // refused
+        }
         let (tx, rx) = channel();
         let to = to_host((addr, port));
+        let running = self.connect_threads.clone();
         thread::Builder::new()
             .spawn(move || {
+                let _running = running;
                 let _ = tx.send(TcpStream::connect_timeout(&to, CONNECT_TIMEOUT));
             })
             .ok()?;
