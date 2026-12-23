@@ -18,6 +18,7 @@ Each stage is one turn of the heavy queue and leaves its result in build/selfhos
   selfhost: N files identical (B bytes) in generations 1 and 2, F differ
 Environment: N2D_EMU (the emulator), OPT (-O2), LIMIT (host seconds per boot, 1400)."""
 import filecmp
+import glob
 import json
 import os
 import re
@@ -36,7 +37,7 @@ HOSTBIN = os.path.join(TOP, "build/host/bin")
 FSBIN = os.path.join(TOP, "build/fs/bin")
 FS_MIB = 160
 WORLD = "build/world"                   # where make world works, below the source tree
-COMPONENTS = ["headers", "libs", "toolchain", "fs", "rom", "kernel", "userland", "desktop", "files"]
+COMPONENTS = ["headers", "libs", "toolchain", "fs", "rom", "kernel", "userland", "desktop", "doom", "files"]
 
 
 def at(*parts):
@@ -122,6 +123,31 @@ def world(name, image, rom, out, then):
 
 # ---- stages ----
 
+def add_doom(src):
+    """The game's sources as ports/doom builds them, if they have been fetched."""
+    git = subprocess.run(["git", "-C", TOP, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                         check=True, capture_output=True, text=True).stdout.strip()
+    third = os.environ.get("N2D_THIRD_PARTY", os.path.join(os.path.dirname(git), "third_party"))
+    dg = f"{third}/doomgeneric/doomgeneric"
+    if not os.path.exists(f"{dg}/doomgeneric.h"):
+        print("SKIP doom: no sources (tools/third_party/fetch doomgeneric)")
+        return 0
+    with open(f"{TOP}/ports/doom/Makefile") as f:
+        text = f.read().replace("\\\n", " ")
+    game = re.search(r"^GAME := (.*)$", text, re.M)[1].split()
+    tmp = fresh_dir("doom.tmp")
+    for f in glob.glob(f"{dg}/*.[ch]"):
+        shutil.copy(f, tmp)
+    for p in sorted(glob.glob(f"{TOP}/ports/doom/patches/*.patch")):
+        with open(p) as f:
+            sh("patch", "-s", "-p1", "-d", tmp, stdin=f)
+    dest = f"{src}/ports/doom/game"
+    os.makedirs(dest)
+    for f in [f"{tmp}/{g}.c" for g in game] + glob.glob(f"{tmp}/*.h"):
+        shutil.copy(f, dest)
+    return len(os.listdir(dest))
+
+
 def gen0():
     sh("make", "-s", "-C", f"{TOP}/cc", "all", stdout=subprocess.DEVNULL)
     sh("make", "-s", "-C", f"{TOP}/fs", "all", stdout=subprocess.DEVNULL)
@@ -133,6 +159,7 @@ def gen0():
     for n in names:
         os.makedirs(os.path.dirname(f"{src}/{n}"), exist_ok=True)
         shutil.copy(f"{TOP}/{n}", f"{src}/{n}")
+    count = len(names) + add_doom(src)
     clean = at("gen0.src")
     shutil.rmtree(clean, ignore_errors=True)
     shutil.copytree(src, clean)
@@ -147,7 +174,7 @@ def gen0():
     image = at("gen0.img")
     sh(f"{HOSTBIN}/mkdisk", "-k", f"{tree}/boot/kernel.elf", "-s", str(FS_MIB), "-o", image)
     sh(f"{FSBIN}/mkfs.n2fs", "-d", tree, image, stdout=subprocess.DEVNULL)
-    print(f"gen0: {len(files(at('gen0')))} files built on the host from {len(names)} sources")
+    print(f"gen0: {len(files(at('gen0')))} files built on the host from {count} sources")
 
 
 def hello():

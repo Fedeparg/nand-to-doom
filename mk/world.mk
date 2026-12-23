@@ -46,12 +46,12 @@ AR := $(T)nar
 LD := $(T)nld
 objects = $(patsubst %.c,$(O)/%.o,$(1))
 
-.PHONY: world headers libs toolchain kernel rom fs userland desktop files
-world: headers libs toolchain kernel rom fs userland desktop files
+.PHONY: world headers libs toolchain kernel rom fs userland desktop doom files
+world: headers libs toolchain kernel rom fs userland desktop doom files
 
 all_dirs := cc/driver cc/cpp cc/ncc1 cc/as cc/ld cc/ar libc/src libc/rt libc/math kernel/tools \
 	rom fs/tools user/lib user/bin user/sh user/make user/init user/mini \
-	desktop/lib desktop/web desktop/apps desktop/wm desktop/font
+	desktop/lib desktop/web desktop/apps desktop/wm desktop/font ports/doom/game
 DIRS := $(all_dirs:%=$(O)/%) $(BIN) $(LIB) $(INC) $(BOOT) $(FONTS)
 $(DIRS):
 	@mkdir -p $@
@@ -204,6 +204,30 @@ $(O)/desktop/.fonts: desktop/font/glyphs.txt | $(DIRS)
 	@echo "MKFONT $(FONTS)"
 	@$(T)mkfont desktop/font/glyphs.txt $(FONTS)
 	@touch $@
+
+# ---- Doom ----
+# The game is third party and not in the repository: it is built if somebody has put its
+# patched sources (ports/doom/README.md) in ports/doom/game.
+GAME_C := $(sort $(wildcard ports/doom/game/*.c))
+ifneq ($(GAME_C),)
+GAME_O := $(call objects,$(GAME_C))
+GLUE_O := $(addprefix $(O)/ports/doom/,doomgeneric_n2d.o n2d_check.o n2d_music.o n2d_sound.o)
+DOOMCC := $(HOSTED) -DCMAP256 -DDOOMGENERIC_RESX=320 -DDOOMGENERIC_RESY=200 -DFEATURE_SOUND -DNORMALUNIX \
+	-Iports/doom/include '-DDOOM_CONFIG_DIR="/home/doom/"'
+doom: $(BIN)/doom
+$(GAME_O) $(GLUE_O): $(wildcard ports/doom/*.h ports/doom/game/*.h) $(INC_STAMP) | $(DIRS)
+$(GAME_O): $(O)/%.o: %.c
+	@echo "CC $<"
+	@$(DOOMCC) -w -c $< -o $@
+$(GLUE_O): $(O)/%.o: %.c
+	@echo "CC $<"
+	@$(DOOMCC) -Iports/doom/game -c $< -o $@
+$(BIN)/doom: $(GAME_O) $(GLUE_O) $(LIBS)
+	@echo "LD $@"
+	@$(CC) -o $@ $(GAME_O) $(GLUE_O) -L$(LIB) -lm
+else
+doom:
+endif
 
 # ---- file system and image tools ----
 N2FS    := cache inode dir ops super check

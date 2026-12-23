@@ -2,9 +2,10 @@
 # The sources the system needs to rebuild itself, one repository path per line:
 # what goes to /usr/src in the image (mkimage). Tracked files of the toolchain,
 # the libraries, the kernel, the file system, the network stack, the boot ROM, the
-# userland, the desktop and the shared headers, without their tests and documents.
+# userland, the desktop, the Doom port (not the game, which is third party) and the
+# shared headers, without their tests and documents.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-git ls-files -- Makefile mk include contracts cc libc kernel fs net rom user desktop |
+git ls-files -- Makefile mk include contracts cc libc kernel fs net rom user desktop ports/doom |
     grep -Ev '(^|/)(tests|docs)/|\.md$' |
     LC_ALL=C sort
