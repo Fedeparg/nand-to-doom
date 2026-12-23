@@ -145,3 +145,9 @@ make --no-print-directory -s V=x; MAKEFLAGS= make --no-print-directory
 echo x > in
 printf 'out: in\n\t@echo build; touch out\n' > Makefile
 make; make; make -W in; make -n -W in
+#### make-force
+printf 'all: out hdr.o\nout: FORCE\n\t@echo build; touch out\nFORCE:\nhdr.o: gone.h\n\t@echo hdr; touch hdr.o\ngone.h:\n' > Makefile; make; make
+#### make-force-nested
+printf 'all: a\na: b\n\t@echo a; touch a\nb: FORCE\n\t@echo b; touch b\nFORCE: ;\n' > Makefile; make; make
+#### make-dep-file
+printf 'all: m.o\nm.o: m.c\n\t@echo cc; touch m.o\n-include m.d\n' > Makefile; printf 'm.o: m.c gone.h \\\n here.h\ngone.h:\nhere.h:\n' > m.d; : > m.c; : > here.h; make; make

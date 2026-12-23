@@ -777,6 +777,7 @@ struct target {
     char *stem;                 /* from a static pattern rule */
     struct specific *vars;
     int phony, state, failed, rebuilt;
+    int mentioned;              /* some rule has it as a target */
 };
 
 struct pattern {
@@ -1106,6 +1107,7 @@ static void end_rule(struct rulectx *r)
             continue;
         }
         t = get_target(name, 1);
+        t->mentioned = 1;
         if (!default_goal && name[0] != '.')
             default_goal = xstrdup(name);
         if (r->static_pattern) {
@@ -1716,15 +1718,12 @@ static int update(const char *name, const char *parent, int depth)
         }
     }
     if (!recipe || !recipe->lines.n) {
-        if (!exists && !t->phony && !t->deps.n && !t->order.n && !(recipe && recipe->refs) && !deps.n) {
-            struct target *known = t;
-            if (!known->recipe) {
-                fflush(stdout);
-                fprintf(stderr, "make: *** No rule to make target '%s'%s%s%s.%s\n", name,
-                        parent ? ", needed by '" : "", parent ? parent : "", parent ? "'" : "",
-                        opt_keep ? "" : "  Stop.");
-                failed = 1;
-            }
+        if (!exists && !t->phony && !t->mentioned && !deps.n) {
+            fflush(stdout);
+            fprintf(stderr, "make: *** No rule to make target '%s'%s%s%s.%s\n", name,
+                    parent ? ", needed by '" : "", parent ? parent : "", parent ? "'" : "",
+                    opt_keep ? "" : "  Stop.");
+            failed = 1;
         }
         /* a rule without commands: rebuilt if anything under it was */
         t->rebuilt = !failed && (need && (newer.n || !deps.n));
