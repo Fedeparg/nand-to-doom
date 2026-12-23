@@ -471,6 +471,89 @@ static void t_commit_files(void)
     EQ(st, 0);
 }
 
+/* The same for what needs no new file: more names for an old one, and the
+ * table of a file's pages, which is large when one byte is written far out. */
+static u8 *take_everything(u32 *len)
+{
+    u8 *p;
+    *len = kstat("pages_available") * 4096;
+    while (IS_ERR(p = (u8 *)sys_mmap(0, *len, RW, ANON, -1, 0))) *len -= 4096;
+    return p;
+}
+
+static void commit_links(void)
+{
+    char file[128], name[128];
+    u32 len, i, before;
+    u8 *p = take_everything(&len);
+    int d, k;
+    before = kstat("pages_free");
+    for (d = 0; d < 100; d++) {
+        snprint(file, sizeof file, CM_NAME, d, 0);
+        for (k = 1; k < 100; k++) {
+            snprint(name, sizeof name, CM_NAME, d, k);
+            if (SC6(SYS_linkat, N2D_AT_FDCWD, file, N2D_AT_FDCWD, name, 0, 0) < 0) break;
+        }
+    }
+    CHECK((int)(before - kstat("pages_free")) < 16);    /* nothing was to be had */
+    for (i = 0; i < len; i += 4096) p[i] = 1;
+}
+
+static void t_commit_links(void)
+{
+    char name[128];
+    int d, i, st;
+    for (d = 0; d < 100; d++) {
+        snprint(name, sizeof name, "/tmp/cm%d", d);
+        EQ(sys_mkdir(name), 0);
+        snprint(name, sizeof name, CM_NAME, d, 0);
+        i = sys_open(name, N2D_O_CREAT);
+        CHECK(i >= 0);
+        sys_close(i);
+    }
+    st = in_child(commit_links);
+    for (d = 0; d < 100; d++) {
+        for (i = 0; i < 100; i++) {
+            snprint(name, sizeof name, CM_NAME, d, i);
+            if (sys_unlink(name) < 0) break;
+        }
+        snprint(name, sizeof name, "/tmp/cm%d", d);
+        sys_rmdir(name);
+    }
+    EQ(st, 0);
+}
+
+#define CM_FAR "/tmp/cm-far%d"
+static void commit_far(void)
+{
+    char name[32];
+    int fd[4], k;
+    u32 len, i;
+    u8 *p;
+    for (k = 0; k < 4; k++) {
+        snprint(name, sizeof name, CM_FAR, k);
+        fd[k] = sys_open(name, N2D_O_CREAT | N2D_O_RDWR);
+        CHECK(fd[k] >= 0);
+    }
+    p = take_everything(&len);
+    for (k = 0; k < 4; k++) {
+        sys_lseek(fd[k], 0x7ff00000, 0);
+        sys_write(fd[k], "x", 1);
+    }
+    for (i = 0; i < len; i += 4096) p[i] = 1;
+}
+
+static void t_commit_far(void)
+{
+    char name[32];
+    int st = in_child(commit_far), k;
+    for (k = 0; k < 4; k++) {
+        snprint(name, sizeof name, CM_FAR, k);
+        sys_unlink(name);
+    }
+    EQ(st, 0);
+}
+
 /* Page tables are memory too: one page in each of many 4 MiB regions. */
 static void t_commit_tables(void)
 {
@@ -2521,7 +2604,7 @@ static const struct test tests[] = {
     T(ids), T(uname), T(unknown_syscall), T(sockets_absent), T(syscall_regs),
     T(bss_data), T(brk), T(faults), T(misaligned), T(mmap), T(mmap_file), T(mmap_shared),
     T(stack_growth), T(cow), T(cow_parent_first), T(cow_kernel_write), T(overcommit),
-    T(commit_readonly), T(commit_pipes), T(commit_files), T(commit_datagrams), T(commit_tables), T(prot_none), T(stop_blocked), T(long_calls),
+    T(commit_readonly), T(commit_pipes), T(commit_files), T(commit_links), T(commit_far), T(commit_datagrams), T(commit_tables), T(prot_none), T(stop_blocked), T(long_calls),
     T(exit_status), T(wait), T(orphan), T(fork_storm), T(fork_exit_loop),
     T(exec_args), T(exec_errors), T(exec_mutated), T(shebang), T(exec_fds), T(exec_storm),
     T(file_io), T(big_file), T(open_errors), T(dirs), T(getdents), T(unlink_open), T(rename), T(link), T(attr), T(statfs), T(procinfo), T(fds), T(dev),
