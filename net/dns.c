@@ -219,6 +219,15 @@ int n2n_dns_input(struct n2net *n, uint32_t src, uint32_t sport, uint32_t dport,
     return 0;
 }
 
+int n2n_dns_waits(const struct n2net *n, uint32_t src, uint32_t sport, uint32_t dport)
+{
+    int i;
+    if (sport != 53 || src != n->ifc.dns) return 0;
+    for (i = 0; i < DNS_SLOTS; i++)
+        if (n->dns[i].used && !n->dns[i].done && n->dns[i].port == dport) return 1;
+    return 0;
+}
+
 void n2n_dns_timers(struct n2net *n)
 {
     int i;

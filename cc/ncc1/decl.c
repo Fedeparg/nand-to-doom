@@ -375,8 +375,8 @@ static void layout_member(struct type *t, struct member *m, uint64_t *bits, int 
     uint32_t align = type_align(m->type), size = type_size(m->type);
     uint64_t pos;
 
-    if (packed)
-        align = 1;
+    if (packed && !(pack && m->is_bf))  /* GCC: under #pragma pack a packed bit-field still gives */
+        align = 1;                      /* the record the alignment of its type, up to the pragma's */
     if (pack && align > pack)
         align = pack;
     if (pack && align_attr > pack)
@@ -396,7 +396,7 @@ static void layout_member(struct type *t, struct member *m, uint64_t *bits, int 
         }
         if (align_attr)
             pos = round_up64(pos, align_attr * 8);
-        else if (!packed && pos / unit != (pos + w - 1) / unit)
+        if (!packed && pos / unit != (pos + w - 1) / unit)      /* also when the attribute moved it */
             pos = round_up64(pos, unit);
         if (packed) {
             uint32_t first = (uint32_t)(pos / 8), n = (uint32_t)((pos + w - 1) / 8) - first + 1, u = 1;
@@ -418,7 +418,7 @@ static void layout_member(struct type *t, struct member *m, uint64_t *bits, int 
         }
         m->bitoff = (uint8_t)(pos - (uint64_t)m->off * 8);
         pos += w;
-        if (align > r->align)
+        if (m->name && align > r->align)        /* one without a name only takes space */
             r->align = align;
     } else {
         pos = t->kind == TY_UNION ? 0 : round_up64(*bits, 8);
@@ -552,12 +552,14 @@ static void record_body(struct type *t, struct attrs *ra)
         r->align = ra->align;
     r->size = (uint32_t)round_up64(round_up64(bits, 8) / 8, r->align);
     for (m = r->members; m; m = m->next)        /* stay inside the object */
-        if (m->is_bf && m->packed && m->off + m->unit > r->size && r->size >= m->unit) {
+        if (m->is_bf && m->off + m->unit > r->size) {
             uint32_t d = m->off + m->unit - r->size;
-            if ((uint32_t)m->bitoff + 8 * d + m->bitwidth <= 64u && m->off >= d
+            if (m->packed && r->size >= m->unit && (uint32_t)m->bitoff + 8 * d + m->bitwidth <= 64u && m->off >= d
                 && m->bitoff + 8 * d + m->bitwidth <= m->unit * 8u) {
                 m->off -= d;
                 m->bitoff = (uint8_t)(m->bitoff + 8 * d);
+            } else {                            /* what is left of the record: 3, 5, 6 or 7 bytes */
+                m->unit = (uint8_t)(r->size - m->off);
             }
         }
     r->complete = 1;

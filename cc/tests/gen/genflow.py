@@ -79,6 +79,21 @@ static s64 small64(s64 a, u32 b) { ticks ^= b; return (s64)((u64)a * 7u + b); }
 /* through these the callee is unknown: not inlined, and a call in tail position stays one */
 static u32 (*volatile vsmall)(u32, u32) = small;
 static s64 (*volatile vsmall64)(s64, u32) = small64;
+/* arguments on the stack, and a pointer into the caller's frame: neither may become a tail call */
+static u32 big10(u32 a, u32 b, u32 c, u32 d, u32 e, u32 f, u32 h, u32 i, u32 j, u32 k)
+{
+    volatile u32 pad[6];
+    pad[0] = a + j; pad[1] = b ^ k; pad[2] = c; pad[3] = d + e; pad[4] = f; pad[5] = h - i;
+    return pad[0] * 3u + pad[1] * 5u + pad[2] + pad[3] * 7u + pad[4] + pad[5] * 11u + j * 13u + k;
+}
+static u32 peek(u32 *p, u32 y)
+{
+    volatile u32 pad[12]; u32 i;
+    for (i = 0; i < 12; i++) pad[i] = y + i * 0x01010101u;
+    return *p + p[1] * 3u + pad[y % 12u];
+}
+static u32 (*volatile vbig10)(u32, u32, u32, u32, u32, u32, u32, u32, u32, u32) = big10;
+static u32 (*volatile vpeek)(u32 *, u32) = peek;
 /* returns nothing, takes nothing, and leaves other values in a0 and a1 */
 static void tick(void) { ticks = (u32)vsmall64((s64)ticks * 5 + 3, 77u) ^ 0x5a5a5a5au; }
 static void (*volatile vtick)(void) = tick;""")
@@ -96,6 +111,8 @@ def ex(f, d=0):
     if d > 2 or r < 0.25:
         return R.choice([f"v{R.randrange(NV)}", f"v{R.randrange(NV)}", "(u32)w", "(u32)c8", "(u32)c16", "(u32)b0", "(u32)b1", "x", "y",
                          f"{R.choice([0, 1, 2, 3, 7, 8, 255, 256, 65535, 0x7fffffff, 0x80000000, 0xffffffff, R.getrandbits(32)])}u",
+                         # the ends of what fits an instruction's immediate field
+                         f"{R.choice([2047, 2048, 2049, 4095, 4096, 0xfffff800, 0xfffff7ff, 0xfffff801, 0x7ff, 0x800, 0xfffff000])}u",
                          f"g[{R.randrange(16)}]", "(u32)i0", "(u32)i1"])
     if r < 0.50:
         return f"({ex(f, d + 1)} {R.choice(['+', '-', '*', '^', '&', '|'])} {ex(f, d + 1)})"
@@ -290,10 +307,13 @@ def tails(k, wide):
         own = [f"t{j}({a})" for j in range(k) if TW[j] == wide for a in ("x, y", "z, y + 1u")]
         if wide:
             return R.choice(["small64(x, y)", "vsmall64(x, y)", "vsmall64(z, (u32)x)", "(s64)vsmall(y, (u32)x)", "small64(z, 3u)"] + own)
-        return R.choice(["small(x, y)", "vsmall(x, y)", "vsmall(y, x)", "vsmall(z, x)", "small(y, y)", "(u32)vsmall64((s64)y, x)"] + own)
+        return R.choice(["small(x, y)", "vsmall(x, y)", "vsmall(y, x)", "vsmall(z, x)", "small(y, y)", "(u32)vsmall64((s64)y, x)",
+                         "big10(x, y, z, x, y, z, x, y, z + 1u, x ^ 3u)", "vbig10(y, x, z, 1u, 2u, 3u, x, y, x + z, y)",
+                         "peek(loc, y)", "vpeek(loc, x)"] + own)
     def test():
         return R.choice(["(u32)x & 4u", "(u32)x & 1u", "y & 2u", "(u32)x < y", "y == 0u", "x == z", "!(y & 8u)"])
     out = [f"static {t} t{k}({t} x, u32 y)", "{", f"    {t} z = {c('(y * 3u)')} + x;"]
+    body_at = len(out)
     for _ in range(R.randrange(0, 4)):
         r = R.randrange(6)
         if r == 0:
@@ -310,6 +330,8 @@ def tails(k, wide):
             out.append(f"    if ({test()}) {{ z = {callr()}; return {ret()}; }}")
     out.append("    " + R.choice([f"{callv()} return {ret()};", f"{callv()} return {ret()};", f"return {callr()};", f"return {ret()};"]))
     out.append("}")
+    if any("loc" in l for l in out):                   # only then: a local in memory rules tail calls out
+        out.insert(body_at, "    u32 loc[2]; loc[0] = (u32)x * 5u + y; loc[1] = y ^ 0x55u;")
     return out
 
 
@@ -319,11 +341,79 @@ for k in range(NT):
     print("\n".join(tails(k, TW[k])))
     t = "s64" if TW[k] else "u32"
     print(f"static {t} (*volatile vt{k})({t}, u32) = t{k};")
+def sweep(k):
+    """A switch alone in a function, called with every value from below its lowest case to
+    above its highest: the ends of jump tables and of the comparison trees."""
+    kind = R.randrange(5)
+    if kind == 0:                                       # dense: a table
+        base = R.choice([0, 1, 5, -3, 100, 2040, -2052, 0x7fffffff - 14, -0x7fffffff - 1])
+        vals = [base + i for i in range(R.randrange(6, 15)) if R.random() < 0.85]
+    elif kind == 1:                                     # two dense runs and stragglers
+        base = R.choice([0, -20, 1000, 4090])
+        vals = list(range(base, base + 7)) + list(range(base + 20, base + 28)) + [base + 60, base + 61]
+    elif kind == 2:                                     # sparse: a tree
+        base = R.choice([-40, 0, 7, 2000])
+        vals = sorted({base + R.randrange(60) for _ in range(R.randrange(4, 12))})
+    elif kind == 3:                                     # stride
+        base, step = R.choice([0, -8, 3]), R.choice([2, 3, 4])
+        vals = [base + step * i for i in range(R.randrange(6, 12))]
+    else:                                               # both signs around zero
+        vals = [v for v in range(-6, 7) if R.random() < 0.7] or [0]
+    vals = vals or [0]
+    lo, hi = min(vals) - 3, max(vals) + 3
+    lo, hi = max(lo, -0x7fffffff - 1), min(hi, 0x7fffffff)
+    order = vals[:]
+    R.shuffle(order)
+    out = [f"static u32 sw{k}(s32 x, u32 y)", "{", f"    switch (x) {{"]
+    dflt = R.randrange(len(order) + 2)
+    for n, v in enumerate(order):
+        if n == dflt:
+            out.append(f"    default: y += {R.getrandbits(12)}u; {R.choice(['break;', 'break;', ''])}")
+        lit = "(-0x7fffffff - 1)" if v == -0x80000000 else str(v)
+        out.append(f"    case {lit}: " + R.choice([f"y ^= {R.getrandbits(16)}u; break;", f"y = y * 3u + {n}u; break;", f"return y + {n}u;",
+                                                 f"y += {n}u;", ""]))
+    out += ["    }", f"    return y * 7u + {R.getrandbits(8)}u;", "}"]
+    return out, lo, hi
+
+
+def far(k):
+    """Bodies of three to eight kilobytes of code under one condition: branches on both sides of
+    what a conditional branch reaches. Every line ends in a store to a global, so that the
+    optimiser cannot shrink the body to nothing (the first version was this long at -O0 only)."""
+    def body(n):
+        return [f"        v{R.randrange(4)} = v{R.randrange(4)} * {R.choice([3, 5, 9, 2049])}u + g[{R.randrange(16)}] + {R.getrandbits(11)}u;"
+                f" g[{R.randrange(16)}] ^= v{R.randrange(4)};"
+                for _ in range(n)]
+    out = [f"static u32 far{k}(u32 x, u32 y)", "{", "    u32 v0 = x, v1 = y, v2 = x ^ y, v3 = 7u, n = 0;"]
+    for _ in range(R.randrange(1, 3)):
+        r = R.randrange(4)
+        n = R.randrange(120, 330)
+        if r == 0:
+            out += [f"    if (v{R.randrange(4)} & {1 << R.randrange(4)}u) {{"] + body(n) + ["    }"]
+        elif r == 1:
+            out += [f"    if (v{R.randrange(4)} & 1u) {{"] + body(n) + ["    } else {"] + body(R.randrange(120, 330)) + ["    }"]
+        elif r == 2:
+            out += [f"    while (n++ < 2u && (v{R.randrange(4)} & 6u) != 4u) {{"] + body(n) + ["    }"]
+        else:
+            out += ["    do {"] + body(n) + [f"    }} while (n++ < 2u && (v{R.randrange(4)} & 3u));"]
+    out += ["    return v0 ^ v1 ^ v2 ^ v3;", "}"]
+    return out
+
+
+NS = 2 + SIZE // 2
+SW = []
+for k in range(NS):
+    text, lo, hi = sweep(k)
+    print("\n".join(text))
+    SW.append((lo, hi))
+NF = 1 if R.random() < 0.35 else 0
+for k in range(NF):
+    print("\n".join(far(k)))
 nf = 3 + SIZE
 for k in range(nf):
     f = Fn()
     f.k, f.nlabels, f.ngotos = k, 0, 0
-    f.n = R.choice([4, 4, 16, 16, 100, 600, 1100, 3000])
+    f.n = R.choice([4, 4, 16, 16, 100, 600, 1100, 3000, R.randrange(480, 520), R.randrange(480, 520)])   # frames around 2 KiB too
     body = block(f, "    ", 0, False, R.randrange(3, 6 + SIZE))
     if f.nlabels == 0:
         f.nlabels = 1
@@ -353,4 +443,10 @@ for k in range(NT):
     a = "(s64)(r * 0x10001u + i) - 3" if TW[k] else "r + i"
     print(f"        for (i = 0; i < 8; i++) {{ mix((u64)t{k}({a}, i * {R.choice([1, 3, 5])}u + vz)); mix((u64)vt{k}({a}, (i ^ r) + vz)); }}")
 print('        mix(ticks);')
+for k, (lo, hi) in enumerate(SW):
+    lit = "(-0x7fffffff - 1)" if lo == -0x80000000 else str(lo)
+    print(f"        if (r < 2) for (i = 0; i <= {hi - lo}u; i++) mix(sw{k}((s32)((u32){lit} + i), i + r + vz));")
+    print(f"        mix(sw{k}((s32)(r * 0x9e3779b9u), vz)); mix(sw{k}((s32)(0x80000000u + r), 1u)); mix(sw{k}(0x7fffffff - (s32)r, 2u));")
+for k in range(NF):
+    print(f"        mix(far{k}(r + vz, r * 3u)); mix(far{k}(r * 0x10001u + 1u, vz));")
 print('        for (i = 0; i < 16; i++) mix(g[i]);\n        printf("%u %u\\n", r, crc);\n    }\n    return 0;\n}')

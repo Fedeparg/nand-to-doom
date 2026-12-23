@@ -21,6 +21,7 @@ report:
 
 e2e:
 	$(MAKE) -C $(ROOT) image
+	$(MAKE) -C $(ROOT)/ports/doom all
 	python3 -I $(ROOT)/tests/e2e/run
 	python3 -I $(ROOT)/tests/e2e/doom
 

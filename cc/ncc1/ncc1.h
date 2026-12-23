@@ -175,7 +175,7 @@ struct member {
     uint8_t is_bf;
     uint8_t packed;             /* may be misaligned */
     uint8_t bitoff, bitwidth;   /* within the access unit */
-    uint8_t unit;               /* access unit in bytes: 1 2 4 8 */
+    uint8_t unit;               /* access unit in bytes: 1 2 4 8; 3 5 6 7 at the end of a packed record */
 };
 
 struct record {

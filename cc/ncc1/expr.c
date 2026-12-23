@@ -114,12 +114,24 @@ struct node *rvalue(struct node *n)
     return n;
 }
 
-/* Type of n after the integer promotions, which look at bit-field widths. */
+/* Type of n after the integer promotions, which look at bit-field widths. As in GCC the
+ * value of an assignment to a bit-field, of ++ and -- on one and of a comma expression that
+ * ends in one is still that of the bit-field: '(s.u3 = 7) - 8' is negative. */
 static struct type *promoted(struct node *n)
 {
-    if (n->op == N_MEMBER && n->is_bf) {
-        struct type *t = int_kind(n->type);
-        int w = n->u.mem->bitwidth;
+    struct node *f = n;
+
+    for (;;) {
+        if (f->op == N_ASSIGN || f->op == N_ASSIGNOP || f->op == N_POSTOP)
+            f = f->a;
+        else if (f->op == N_COMMA)
+            f = f->b;
+        else
+            break;
+    }
+    if (f->op == N_MEMBER && f->is_bf) {
+        struct type *t = int_kind(f->type);
+        int w = f->u.mem->bitwidth;
         if (w < 32 || (w == 32 && !is_unsigned(t)))
             return ty_int;
         if (w == 32)

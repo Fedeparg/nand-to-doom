@@ -24,16 +24,24 @@ out = os.path.join(TOP, "build/cctest/gen")
 os.makedirs(out, exist_ok=True)
 for f in glob.glob(out + "/*"):
     os.remove(f)
-progs = []
+jobs = []
 for gen in sorted(glob.glob(os.path.join(HERE, "gen/*.py"))):
     name = os.path.basename(gen)[:-3]
     if only and name not in only:
         continue
     for seed in range(first, first + count):
-        path = os.path.join(out, f"{name}{seed}.c")
-        with open(path, "w") as f:
-            subprocess.check_call([sys.executable, gen, str(seed)], stdout=f)
-        progs.append(path)
+        jobs.append((gen, seed, os.path.join(out, f"{name}{seed}.c")))
+
+
+def generate(job):
+    gen, seed, path = job
+    with open(path, "w") as f:
+        subprocess.check_call([sys.executable, gen, str(seed)], stdout=f)
+    return path
+
+
+with ThreadPoolExecutor(JOBS) as ex:        # gensem tries its programs on the host: seconds each
+    progs = list(ex.map(generate, jobs))
 
 
 def clean(path):

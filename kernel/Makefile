@@ -1,8 +1,8 @@
 # Kernel build and tests.
 #   all    kernel.elf (interactive shell), the two test kernels, kernel-crash.elf (the only
 #          one that /dev/kstat can ask to panic, for the tests of those paths), rom.bin
-#   check  boot, quick in-system suite, terminal, shell; then the same suite plus devices,
-#          ROM and disk on our emulator (EMU=, which has to be built)
+#   check  socket.c on the host; boot, quick in-system suite, terminal, shell; then the same suite
+#          plus devices, ROM and disk on our emulator (EMU=, which has to be built)
 #   test   check, plus the full suite, the panic paths, and all of it at other -O levels
 #   qemu-check  check's first part on QEMU, whatever the toolchain
 # TOOLCHAIN=gnu runs the first part of the tests on QEMU, TOOLCHAIN=n2d on our emulator.
@@ -112,6 +112,12 @@ $(KOUT)/rt_%.o: $(TOP)/libc/rt/%.c $(TC_DEPS) | $(KOUT)
 $(HOUT)/%: tools/%.c | $(HOUT)
 	$(HOSTCC) $(HOSTCFLAGS) $< -o $@
 
+# socket.c on the host, over a made-up stack. The sanitizers cannot be linked statically, so it stays
+# with the objects of one toolchain: the container and the host do not run each other's.
+$(KOUT)/sockrecv: $(TOP)/tests/kernel/sockrecv.c socket.c $(HDRS) | $(KOUT)
+	$(HOSTCC) $(filter-out -static,$(HOSTCFLAGS)) -g -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+		-ffreestanding -Wno-int-to-pointer-cast $< -o $@
+
 $(KOUT)/initrd-shell.s: $(HOUT)/mkinitrd mini $(wildcard initrd/*)
 	$(HOUT)/mkinitrd -s -o $@ $(TREE)
 $(KOUT)/initrd-%.s: $(HOUT)/mkinitrd mini $(wildcard initrd/*)
@@ -147,11 +153,13 @@ qemu-check: all
 else
 qemu-check: check-boot
 endif
-.PHONY: check-boot
+.PHONY: check-boot check-sockrecv
+check-sockrecv: $(KOUT)/sockrecv
+	$(KOUT)/sockrecv
 check-boot: all
 	$(RUN) --boot --quick --tty --shell --fuzz $(OUT)
 	$(RUNNET) --local $(OUT)
-check: check-boot
+check: check-sockrecv check-boot
 test: check
 	$(RUN) --full --panic --fuzz-long $(OUT)
 	for o in $(LEVELS); do \
