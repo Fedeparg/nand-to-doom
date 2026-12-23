@@ -85,5 +85,5 @@ Exclusions, one line each with the reason: `exclude-c-testsuite.txt`, `exclude-c
 - Preprocessing with the host's `gcc -E` until `ncpp` is merged; the driver uses it as soon as it is in `build/host/bin`.
 - The test runners assemble and link with GNU binutils by default, as an independent judge; `NCC_TOOLCHAIN=n2d` uses
   `nas`, `nar` and `nld` (`make check` runs both), and `N2D_EMU=path/n2d-emu` then replaces the container and QEMU.
-- `cc/tests/support` is a minimal libc for the tests until `libc/` is merged. The runtime library is already
+- `cc/tests/support` is a minimal libc for the tests; `libc/` works too (`ncc` links it by default). The runtime library is already
   ours (`libc/rt`, compiled by ncc1); libgcc is linked only into the reference programs built by GCC.

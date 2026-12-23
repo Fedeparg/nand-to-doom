@@ -121,13 +121,13 @@ pr98304-2 includes a file from gcc.dg that we do not fetch
 990413-2 inline assembly for another machine (x87)
 eeprof-1 needs -finstrument-functions
 20010122-1 needs __builtin_return_address(1) (fails with the reference GCC too)
-fprintf-2 needs fscanf/freopen: enable when libc is merged
-printf-2 needs fscanf/freopen: enable when libc is merged
-user-printf needs fscanf/freopen: enable when libc is merged
-loop-2f needs mmap: enable when libc is merged
-loop-2g needs mmap: enable when libc is merged
-980709-1 needs pow: enable when libc is merged
-ieee/mzero4 needs tan, atan: enable when libc is merged
-ieee/cdivchkd needs fmax, ilogb, scalbn: enable when libc is merged
-ieee/cdivchkf needs fmax, ilogb, scalbn: enable when libc is merged
-ieee/cdivchkld needs fmaxl, ilogbl, scalbnl: enable when libc is merged
+fprintf-2 needs fscanf/freopen: enable when libm is merged
+printf-2 needs fscanf/freopen: enable when libm is merged
+user-printf needs fscanf/freopen: enable when libm is merged
+loop-2f needs mmap: enable when libm is merged
+loop-2g needs mmap: enable when libm is merged
+980709-1 needs pow: enable when libm is merged
+ieee/mzero4 needs tan, atan: enable when libm is merged
+ieee/cdivchkd needs fmax, ilogb, scalbn: enable when libm is merged
+ieee/cdivchkf needs fmax, ilogb, scalbn: enable when libm is merged
+ieee/cdivchkld needs fmaxl, ilogbl, scalbnl: enable when libm is merged
