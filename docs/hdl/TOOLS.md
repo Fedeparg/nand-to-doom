@@ -46,13 +46,15 @@ until NAME VALUE LIMIT    step until equal; fail after LIMIT cycles
    The rule that skips idle blocks is checked too: whatever a block reads must be announced to it. The three possible results:
    - all bits proven equal;
    - a difference: a state and input for which the two simulators, run on it, really differ. Fails, and shows it;
-   - `UNKNOWN`: the solver gave up on some bits (`--conflicts` sets its patience for each, 50,000 by default; after 100 such bits it stops trying). Fails too, and lists them.
+   - `UNKNOWN`: the solver gave up on some bits (`--conflicts` sets its patience for each, 50,000 by default; after 100 comparisons without an answer, at the end or on the way, it stops trying). Fails too, and lists them.
 2. **Machine code**, which the proof does not cover: every block runs on 200 random inputs, against the interpreter of the tape.
 3. **Simulation** (`n2d_hdl::equiv`): independent random stimuli, each on a lane of one bit-parallel gate simulation paired with a fast simulation of its own.
    In every cycle it compares all outputs, all register bits and all memory words written; every 16 cycles all named signals and assertions; at the end all memory contents.
    Random inputs favour corner values, some lanes hold inputs for a few cycles, `rst` is pulsed now and then.
    Odd lanes also start from random register and memory contents, which reaches states that random inputs alone would not (`--no-scramble` disables this).
    This is testing, not proof. The report counts the gates that were seen at both 0 and 1. `--cycles 0` is refused; `--no-sim` asks for the proof alone.
+
+The last line is `equiv: NAME ok: ...` only if every bit was proven; with `--no-prove` there is no such line.
 
 What none of this shows: both simulators run the *same elaborated design*, so an error in the front end or in the simplifications of the word-level graph
 (`ir`) is the same on both sides. Those are tested against two evaluators of the source language that share no code with the compiler (`tests/fuzz.rs`, `tests/fuzz_programs.rs`).

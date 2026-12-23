@@ -180,7 +180,9 @@ fn comparing_nothing_is_not_a_success() {
         assert!(!ok && t.contains("nothing"), "{t}");
     }
     let (ok, t) = nhdl(&["equiv", "counter.nhdl", "--no-sim"]);
-    assert!(ok && t.contains("proven equal") && t.contains("not simulated"), "{t}");
+    assert!(ok && t.contains("proven equal") && t.contains("not simulated") && t.contains("equiv: Counter ok:"), "{t}");
+    let (ok, t) = nhdl(&["equiv", "counter.nhdl", "--no-prove"]);
+    assert!(ok && !t.contains("ok:"), "testing alone must not claim equality: {t}");
 }
 
 /// Assertions are part of what the simulators must agree on.

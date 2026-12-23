@@ -167,10 +167,12 @@ fn equivalence(d: Arc<Design>, o: Options, a: &Args) -> Result<(), String> {
         let blocks = FastSim::new(d.clone()).check_code(200, &mut Rng::new(o.seed)).map_err(|e| format!("`{}`: {e}", d.top))?;
         println!("equiv: {}: machine code of {blocks} blocks agrees with that program on 200 random inputs each", d.top);
     }
+    let mut tested = String::from("not simulated");
     if a.no_sim {
         println!("equiv: {}: not simulated", d.top);
     } else {
         let r = equiv(&d, o)?;
+        tested = format!("{} cycles x {} stimuli", r.cycles, r.lanes);
         println!(
             "equiv: {}: no difference in {} cycles x {} stimuli (random); {} gates, {} of them seen at both 0 and 1, {} flip-flops",
             d.top, r.cycles, r.lanes, r.gates, r.exercised, r.flops
@@ -179,6 +181,10 @@ fn equivalence(d: Arc<Design>, o: Options, a: &Args) -> Result<(), String> {
     if !open.is_empty() {
         let more = if open.len() > 10 { ", ..." } else { "" };
         return Err(format!("equiv: {}: UNKNOWN: {} bits neither proven equal nor shown to differ: {}{more}", d.top, open.len(), open[..open.len().min(10)].join(", ")));
+    }
+    // "ok" is reserved for a complete proof; `tests/suites` counts these lines.
+    if !a.no_prove {
+        println!("equiv: {} ok: proven for every state and input; {tested}", d.top);
     }
     Ok(())
 }
