@@ -7,9 +7,31 @@ use n2d_hdl::{Design, Handle, Sim, Vcd};
 use std::collections::VecDeque;
 use std::sync::Arc;
 
+/// Parameters of module `Machine`.
+#[derive(Clone, Copy, Debug)]
+pub struct Config {
+    pub ram_bytes: u32,
+    pub timebase_hz: u32,
+    /// RAM latency in clock cycles; above 0 the caches are built in.
+    pub ram_latency: u32,
+    /// Lines (of 32 bytes) in each cache.
+    pub cache_lines: u32,
+}
+impl Default for Config {
+    fn default() -> Self {
+        Config { ram_bytes: 128 << 20, timebase_hz: 50_000_000, ram_latency: 0, cache_lines: 128 }
+    }
+}
+
 /// Elaborates the whole machine.
-pub fn compile_machine(ram_size: u32, timebase_hz: u32) -> Result<Arc<Design>, String> {
-    crate::compile("machine.nhdl", "Machine", &[("RAM_SIZE", ram_size as i128), ("TIMEBASE_HZ", timebase_hz as i128)])
+pub fn compile_machine(c: Config) -> Result<Arc<Design>, String> {
+    let params = [
+        ("RAM_SIZE", c.ram_bytes as i128),
+        ("TIMEBASE_HZ", c.timebase_hz as i128),
+        ("RAM_LATENCY", c.ram_latency as i128),
+        ("CACHE_LINES", c.cache_lines as i128),
+    ];
+    crate::compile("machine.nhdl", "Machine", &params)
 }
 
 const ROM_BASE: u32 = 0x1000;

@@ -1,11 +1,11 @@
 //! Runs directories of self-checking or random programs on the circuit, in lock-step with the emulator.
 //!
-//!   riscv-tests DIR [--exclude FILE] [--gate] [--every N] [--max-cycles N] [-v]
+//!   riscv-tests DIR [--exclude FILE] [--gate] [--latency N] [--every N] [--max-cycles N] [-v]
 //!
 //! DIR/list names the ELF files (tests/riscv-tests/build.mk writes it); without a list, every *.elf in DIR
 //! is run for the whole budget and only the comparison counts. FILE has lines `NAME REASON`; excluded tests
 //! are run too, and one that passes is reported. `--every N` samples every Nth program.
-use chip_tb::{compile_machine, Golden, Status, Tb};
+use chip_tb::{compile_machine, Config, Golden, Status, Tb};
 use n2d_hdl::{Design, FastSim, GateSim, Sim};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -45,7 +45,8 @@ fn run<S: Sim>(sim: S, image: &[u8], tohost: bool, cycles: u64) -> Result<Outcom
 }
 
 fn main() {
-    let (mut dir, mut exclude, mut gate, mut every, mut budget, mut verbose) = (None, None, false, 1, 2_000_000, false);
+    let (mut dir, mut exclude, mut gate, mut every, mut budget, mut verbose, mut latency) =
+        (None, None, false, 1, 2_000_000, false, 0);
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut value = || args.next().unwrap_or_else(|| die(format!("{a} needs a value")));
@@ -54,6 +55,7 @@ fn main() {
             "--gate" => gate = true,
             "--every" => every = value().parse().unwrap_or_else(|_| die("bad number")),
             "--max-cycles" => budget = value().parse().unwrap_or_else(|_| die("bad number")),
+            "--latency" => latency = value().parse().unwrap_or_else(|_| die("bad number")),
             "-v" => verbose = true,
             _ if dir.is_none() && !a.starts_with('-') => dir = Some(a),
             _ => die(format!("unexpected argument `{a}`")),
@@ -82,7 +84,7 @@ fn main() {
         names.sort();
     }
 
-    let design: Arc<Design> = compile_machine(RAM, TIMEBASE).unwrap_or_else(|e| die(e));
+    let design: Arc<Design> = compile_machine(Config { ram_bytes: RAM, timebase_hz: TIMEBASE, ram_latency: latency, cache_lines: 16 }).unwrap_or_else(|e| die(e));
     let mut table: BTreeMap<String, [u32; 3]> = BTreeMap::new();
     let (mut notes, mut failures) = (vec![], vec![]);
     let (mut cycles, mut records) = (0, 0);

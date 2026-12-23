@@ -1,0 +1,151 @@
+import "../defs.nhdl";
+
+// Memory macros and the main memory with its caches. `ready` = 0 while the last request is in progress.
+
+// Word-wide synchronous memory with byte enables.
+module MemMacro<WORDS: nat = 1024>(
+  in en: bit, in write: bit, in be: bits<4>, in addr: bits<clog2(WORDS)>, in wdata: bits<32>, out reg rdata: bits<32>,
+) {
+  mem words: [bits<32>; WORDS];
+  logic {
+    if en {
+      if write {
+        for i in 0..4 { if be[i] { words[addr][8 * i +: 8] <- wdata[8 * i +: 8]; } }
+      } else {
+        rdata <- words[addr];
+      }
+    }
+  }
+}
+
+module Rom(in en: bit, in addr: bits<14>, out reg rdata: bits<32>) {
+  mem words: [bits<32>; 16384] = file("default_rom.hex");
+  logic { if en { rdata <- words[addr]; } }
+}
+
+// One direct-mapped, write-through cache with lines of 8 words. A lookup answers `hit` in the same cycle and
+// the data in the next one. A write updates the line if it is present and never allocates.
+module Cache<AW: nat = 25, LINES: nat = 128>(
+  in addr: bits<AW>, in read: bit, in write: bit, in be: bits<4>, in wdata: bits<32>,
+  out hit: bit, out reg rdata: bits<32>,
+  // Refill, a word per cycle; `fill_last` with the last one of the line.
+  in fill: bit, in fill_last: bit, in fill_addr: bits<AW>, in fill_data: bits<32>,
+) {
+  static_assert(1 << clog2(LINES) == LINES, "LINES must be a power of two");
+  static_assert(AW > clog2(LINES) + 3, "the memory must be larger than the cache");
+  mem data: [bits<32>; LINES * 8];
+  mem tags: [bits<AW - clog2(LINES) - 3>; LINES];
+  reg valid: [bit; LINES] = zero();
+
+  let line = addr[clog2(LINES) + 2:3];
+  let fill_line = fill_addr[clog2(LINES) + 2:3];
+  hit = valid[line] && tags[line] == addr[AW - 1:clog2(LINES) + 3];
+
+  logic {
+    if fill {
+      data[fill_addr[clog2(LINES) + 2:0]] <- fill_data;
+      // The line is unusable while it is half new.
+      valid[fill_line] <- fill_last;
+      if fill_last { tags[fill_line] <- fill_addr[AW - 1:clog2(LINES) + 3]; }
+    } else if write && hit {
+      for i in 0..4 { if be[i] { data[addr[clog2(LINES) + 2:0]][8 * i +: 8] <- wdata[8 * i +: 8]; } }
+    }
+    if read { rdata <- data[addr[clog2(LINES) + 2:0]]; }
+  }
+}
+
+// Main memory. With LATENCY = 0 it answers in one cycle, like a memory macro. Otherwise it is slow: a write
+// keeps it busy for LATENCY cycles and a read for LATENCY + 8, for a burst of 8 words; an instruction and a
+// data cache hide that. Writes go through, and update both caches, so `words` is always up to date and
+// FENCE.I has nothing to do.
+module MainMemory<WORDS: nat = 1024, LATENCY: nat = 0, LINES: nat = 64>(
+  in en: bit, in fetch: bit, in write: bit, in be: bits<4>, in addr: bits<clog2(WORDS)>, in wdata: bits<32>,
+  out rdata: bits<32>, out ready: bit,
+) {
+  mem words: [bits<32>; WORDS];
+
+  if LATENCY == 0 {
+    reg q: bits<32> = 0;
+    logic {
+      if en {
+        if write {
+          for i in 0..4 { if be[i] { words[addr][8 * i +: 8] <- wdata[8 * i +: 8]; } }
+        } else {
+          q <- words[addr];
+        }
+      }
+    }
+    rdata = q;
+    ready = 1;
+  } else {
+    // ---- request in progress ----
+    reg missing: bit = 0;                        // a read missed: waiting for its line
+    reg storing: bit = 0;                        // a write waits for the memory
+    reg from_i: bit = 0;                         // who has the data of the last read ...
+    reg from_fill: bit = 0;                      // ... `word`, if it came with a refill
+    reg word: bits<32> = 0;
+    reg r_addr: bits<clog2(WORDS)> = 0;
+    reg r_wdata: bits<32> = 0;
+    reg r_be: bits<4> = 0;
+
+    // ---- the slow memory ----
+    reg wait_count: bits<clog2(LATENCY + 1)> = 0;
+    reg bursting: bit = 0;
+    reg beat: bits<4> = 0;                       // words read so far
+    reg beat_data: bits<32> = 0;
+    let idle = wait_count == 0 && !bursting;
+    let store_now = idle && (storing || (en && write));
+    let burst_now = idle && missing;
+    let line_word = r_addr[clog2(WORDS) - 1:3] ++ beat[2:0];
+    let arriving = bursting && wait_count == 0 && beat != 0;       // `beat_data` is word `beat - 1`
+    let last = beat == 8;
+    let w_addr = if storing { r_addr } else { addr };
+    let w_data = if storing { r_wdata } else { wdata };
+    let w_be = if storing { r_be } else { be };
+
+    inst icache = Cache<clog2(WORDS), LINES>(addr: addr, read: en && !write && fetch, write: en && write, be: be, wdata: wdata,
+      fill: arriving && from_i, fill_last: last, fill_addr: r_addr[clog2(WORDS) - 1:3] ++ (beat[2:0] - 1), fill_data: beat_data);
+    inst dcache = Cache<clog2(WORDS), LINES>(addr: addr, read: en && !write && !fetch, write: en && write, be: be, wdata: wdata,
+      fill: arriving && !from_i, fill_last: last, fill_addr: r_addr[clog2(WORDS) - 1:3] ++ (beat[2:0] - 1), fill_data: beat_data);
+    let hit = if fetch { icache.hit } else { dcache.hit };
+    reg reads: bits<48> = 0;                     // statistics
+    reg misses: bits<48> = 0;
+
+    logic {
+      if wait_count != 0 { wait_count <- wait_count - 1; }
+
+      if store_now {
+        for i in 0..4 { if w_be[i] { words[w_addr][8 * i +: 8] <- w_data[8 * i +: 8]; } }
+        storing <- 0;
+        wait_count <- LATENCY;
+      } else if burst_now && !bursting {
+        bursting <- 1;
+        beat <- 0;
+        wait_count <- LATENCY;
+      } else if bursting && wait_count == 0 {
+        if !last { beat_data <- words[line_word]; beat <- beat + 1; }
+        if arriving {
+          if beat[2:0] - 1 == r_addr[2:0] { word <- beat_data; from_fill <- 1; }
+          if last { bursting <- 0; missing <- 0; }
+        }
+      }
+
+      if en {
+        r_addr <- addr;
+        r_wdata <- wdata;
+        r_be <- be;
+        if write {
+          storing <- !idle;
+        } else {
+          from_i <- fetch;
+          from_fill <- 0;
+          missing <- !hit;
+          reads <- reads + 1;
+          if !hit { misses <- misses + 1; }
+        }
+      }
+    }
+    ready = !missing && !storing;
+    rdata = if from_fill { word } else if from_i { icache.rdata } else { dcache.rdata };
+  }
+}

@@ -243,6 +243,7 @@ module Core<RAM_SIZE: nat = 0x0800_0000>(
   // ================================================================ bus
   logic {
     bus.valid = 0;
+    bus.fetch = 0;
     bus.addr = pa[31:0];
     bus.write = 0;
     bus.be = 0b1111;
@@ -261,6 +262,7 @@ module Core<RAM_SIZE: nat = 0x0800_0000>(
       bus.be = match size { 0 => 0b0001 << address[1:0], 1 => 0b0011 << address[1:0], _ => 0b1111 };
     } else {
       bus.valid = chain || (fetching && reachable);
+      bus.fetch = 1;
     }
   }
 

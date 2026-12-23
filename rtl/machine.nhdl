@@ -1,5 +1,6 @@
 import "defs.nhdl";
 import "core/core.nhdl";
+import "soc/memory.nhdl";
 import "soc/clint.nhdl";
 import "soc/plic.nhdl";
 import "soc/uart.nhdl";
@@ -37,27 +38,13 @@ fn select(a: bits<32>) -> Sel {
   }
 }
 
-// Word-wide synchronous memory with byte enables: the memory macro behind RAM, framebuffer pixels and ROM.
-module MemMacro<WORDS: nat = 1024>(
-  in en: bit, in write: bit, in be: bits<4>, in addr: bits<clog2(WORDS)>, in wdata: bits<32>, out reg rdata: bits<32>,
-) {
-  mem words: [bits<32>; WORDS];
-  logic {
-    if en {
-      if write {
-        for i in 0..4 { if be[i] { words[addr][8 * i +: 8] <- wdata[8 * i +: 8]; } }
-      } else {
-        rdata <- words[addr];
-      }
-    }
-  }
-}
-
 // The N2D machine (docs/contracts/MACHINE.md): one hart, RAM, ROM and all devices.
 //
 // Memories the testbench preloads or inspects: `ram.words`, `rom.words`, `fbmem.words`.
+// RAM_LATENCY > 0 makes RAM slow and puts caches of CACHE_LINES lines in front of it (soc/memory.nhdl); only the
+// number of clock cycles changes, nothing a program can observe.
 // `attention` is 1 in every cycle in which some output other than `trace` and `mtime` wants to be looked at.
-module Machine<RAM_SIZE: nat = 0x0800_0000, TIMEBASE_HZ: nat = 50000000>(
+module Machine<RAM_SIZE: nat = 0x0800_0000, TIMEBASE_HZ: nat = 50000000, RAM_LATENCY: nat = 0, CACHE_LINES: nat = 128>(
   port trace: TracePort,
   out mtime: bits<64>,
   out attention: bit,
@@ -77,7 +64,7 @@ module Machine<RAM_SIZE: nat = 0x0800_0000, TIMEBASE_HZ: nat = 50000000>(
   static_assert(RAM_SIZE % 4096 == 0, "RAM_SIZE must be a multiple of the page size");
 
   inst core = Core<RAM_SIZE>();
-  inst ram = MemMacro<RAM_SIZE / 4>();
+  inst ram = MainMemory<RAM_SIZE / 4, RAM_LATENCY, CACHE_LINES>();
   inst rom = Rom();
   inst fbmem = MemMacro<0x10_0000>();
   inst test = Finisher();
@@ -99,6 +86,7 @@ module Machine<RAM_SIZE: nat = 0x0800_0000, TIMEBASE_HZ: nat = 50000000>(
   let wr = core.bus.valid && w;
 
   ram.en = core.bus.valid && sel == Sel.Ram;
+  ram.fetch = core.bus.fetch;
   ram.write = w;
   ram.be = core.bus.be;
   ram.addr = trunc(a[30:2]);
@@ -158,7 +146,7 @@ module Machine<RAM_SIZE: nat = 0x0800_0000, TIMEBASE_HZ: nat = 50000000>(
     Sel.Fb => fbmem.rdata,
     _ => dev_rdata,
   };
-  core.bus.ready = !blk.busy && !net.busy;
+  core.bus.ready = ram.ready && !blk.busy && !net.busy;
 
   // ---- time and interrupts ----
   mtime = clint.mtime;
@@ -200,9 +188,4 @@ module Machine<RAM_SIZE: nat = 0x0800_0000, TIMEBASE_HZ: nat = 50000000>(
   net_tx_len = net.tx_len;
   net_tx_data = net.tx_data;
   attention = halted || ev_ready || uart_tx_valid || blk.busy || fb_present || audio_valid || net_tx_valid;
-}
-
-module Rom(in en: bit, in addr: bits<14>, out reg rdata: bits<32>) {
-  mem words: [bits<32>; 16384] = file("soc/default_rom.hex");
-  logic { if en { rdata <- words[addr]; } }
 }

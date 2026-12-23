@@ -21,7 +21,7 @@ CYCLES ?= 2000
 MODULES := core/decode:Decoder core/alu:Alu core/alu:BranchUnit core/alu:AmoAlu core/muldiv:MulDiv \
   core/csr:CsrFile core/mmu:Tlb core/core:Core soc/clint:Clint soc/plic:Plic soc/fifo:Queue soc/uart:Uart \
   soc/sysregs:Finisher soc/sysregs:SysInfo soc/blk:Blk soc/audio:Audio soc/fbctl:FbCtl soc/input:Input soc/net:Net \
-  machine:MemMacro machine:Rom machine:Machine
+  soc/memory:MemMacro soc/memory:Rom soc/memory:Cache soc/memory:MainMemory:LATENCY=5 machine:Machine
 
 .PHONY: all check test tools equiv programs riscv-tests torture stats
 all: $(B)/hello.elf $(B)/devices.elf $(B)/disk.img
@@ -40,13 +40,14 @@ tools:
 	@cargo build -q --release -p n2d-hdl -p chip-tb
 
 equiv: tools
-	@for m in $(MODULES); do echo "$$m"; \
-	  $(NHDL) equiv $${m%%:*}.nhdl --top $${m##*:} --cycles $(CYCLES) || exit 1; done
+	@bash tests/equiv.sh $(NHDL) $(CYCLES) $(MODULES)
 
 programs: tools all
 	$(CHIP) --lockstep $(B)/hello.elf
 	$(CHIP) --lockstep --gate --ram 1024 $(B)/hello.elf
+	$(CHIP) --lockstep --gate --ram 1024 --latency 6 --cache-lines 16 $(B)/hello.elf
 	$(CHIP) --lockstep --disk $(B)/disk.img --events tests/devices.events $(B)/devices.elf
+	$(CHIP) --lockstep --latency 6 --disk $(B)/disk.img --events tests/devices.events $(B)/devices.elf
 
 check: equiv programs
 
@@ -54,12 +55,14 @@ riscv-tests: tools
 	@mkdir -p $(B)/riscv-tests
 	@$(DK) make -s -j3 -f $(TOP)/tests/riscv-tests/build.mk SRC=$(RISCV_TESTS) OUT=$(abspath $(B))/riscv-tests
 	$(SUITE) $(B)/riscv-tests --exclude $(TOP)/tests/riscv-tests/exclude.txt
+	$(SUITE) $(B)/riscv-tests --exclude $(TOP)/tests/riscv-tests/exclude.txt --latency 10 --every 5
 	$(SUITE) $(B)/riscv-tests --exclude $(TOP)/tests/riscv-tests/exclude.txt --gate --every 12 --max-cycles 60000
 
 torture: tools
 	@python3 tests/torture/gen.py 1 $(SEEDS) $(B)/torture
 	@$(DK) make -s -j3 -f tests/torture/build.mk OUT=$(abspath $(B))/torture
 	$(SUITE) $(B)/torture --max-cycles 200000
+	$(SUITE) $(B)/torture --max-cycles 200000 --latency 7 --every 4
 
 test: check riscv-tests torture
 	@$(MAKE) equiv CYCLES=20000

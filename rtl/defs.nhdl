@@ -59,6 +59,7 @@ enum Access: bits<2> { Fetch, Load, Store }
 // Requests are pre-checked (unmapped addresses, widths, ROM writes) with `pma`, so there is no error response.
 bundle MemBus {
   out valid: bit,
+  out fetch: bit,          // an instruction fetch (a hint for caches)
   out addr:  bits<32>,
   out write: bit,
   out be:    bits<4>,

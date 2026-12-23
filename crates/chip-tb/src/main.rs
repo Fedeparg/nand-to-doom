@@ -1,5 +1,5 @@
 //! `n2d-chip`: runs programs on the simulated circuit.
-use chip_tb::{compile_machine, events, Golden, Status, Tb};
+use chip_tb::{compile_machine, events, Config, Golden, Status, Tb};
 use n2d_hdl::{FastSim, GateSim, Sim, Vcd};
 use std::io::Write;
 use std::process::exit;
@@ -11,6 +11,8 @@ usage: n2d-chip [options] IMAGE       run an ELF file (or a flat image, loaded a
   --gate            simulate the NAND netlist instead of the word-level design
   --ram KB          RAM size (default 131072)
   --timebase HZ     TIMEBASE_HZ (default 50000000)
+  --latency N       RAM latency in cycles, with caches in front (default 0: none)
+  --cache-lines N   lines of 32 bytes per cache (default 128)
   --rom FILE        boot ROM image (default: jump to RAM)
   --disk IMG        disk image (writes are not saved)
   --events SCRIPT   stamped external events (format: crates/chip-tb/src/events.rs)
@@ -40,8 +42,7 @@ fn create(p: &str) -> std::io::BufWriter<std::fs::File> {
 #[derive(Default)]
 struct Options {
     gate: bool,
-    ram_kb: Option<u64>,
-    timebase: Option<u64>,
+    config: Config,
     rom: Option<String>,
     disk: Option<String>,
     events: Option<String>,
@@ -60,15 +61,17 @@ fn main() {
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut text = || Some(args.next().unwrap_or_else(|| die(format!("{a} needs an argument"))));
-        let num = |t: Option<String>| t.and_then(|t| t.parse().ok()).or_else(|| die("bad number"));
+        let num = |t: Option<String>| t.and_then(|t| t.parse::<u64>().ok()).unwrap_or_else(|| die("bad number"));
         match a.as_str() {
             "--gate" => o.gate = true,
-            "--ram" => o.ram_kb = num(text()),
-            "--timebase" => o.timebase = num(text()),
+            "--ram" => o.config.ram_bytes = (num(text()) * 1024) as u32,
+            "--timebase" => o.config.timebase_hz = num(text()) as u32,
+            "--latency" => o.config.ram_latency = num(text()) as u32,
+            "--cache-lines" => o.config.cache_lines = num(text()) as u32,
             "--rom" => o.rom = text(),
             "--disk" => o.disk = text(),
             "--events" => o.events = text(),
-            "--max-cycles" => o.max_cycles = num(text()),
+            "--max-cycles" => o.max_cycles = Some(num(text())),
             "--trace" => o.trace = text(),
             "--lockstep" => o.lockstep = true,
             "--screenshot" => o.screenshot = text(),
@@ -81,16 +84,9 @@ fn main() {
         }
     }
     let Some(image) = o.image.clone() else { die(USAGE) };
-    let design = compile_machine(ram_bytes(&o), timebase(&o)).unwrap_or_else(|e| die(e));
+    let design = compile_machine(o.config).unwrap_or_else(|e| die(e));
     let code = if o.gate { run(GateSim::new(design), &o, &image) } else { run(FastSim::new(design), &o, &image) };
     exit(code)
-}
-
-fn ram_bytes(o: &Options) -> u32 {
-    (o.ram_kb.unwrap_or(131072) * 1024) as u32
-}
-fn timebase(o: &Options) -> u32 {
-    o.timebase.unwrap_or(50_000_000) as u32
 }
 
 fn run<S: Sim>(sim: S, o: &Options, image: &str) -> i32 {
@@ -102,7 +98,7 @@ fn run<S: Sim>(sim: S, o: &Options, image: &str) -> i32 {
         events::parse(&String::from_utf8_lossy(&read(p))).unwrap_or_else(|e| die(format!("{p}:{e}")))
     });
     if o.lockstep {
-        let mut g = Golden::new(ram_bytes(o), timebase(o));
+        let mut g = Golden::new(o.config.ram_bytes, o.config.timebase_hz);
         g.load(rom.as_deref(), bytes.as_deref(), disk.clone()).unwrap_or_else(|e| die(e));
         g.schedule(&script);
         tb.follow(g);
@@ -165,6 +161,10 @@ fn run<S: Sim>(sim: S, o: &Options, image: &str) -> i32 {
             "{cycles} cycles, {retired} instructions retired (minstret), mtime {}, CPI {:.3}, {seconds:.2} s, {:.1} kHz",
             tb.mtime(), cycles as f64 / retired.max(1) as f64, cycles as f64 / seconds / 1e3
         );
+    }
+    if o.stats && o.config.ram_latency > 0 {
+        let (reads, misses) = (tb.sim.peek("ram.reads"), tb.sim.peek("ram.misses"));
+        eprintln!("caches: {reads} reads, {misses} misses ({:.2} %)", misses as f64 * 100.0 / reads.max(1) as f64);
     }
     if let Some(g) = tb.golden() {
         eprintln!("lock-step: {} records compared", g.compared);
