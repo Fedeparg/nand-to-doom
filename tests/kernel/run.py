@@ -168,7 +168,10 @@ def tty(out_dir):
     steps = [("line", "hello\n"), ("edit", "bad\x15goox\x7fd\n"), ("partial", "abcdef\n"), ("eof", "xyz\x04"),
              ("eof2", "\x04"), ("intr", "\x03"), ("raw", "a\x03\x04\r\x7f"),
              ("flood", ("<" + "x" * 37 + ">\n") * 160 + "\x03")]
-    m = Machine(f"{out_dir}/kernel.elf", 60)
+    # In real time: with --fast the 20 seconds that ttytest waits for the flood are over at once,
+    # before a busy host has typed it.
+    kernel = f"{out_dir}/kernel.elf"
+    m = Machine(kernel, 60, [a.replace("{kernel}", kernel) for a in shlex.split(MACHINE) if a != "--fast"])
     ok = m.expect("$ ")
     m.send("ttytest\n")
     for name, text in steps:
