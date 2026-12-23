@@ -14,11 +14,16 @@ makes of the part; "hostile image" and "hostile peer" need an attacker.
 | LOW, hostile image | an intact transaction that names an impossible block was taken for the end of the log: it and all after it vanished, and fsck said clean. Now `-EIO` and a report | test_fuzz with icheck |
 | LOW, hostile image | looking at an entry whose inode has no links poisoned the mounted instance | unit damaged |
 | LOW, hostile image | an inode in use that the bitmap calls free was given away and overwritten | unit damaged |
+| LOW, damaged image | fsck said nothing about a generation number in inode 0, which nobody ever writes (icheck did; FS.md now says so) | unit damaged; `san_fuzz -s 1000 -n 11197` |
 | LOW | `st_blocks` was the size, not what the file occupies | kernel ktest `mnt` |
 
 New judges: `fs/tests/icheck.c`, a checker written from FS.md without looking at fsck's code. It must accept every image of the crash test,
 and fsck may not call clean what it rejects. The crash test tears sectors inside and loses the journal header at random moments; the fuzzer
 also changes attributes.
+
+`test_unit` (`test_checkpoint`) makes commits that find the log full, and requires that the checkpoint in them writes home only what earlier
+transactions committed: byte for byte against the replayed log when the header empties it, and with a power cut after every sector. The random
+crash test found the mutant that breaks this rule only with luck. The library was right. `mutants.sh` now runs `test_unit` too.
 
 `fsck.n2fs -y` restores a damaged superblock copy and the journal header, which follow with certainty from what is left. It does nothing else.
 
