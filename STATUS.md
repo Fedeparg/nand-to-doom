@@ -6,6 +6,7 @@ Updated by the orchestrator at every merge. A new session must be able to contin
 ## Works (with the command that proves it)
 - Runtime library `libc/rt` (71 functions, 0 mismatches against the host FPU over 100M vectors per op): `tools/heavy timeout 300 make -C libc/rt check` (needs `tools/dk`, arriving with infra).
 - Fast emulator `n2d-emu` (native + wasm, user mode, web page): `tools/heavy timeout 400 cargo test --release -p n2d-emu -p n2d-cosim`; riscv-tests 140 pass / 0 fail / 4 excluded: `tools/heavy timeout 300 tests/riscv-tests/run`; page test: `tools/heavy timeout 300 make -C web test`. ~470 MIPS native, ~330 MIPS wasm.
+- **Chip**: the whole machine in NHDL (`rtl/`, 105k NAND + 7.4k flip-flops; RV32IMA M/S/U, Sv32+TLB, CSRs, CLINT, PLIC, UART and all N2D devices, optional caches). `tools/heavy timeout 600 make -C rtl check` (equiv on 24 modules, hello on gate+fast in lock-step with the emulator); `make -C rtl riscv-tests` (140 pass / 0 fail / 4 excluded, all traces equal to the emulator's); `make -C rtl torture SEEDS=60`; boots our kernel from ROM+disk and passes the 62-test suite: `target/release/n2d-chip --stats --rom build/target/rom.bin --disk build/quick.img --max-cycles 2000000000 -` (~10 min, ~1 MHz simulated).
 - Own TCP/IP stack n2net + kernel sockets + emulator virtual gateway (10.0.2.2: DHCP, DNS, built-in HTTP, NAT to host sockets with `--net`): `make -C net check`; `tools/heavy timeout 590 make -C net test` (ASan, Linux TAP interop 37/37); in-system `nettest` inside `make -C kernel test`.
 - Own HDL "NHDL" (`docs/hdl/LANGUAGE.md`, `docs/hdl/TOOLS.md`): parser, checks, elaboration to NAND2+DFF+memory macros, `gate` and `fast` simulators (fast JITs to x86-64; ~0.9 MHz on a 50k-NAND design), `equiv`: `tools/heavy timeout 300 cargo test -p n2d-hdl --release`.
 - Own file system n2fs (journaled; 913k simulated power cuts, model-differential, corrupted-image fuzzing): `tools/heavy timeout 300 make -C fs check`. Format: `docs/contracts/FS.md`.
@@ -20,7 +21,6 @@ Updated by the orchestrator at every merge. A new session must be able to contin
 ## In progress
 Wave 1, launched 2026-12-23 ~00:30, one agent per team, each on its own worktree branch under `.claude/worktrees/` (branches `worktree-agent-*`); the orchestrator merges on completion:
 - compiler core (Opus high): `cc/ncc1`, `cc/driver`, `cc/tests`.
-- chip (Opus high): `rtl/`, `crates/chip-tb`.
 - libm (Sonnet): `libc/math`.
 - Doom port (Opus medium): `ports/doom`, `tests/doom`.
 - userland (Sonnet): `user/` (shell, coreutils, make), `tests/user`.
@@ -40,6 +40,7 @@ The 5-hour usage window was exhausted at ~02:00 on 2026-12-23 with 12 agents in 
 - GNU gcc/as/ld (Docker) build the kernel, ROM, `user/mini` and librt. `kernel/compat/std{int,def}.h` until libc headers land.
 
 ## Known problems
+- Chip: full kernel suite was run on the circuit but not in lock-step (longest lock-step kernel run: 44M records); random torture programs raise no external interrupts; riscv-arch-test not run; no write buffer (CPI ~5 with slow RAM + caches).
 - `n2d-emu --net` maps guest connections to 10.0.2.2:P onto the host's 127.0.0.1:P (off by default; deterministic mode only has built-in services). Stack lacks IP reassembly, window scaling, SACK, IPv6. WASM gateway compiled but not yet run in a browser (`web/js/machine.js` must call `n2d_net_gateway()` and drop `dropFrames`).
 - `/dev/kstat` lets any process halt the machine (test hook): restrict before release.
 - Sockets return ENOSYS; `kernel/netdev.c` never exercised (net stack is wave 2).
