@@ -310,6 +310,7 @@ static void look(struct fetch *f, int closed)
     const char *h;
     int start = -1, i, len;
 
+    if (f->n) f->in[f->n] = 0;                          /* the end of whatever is looked for below */
     for (i = f->scanned; i + 1 < f->n; i++) {
         if (f->in[i] != '\n') continue;
         if (f->in[i + 1] == '\n') start = i + 2;
@@ -326,7 +327,8 @@ static void look(struct fetch *f, int closed)
         return;
     }
     f->scanned = start - 3 > 0 ? start - 3 : 0;         /* the headers are found again at once next time */
-    f->status = atoi(f->in + strcspn(f->in, " "));
+    i = (int)strcspn(f->in, " \n");
+    f->status = f->in[i] == ' ' ? atoi(f->in + i) : 0;
     len = f->n - start;
     if ((h = header(f, start, "transfer-encoding")) != NULL && !strncmp(h, "chunked", 7)) {
         int whole = dechunk(f->in + start, len, 1);

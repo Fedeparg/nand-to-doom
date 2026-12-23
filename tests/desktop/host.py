@@ -10,6 +10,7 @@ import os
 import random
 import re
 import shutil
+import socket
 import struct
 import subprocess
 import sys
@@ -28,7 +29,7 @@ HDIR = os.path.abspath(sys.argv[1])
 UNIT = HDIR + "/bin/unit"
 UPDATE = os.environ.get("UPDATE")
 os.environ["N2D_FONTS"] = HDIR + "/fonts"
-os.environ.setdefault("ASAN_OPTIONS", "hard_rss_limit_mb=1000:quarantine_size_mb=16")      # an endless loop must not eat the machine
+os.environ.setdefault("ASAN_OPTIONS", "hard_rss_limit_mb=1000:quarantine_size_mb=16:max_malloc_fill_size=1048576")      # an endless loop must not eat the machine
 CONF = ("size 1024 768\nlayout us\nmenu Terminal = terminal\nmenu Text editor = editor\nmenu Files = files\n"
         "menu Not installed = no-such-program\nmenu About this computer = about\n")
 TESTS = []
@@ -276,6 +277,42 @@ def fetching(tmp):
         assert b'href="./big.bin"' in open(tmp + "/out", "rb").read()
     finally:
         site.close()
+
+
+class Raw:
+    """A server that says exactly what it is told, whatever it is asked"""
+    def __init__(self):
+        self.socket, self.answer = socket.create_server(("127.0.0.1", 0)), b""
+        self.url = f"http://127.0.0.1:{self.socket.getsockname()[1]}/"
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    def serve(self):
+        while True:
+            try:
+                c, _ = self.socket.accept()
+            except OSError:
+                return
+            c.recv(10000)
+            c.sendall(self.answer)
+            c.close()
+
+    def close(self):
+        self.socket.close()
+
+
+@test
+def odd_answers(tmp):
+    """Servers that lie or make no sense"""
+    raw = Raw()
+    for answer, line, body in (
+            (b"HTTP/1.1\r\n\r\n" + b"x" * 8176, "0 text/html ||", b"x" * 8176),            # no status, and no blank anywhere
+            (b"HTTP/1.1\n\nx 200", "0 text/html ||", b"x 200"),
+            (b"HTTP/1.1 200\nContent-Length: 99999999999\n\nabc", "200 text/html ||", b"abc"),
+            (b"HTTP/1.1 200\nTransfer-Encoding: chunked\n\n2\nab\nffffffffffffffff\nc", "200 text/html ||", b"2\nab\nffffffffffffffff\nc")):
+        raw.answer = answer
+        equal(unit("fetch", raw.url, tmp + "/out").strip(), line + raw.url, answer[:60])
+        equal(open(tmp + "/out", "rb").read(), body, answer[:60])
+    raw.close()
 
 
 # ---- the whole desktop ----
@@ -557,7 +594,6 @@ def files(d, tmp):
 @desktop()
 def rude_programs(d, tmp):
     """Neither nonsense nor a program that hangs or dies disturbs the server."""
-    import socket
     d.ctl("run", "about")
     d.see("label", "N2D")
     for data in b"\xff" * 64, struct.pack("<8i", 1, 1, 50, 50, 0, 0, 0, 0), struct.pack("<8i", 99, 0, 0, 0, 0, 0, 0, 0), b"abc", b"":
