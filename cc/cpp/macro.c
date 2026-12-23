@@ -239,8 +239,10 @@ static void substitute(Macro *m, Arg *args, int va_given, const Tok *name, TokVe
             const Tok *r = &m->body[++i];
             int rp = m->param_of[i];
             if (rp >= 0 && m->variadic && rp == m->nparams - 1 && i >= 2 &&
-                is_punct(&m->body[i - 2], ",") && m->param_of[i - 2] < 0) {
-                /* GNU ", ## __VA_ARGS__": drop the comma when there is nothing. */
+                is_punct(&m->body[i - 2], ",") && m->param_of[i - 2] < 0 &&
+                !(i + 1 < m->nbody && is_paste(&m->body[i + 1]))) {
+                /* GNU ", ## __VA_ARGS__": drop the comma when there is nothing.
+                 * Followed by another "##" it is an ordinary (invalid) paste. */
                 if (!va_given)
                     out.n--;
                 else
