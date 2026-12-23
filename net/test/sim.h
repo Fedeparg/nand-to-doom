@@ -20,6 +20,8 @@ struct host {
     int id;
     unsigned allocs;            /* blocks alive */
     unsigned alloc_fail;        /* per 1000 */
+    unsigned fail_at;           /* the allocation that will fail, once: 1 = the next; 0 = none */
+    size_t live, peak;          /* bytes allocated now, and at most since somebody cleared it */
     uint32_t busy_until;        /* link rate */
     unsigned queued;
     unsigned wakeups;

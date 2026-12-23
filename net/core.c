@@ -11,6 +11,7 @@ void n2net_default_config(struct n2net_config *c)
     c->tcp_syn_retries = 6;
     c->tcp_retries = 12;
     c->tcp_delack_ms = 40;
+    c->ip_frag_bytes = 196608;
 }
 
 static uint32_t clamp(uint32_t v, uint32_t lo, uint32_t hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -31,6 +32,7 @@ struct n2net *n2net_create(const struct n2net_port *port, const uint8_t mac[6],
     n->cfg.tcp_msl_ms = clamp(n->cfg.tcp_msl_ms, 1, 240000);
     n->cfg.tcp_syn_retries = clamp(n->cfg.tcp_syn_retries, 1, 30);
     n->cfg.tcp_retries = clamp(n->cfg.tcp_retries, 1, 60);
+    if (n->cfg.ip_frag_bytes) n->cfg.ip_frag_bytes = clamp(n->cfg.ip_frag_bytes, 8192, 1u << 20);
     memcpy(n->ifc.mac, mac, 6);
     n->now = port->now_ms(port->ctx);
     n->ip_id = (uint16_t)n2n_random(n);
@@ -45,6 +47,8 @@ void n2net_destroy(struct n2net *n)
     n2n_sock_reap(n);
     n2n_arp_flush(n);
     n2n_free_queue(n, &n->loop_head);
+    n2n_frag_flush(n);
+    n2n_free(n, n->frag);
     n->port.free(n->port.ctx, n);
 }
 
@@ -165,6 +169,7 @@ void n2net_poll(struct n2net *n, uint32_t now_ms)
     n2n_arp_timers(n);
     n2n_dhcp_timers(n);
     n2n_ping_timers(n);
+    n2n_frag_timers(n);
     n2n_dns_timers(n);
     /* sockets are only added at the head and freed in n2n_leave */
     for (s = n->socks; s; s = s->next)
@@ -190,6 +195,7 @@ uint32_t n2net_next_timeout(struct n2net *n)
     for (i = 0; i < ARP_ENTRIES; i++) earliest(n, &n->arp[i].timer, &best);
     for (i = 0; i < PING_SLOTS; i++) earliest(n, &n->ping[i].timer, &best);
     for (i = 0; i < DNS_SLOTS; i++) earliest(n, &n->dns[i].timer, &best);
+    for (i = 0; n->frag && i < FRAG_SLOTS; i++) earliest(n, &n->frag[i].timer, &best);
     earliest(n, &n->dhcp.timer, &best);
     for (s = n->socks; s; s = s->next) {
         earliest(n, &s->rexmt, &best);
@@ -205,6 +211,7 @@ uint32_t n2net_next_timeout(struct n2net *n)
 void n2n_config_changed(struct n2net *n)
 {
     n2n_arp_flush(n);
+    n2n_frag_flush(n);
     if (n->ifc.ip) n2n_arp_announce(n);
     n2n_tcp_address_change(n);
     n2n_wake(n, NULL);

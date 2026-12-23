@@ -1,4 +1,5 @@
 #include "sim.h"
+#include <malloc.h>
 #include <string.h>
 
 int failures, checks;
@@ -85,13 +86,20 @@ static uint32_t h_now(void *ctx) { return ((struct host *)ctx)->sim->now; }
 static void *h_alloc(void *ctx, uint32_t size)
 {
     struct host *h = ctx;
+    void *p;
     if (chance(h->sim, h->alloc_fail)) return NULL;
+    if (h->fail_at && --h->fail_at == 0) return NULL;
     h->allocs++;
-    return malloc(size);
+    p = malloc(size);
+    h->live += malloc_usable_size(p);           /* the size asked for, under ASan */
+    if (h->live > h->peak) h->peak = h->live;
+    return p;
 }
 static void h_free(void *ctx, void *p)
 {
-    ((struct host *)ctx)->allocs--;
+    struct host *h = ctx;
+    h->allocs--;
+    h->live -= malloc_usable_size(p);
     free(p);
 }
 static uint32_t h_random(void *ctx)
@@ -150,6 +158,7 @@ void sim_free(struct sim *s)
     for (i = 0; i < 2; i++) {
         if (s->h[i].n) n2net_destroy(s->h[i].n);
         EQ(s->h[i].allocs, 0);
+        EQ(s->h[i].live, 0);
     }
 }
 

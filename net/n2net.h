@@ -67,6 +67,7 @@ struct n2net_config {
     uint32_t tcp_syn_retries;   /* (6) */
     uint32_t tcp_retries;       /* (12) */
     uint32_t tcp_delack_ms;     /* 0 = acknowledge every segment at once (40) */
+    uint32_t ip_frag_bytes;     /* memory for incomplete datagrams, 8192..1048576; 0 = fragments are dropped (196608) */
 };
 
 enum { N2NET_DOWN, N2NET_DHCP_RUNNING, N2NET_UP };
@@ -83,6 +84,10 @@ struct n2net_stats {
     uint32_t bad_checksum;
     uint32_t tcp_rx, tcp_tx, tcp_retransmits, tcp_fast_retransmits, tcp_timeouts;
     uint32_t tcp_ooo, tcp_probes, tcp_rst_tx;
+    uint32_t ip_frags, ip_reassembled;          /* fragments received, datagrams made of them */
+    uint32_t ip_frag_dropped;                   /* fragments refused; also in rx_dropped */
+    /* datagrams given up: overlaps, contradictions or too much for one; time; to make room for others */
+    uint32_t ip_frag_overlaps, ip_frag_timeouts, ip_frag_evicted;
 };
 
 /* ---- instance ---- */
