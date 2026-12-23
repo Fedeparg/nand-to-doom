@@ -168,12 +168,13 @@ out:
 static int bmp(const unsigned char *in, long n, struct image *out)
 {
     long offset, w, h, stride, x, y;
+    unsigned long head;
     int bits, up = 1;
     const unsigned char *pal;
 
     if (n < 54) return -1;
     offset = (long)le32(in + 10);
-    pal = in + 14 + le32(in + 14);
+    head = le32(in + 14);
     w = (long)le32(in + 18);
     h = (long)le32(in + 22);
     if (h & 0x80000000l) h = (long)((~(unsigned long)h + 1) & 0xffffffffu), up = 0;
@@ -182,7 +183,8 @@ static int bmp(const unsigned char *in, long n, struct image *out)
     if (w < 1 || h < 1 || w > 16384 || h > 16384) return -1;
     stride = (w * bits + 31) / 32 * 4;
     if (offset < 0 || offset > n || stride > (n - offset) / h) return -1;
-    if (bits <= 8 && pal + (4L << bits) > in + n) return -1;
+    if (bits <= 8 && (head > (unsigned long)n - 14 || (4L << bits) > n - 14 - (long)head)) return -1;
+    pal = bits <= 8 ? in + 14 + head : NULL;        /* the palette follows the header */
     if (!(out->px = pixels(w, h))) return -1;
     out->w = (int)w;
     out->h = (int)h;
@@ -238,7 +240,7 @@ static int gif(const unsigned char *in, long n, color bg, struct image *out)
             npal = 2 << (flags & 7);
             p += 3 * npal;
         }
-        if (end - p < 2 || !pal || x0 + iw > w || y0 + ih > h || !(out->px = pixels(w, h))) return -1;
+        if (end - p < 2 || !pal || iw < 1 || x0 + iw > w || y0 + ih > h || !(out->px = pixels(w, h))) return -1;
         out->w = w;
         out->h = h;
         for (i = 0; i < w * h; i++) out->px[i] = bg;

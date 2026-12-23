@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# Download the training corpus of the small language model (docs/LLM.md) into
+# third_party/tinystories of the main checkout (shared by every work tree, never
+# committed):
+#
+#   tools/llm/fetch            fetch (a no-op when already present and verified)
+#
+# Corpus: TinyStories (Eldan & Li 2023, arXiv:2305.07759), the GPT-4 generated
+# "V2" files, licence CDLA-Sharing-1.0, pinned to a commit of the dataset repo.
+#   valid.txt  the whole TinyStoriesV2-GPT4-valid.txt (22.5 MB): held-out text
+#   train.txt  the first 75,000,000 bytes of TinyStoriesV2-GPT4-train.txt (an
+#              HTTP range request; the file is 2.2 GB), cut after the last
+#              complete story
+# Each download is checked against its sha256 before it is accepted.
+set -euo pipefail
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
+common=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)
+dest=${N2D_THIRD_PARTY:-$(dirname "$common")/third_party}/tinystories
+
+rev=f54c09fd23315a6f9c86f9dc80f725de7d8f9c64
+base=https://huggingface.co/datasets/roneneldan/TinyStories/resolve/$rev
+valid_sha=6874bae9a4c1a4e7edcf0e53b86c17817e9cf881fc75ff2368da457b80c0585d
+train_bytes=75000000
+train_sha=7082fa92aaf8e60877e3f6dc8ad254473a980123c49680560bb99b75172e663c
+version="$rev valid+train[0,$train_bytes)"
+
+if [ "$(cat "$dest/.n2d-version" 2>/dev/null)" = "$version" ]; then
+    echo "tinystories: already at $version"
+    exit 0
+fi
+
+mkdir -p "$(dirname "$dest")"
+tmp=$(mktemp -d "$(dirname "$dest")/.tmp-tinystories.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+
+echo "tinystories: fetching valid ($rev)"
+curl -fL --retry 3 --silent --show-error -o "$tmp/valid.raw" "$base/TinyStoriesV2-GPT4-valid.txt"
+echo "$valid_sha  $tmp/valid.raw" | sha256sum --check --quiet
+echo "tinystories: fetching train bytes 0-$((train_bytes - 1))"
+curl -fL --retry 3 --silent --show-error -r "0-$((train_bytes - 1))" -o "$tmp/train.raw" \
+    "$base/TinyStoriesV2-GPT4-train.txt"
+echo "$train_sha  $tmp/train.raw" | sha256sum --check --quiet
+
+mv "$tmp/valid.raw" "$tmp/valid.txt"
+# keep everything up to and including the last story separator
+python3 -I - "$tmp/train.raw" "$tmp/train.txt" <<'EOF'
+import sys
+data = open(sys.argv[1], 'rb').read()
+sep = b'<|endoftext|>'
+end = data.rfind(sep)
+assert end > 0
+open(sys.argv[2], 'wb').write(data[:end + len(sep)] + b'\n')
+EOF
+rm "$tmp/train.raw"
+cat >"$tmp/LICENSE.md" <<EOF
+TinyStories, https://huggingface.co/datasets/roneneldan/TinyStories at commit $rev
+Licence: CDLA-Sharing-1.0 (Community Data License Agreement - Sharing, version 1.0),
+https://cdla.dev/sharing-1-0/ . Ronen Eldan and Yuanzhi Li, "TinyStories: How Small Can
+Language Models Be and Still Speak Coherent English?", arXiv:2305.07759.
+valid.txt = TinyStoriesV2-GPT4-valid.txt; train.txt = the first $train_bytes bytes of
+TinyStoriesV2-GPT4-train.txt, cut after the last complete story.
+EOF
+echo "$version" >"$tmp/.n2d-version"
+rm -rf "$dest"
+mv "$tmp" "$dest"
+trap - EXIT
+du -sh "$dest"

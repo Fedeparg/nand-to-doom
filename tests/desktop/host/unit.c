@@ -1,4 +1,7 @@
 /* Unit tests of the desktop's pure code: unit NAME [ARGS]; run by tests/desktop/host.py. */
+#include <errno.h>
+#include <fcntl.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -181,6 +184,91 @@ static void test_doc(void)
     }
 }
 
+/* ---- doc: saving ---- */
+
+/* The open of everything that is linked in here: it can fail as if the disk were full, and so on. */
+static int open_fails;
+int open(const char *path, int flags, ...)
+{
+    va_list ap;
+    int mode;
+    va_start(ap, flags);
+    mode = flags & O_CREAT ? va_arg(ap, int) : 0;
+    va_end(ap);
+    if (open_fails && flags & O_CREAT) {
+        errno = open_fails;
+        return -1;
+    }
+    return openat(AT_FDCWD, path, flags, mode);
+}
+
+static void put_file(const char *path, const char *s)
+{
+    FILE *f = fopen(path, "wb");
+    CHECK(f && fputs(s, f) >= 0 && fclose(f) == 0);
+}
+
+static int file_is(const char *path, const char *s)
+{
+    char got[200];
+    FILE *f = fopen(path, "rb");
+    size_t n = f ? fread(got, 1, sizeof got - 1, f) : 0;
+    if (!f) return 0;
+    got[n] = 0;
+    fclose(f);
+    return !strcmp(got, s);
+}
+
+static void test_save(void)
+{
+    char dir[] = "/tmp/n2desk-save-XXXXXX", path[64];
+    struct doc *d = doc_new();
+
+    CHECK(mkdtemp(dir));
+    sprintf(path, "%s/file", dir);
+    put_file(path, "one\r\ntwo\377");                    /* kept as it is */
+    CHECK(doc_load(d, path) == 0);
+    doc_insert(d, "x", 1);
+    open_fails = ENOSPC;                    /* then the old text is all there is: hands off */
+    CHECK(doc_save(d) < 0 && errno == ENOSPC && doc_modified(d) && file_is(path, "one\r\ntwo\377"));
+    open_fails = EMFILE;
+    CHECK(doc_save(d) < 0 && errno == EMFILE && file_is(path, "one\r\ntwo\377"));
+    open_fails = EACCES;                    /* no new files in this directory: the file itself */
+    CHECK(doc_save(d) == 0 && !doc_modified(d) && file_is(path, "xone\r\ntwo\377"));
+    open_fails = 0;
+    doc_insert(d, "y", 1);
+    CHECK(doc_save(d) == 0 && file_is(path, "xyone\r\ntwo\377"));
+    {                                       /* a name that does not fit is refused, not cut */
+        char name[400];
+        memset(name, 'n', sizeof name);
+        memcpy(name, dir, strlen(dir));
+        name[strlen(dir)] = '/';
+        name[399] = 0;
+        CHECK(doc_load(d, name) < 0 && errno == ENAMETOOLONG && !strcmp(d->path, path));
+        CHECK(doc_set_path(d, name) < 0 && errno == ENAMETOOLONG && !strcmp(d->path, path));
+    }
+    CHECK(!doc_replaced(d));                /* who else has written it? */
+    put_file(path, "from elsewhere");
+    CHECK(doc_replaced(d));
+    CHECK(doc_save(d) == 0 && !doc_replaced(d));
+    unlink(path);
+    CHECK(!doc_replaced(d));                /* nothing there to lose */
+    doc_insert(d, "z", 1);
+    CHECK(doc_save(d) == 0 && !doc_replaced(d));
+    sprintf(path, "%s/other", dir);
+    put_file(path, "other");
+    CHECK(doc_set_path(d, path) == 0 && doc_replaced(d));       /* "save as" where something is */
+    unlink(path);
+    CHECK(doc_load(d, path) == 1 && !doc_replaced(d));          /* a new file, that somebody else makes too */
+    put_file(path, "other");
+    CHECK(doc_replaced(d));
+    unlink(path);
+    sprintf(path, "%s/file", dir);
+    unlink(path);
+    CHECK(rmdir(dir) == 0);                 /* nothing else was left */
+    doc_free(d);
+}
+
 /* ---- vt ---- */
 
 static char *screen_text(struct vt *t)
@@ -271,6 +359,37 @@ static void test_vt(void)
     }
     screen_text(t);
     vt_free(t);
+
+    /* The other screen is entered in the way that does not keep the cursor, after one that did on a larger screen */
+    t = vt_new(20, 25, 50);
+    vt_write(t, "\033[25;1Hlast\033[?1049h\033[?1049l", 27);
+    vt_resize(t, 20, 5);
+    vt_write(t, "\033[?47h", 6);
+    vt_resize(t, 20, 4);
+    vt_write(t, "\033[?47l", 6);
+    CHECK(!strcmp(screen_text(t), "|||last|") && t->cy == 3);
+    vt_free(t);
+
+    t = vt_new(20, 6, 50);                      /* whole sequences, and many sizes */
+    for (i = 0; i < 100000; i++) {
+        static const char *const modes[] = { "47", "1047", "1049", "6", "7", "25", "4", "?4" };
+        char s[60];
+        int n = 0;
+        switch (rnd(8)) {
+        case 0: n = sprintf(s, "\033[?%s%c", modes[rnd(8)], rnd(2) ? 'h' : 'l'); break;
+        case 1: n = sprintf(s, "\033[%d;%dr", rnd(14), rnd(14)); break;
+        case 2: n = sprintf(s, "\033[%d;%dH", rnd(14), rnd(44)); break;
+        case 3: n = sprintf(s, "\033[%d%c", rnd(5) ? rnd(20) : rnd(1000000), "ABCDEFGIJKLMPSTXZ@`adeglmnrsu"[rnd(29)]); break;
+        case 4: n = sprintf(s, "\033%c", "78DEMHc=>"[rnd(9)]); break;
+        case 5: vt_resize(t, 1 + rnd(40), 1 + rnd(12)); break;
+        default: n = sprintf(s, "%.*s%s", rnd(20), "some words to write", rnd(2) ? "\r\n" : ""); break;
+        }
+        vt_write(t, s, n);
+        t->reply.len = 0;
+        CHECK(t->cx >= 0 && t->cx <= t->cols && t->cy >= 0 && t->cy < t->rows && t->region_bottom < t->rows);
+    }
+    screen_text(t);
+    vt_free(t);
 }
 
 /* ---- keymap ---- */
@@ -332,6 +451,146 @@ static void page(const char *s, int len, int width, struct text *tree, struct te
     html_free(d);
 }
 
+/* ---- fuzzing: pages made of everything that means something, and damaged pictures ---- */
+
+static const char *pick(const char *const *list, int n) { return list[rnd(n)]; }
+#define PICK(list) pick(list, (int)(sizeof list / sizeof *list))
+
+static void some_number(struct text *t)
+{
+    static const char *const odd[] = { "0", "1", "-1", "2147483647", "2147483648", "-2147483648", "99999", "65536", "32768", "256", "0.5", "1e9", "" };
+    if (rnd(3)) text_printf(t, "%d", rnd(rnd(3) ? 20 : 2000));
+    else text_add(t, PICK(odd), -1);
+}
+
+static void some_value(struct text *t)
+{
+    static const char *const units[] = { "", "px", "em", "rem", "%", "pt", "in", "cm", "mm", "ex", "px", "%" };
+    static const char *const words[] = { "auto", "inherit", "none", "block", "inline", "inline-block", "table", "table-cell", "table-row", "list-item",
+        "table-caption", "table-row-group", "red", "transparent", "#123", "#12345678", "rgb(1,2,3)", "rgba(300%,-5,1e,0.5)", "solid", "thin", "bold",
+        "italic", "center", "right", "pre", "nowrap", "pre-wrap", "top", "bottom", "middle", "super", "left", "monospace", "larger", "decimal", "upper-roman",
+        "lower-alpha", "!important", "url(x", "\"", "'", "(", ")" };
+    if (rnd(2)) some_number(t), text_add(t, PICK(units), -1);
+    else text_add(t, PICK(words), -1);
+}
+
+static void some_style(struct text *t)
+{
+    static const char *const names[] = { "color", "background", "background-color", "font-size", "font", "font-weight", "line-height", "width", "max-width",
+        "height", "margin", "margin-left", "margin-top", "padding", "padding-right", "border", "border-left", "border-width", "border-top-style",
+        "display", "display", "display", "white-space", "text-align", "vertical-align", "float", "visibility", "border-spacing", "list-style", "text-decoration" };
+    int i;
+    text_printf(t, "%s:", PICK(names));
+    for (i = rnd(4) ? 1 : rnd(6); i > 0; i--) some_value(t), text_add(t, " ", 1);
+    if (rnd(20)) text_add(t, ";", 1);
+}
+
+static void some_selector(struct text *t)
+{
+    static const char *const parts[] = { "*", "p", "b", "div", "td", "li", ".x", ".y", "#a", "a:link", ":first-child", ":last-child", "[width]", "[id=a]",
+        "[id='a", "table", ".x.y", "::before", ":not(p)", ":root" };
+    static const char *const joints[] = { " ", " ", ">", " > ", ",", "+", "~", "" };
+    int i;
+    for (i = 1 + rnd(rnd(4) ? 3 : 9); i > 0; i--) text_add(t, PICK(parts), -1), text_add(t, PICK(joints), -1);
+    text_add(t, "p", 1);
+}
+
+static void some_page(struct text *t)
+{
+    static const char *const tags[] = { "a", "b", "p", "div", "span", "table", "tr", "td", "th", "tbody", "caption", "ul", "ol", "li", "dl", "dt", "dd",
+        "h1", "pre", "br", "hr", "img", "input", "button", "textarea", "form", "center", "font", "title", "style", "script", "body", "html", "head", "base",
+        "link", "select", "option", "blockquote", "sup", "sub", "x-y", "table", "td", "td", "tr" };
+    static const char *const names[] = { "id", "class", "width", "height", "align", "valign", "border", "cellpadding", "cellspacing", "colspan", "rowspan",
+        "colspan", "rowspan", "start", "value", "size", "color", "bgcolor", "href", "name", "type", "alt", "cols", "rows", "src", "nowrap" };
+    static const char *const values[] = { "a", "x", "x y", "center", "right", "#a", "checkbox", "radio", "hidden", "password", "submit", "100%", "red", "i", "A" };
+    static const char *const texts[] = { "word", "two words ", " ", "\n", "\t", "&amp;", "&#x110000;", "&#0;", "&", "&#", "&nbsp;", "\303\251", "\303", "\377",
+        "\360\237\230\200", "<", ">", "</", "<!--", "-->", "<!", "<?", "\"", "'", "\r", "</style>", "</textarea>", "averylongwordthatdoesnotfitwhereitis" };
+    int i, k, n = 1 + rnd(rnd(10) ? 60 : 1500), deep = rnd(4);
+    t->len = 0;
+    text_add(t, "<!doctype html>", -1);
+    for (i = 0; i < n; i++) {
+        int what = rnd(12);
+        if (what == 0) {
+            text_add(t, "<style>", -1);
+            for (k = rnd(6); k > 0; k--) some_selector(t), text_add(t, "{", 1), some_style(t), some_style(t), text_add(t, "}", 1);
+            if (rnd(9) == 0) text_add(t, "@media (min-width:", -1), some_value(t), text_add(t, "){", -1);
+            if (rnd(30)) text_add(t, "</style>", -1);
+        } else if (what < 7) {
+            text_printf(t, "<%s", PICK(tags));
+            for (k = rnd(4); k > 0; k--) {
+                text_printf(t, " %s=", PICK(names));
+                if (rnd(2)) text_add(t, PICK(values), -1);
+                else some_number(t);
+            }
+            if (rnd(3) == 0) {
+                text_add(t, " style=\"", -1);
+                for (k = rnd(4); k >= 0; k--) some_style(t);
+                if (rnd(30)) text_add(t, "\"", 1);
+            }
+            if (rnd(40)) text_add(t, ">", 1);
+        } else if (what < 9) {
+            if (rnd(4) >= deep) text_printf(t, "</%s>", PICK(tags));
+        } else if (rnd(60) == 0) {
+            for (k = rnd(3000); k > 0; k--) text_add(t, "long ", 1 + rnd(5));
+        } else if (rnd(40) == 0) {
+            char c = (char)rnd(256);
+            text_add(t, &c, 1);
+        } else {
+            text_add(t, PICK(texts), -1);
+        }
+    }
+}
+
+/* Each input goes to the file first, so that the one that does harm is there afterwards. */
+static void keep(const char *file, const void *p, long n)
+{
+    FILE *f = fopen(file, "wb");
+    CHECK(f && fwrite(p, 1, (size_t)n, f) == (size_t)n && !fclose(f));
+}
+
+static void fuzz_pages(int times, const char *file)
+{
+    struct text t = { NULL, 0, 0 };
+    while (times--) {
+        char *c;
+        some_page(&t);
+        keep(file, t.s, t.len);
+        c = malloc((size_t)t.len);              /* no NUL follows */
+        memcpy(c, t.s, (size_t)t.len);
+        alarm(20);                              /* a hang is a failure too */
+        page(c, t.len, 1 + rnd(1000), NULL, NULL);
+        free(c);
+    }
+    text_free(&t);
+}
+
+static void fuzz_picture(const char *seed_file, int times, const char *file)
+{
+    long len, m;
+    unsigned char *in = read_all(seed_file, &len), *c;
+    int i;
+    while (times--) {
+        static const unsigned char odd[] = { 0, 1, 2, 7, 8, 0x10, 0x7f, 0x80, 0xfe, 0xff };
+        struct image im;
+        m = rnd(4) ? len : rnd((int)len + 1);
+        c = malloc((size_t)m + 1);
+        memcpy(c, in, (size_t)m);
+        for (i = 1 + rnd(5); i > 0 && m; i--) {
+            int at = rnd((int)(rnd(3) && m > 64 ? 64 : m)), k;      /* mostly the header */
+            for (k = rnd(4) ? 1 : rnd(5); k > 0 && at < m; k--) c[at++] = rnd(3) ? odd[rnd((int)sizeof odd)] : (unsigned char)rnd(256);
+        }
+        keep(file, c, m);
+        c = realloc(c, m ? (size_t)m : 1);
+        alarm(20);
+        if (image_decode(c, m, 0, &im) == 0) {
+            for (i = 0; i < im.w * im.h; i += 97) seed += im.px[i] & 1;     /* all of it is there */
+            free(im.px);
+        }
+        free(c);
+    }
+    free(in);
+}
+
 static int web(int argc, char **argv)
 {
     long len, n;
@@ -355,6 +614,12 @@ static int web(int argc, char **argv)
         return 0;
     }
     if (argc < 3) return -1;
+    if (!strcmp(argv[1], "fuzz") && argc >= 5) {        /* unit fuzz SEED TIMES INPUT [PICTURE] */
+        seed = (unsigned)atoi(argv[2]);
+        if (argc == 5) fuzz_pages(atoi(argv[3]), argv[4]);
+        else fuzz_picture(argv[5], atoi(argv[3]), argv[4]);
+        return 0;
+    }
     if (!strcmp(argv[1], "inflate") && argc == 5) {     /* unit inflate IN SIZE OUT */
         long size = atol(argv[3]);
         unsigned char *out = malloc((size_t)size + 1);
@@ -418,7 +683,7 @@ static int web(int argc, char **argv)
 int main(int argc, char **argv)
 {
     static const struct { const char *name; void (*fn)(void); } tests[] = {
-        { "buf", test_buf }, { "doc", test_doc }, { "vt", test_vt }, { "keymap", test_keymap }
+        { "buf", test_buf }, { "doc", test_doc }, { "save", test_save }, { "vt", test_vt }, { "keymap", test_keymap }
     };
     unsigned i;
     int r = web(argc, argv);

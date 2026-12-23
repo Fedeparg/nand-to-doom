@@ -50,7 +50,7 @@ static int slave_write(struct file *f, u32 ubuf, u32 n)
 {
     struct pty *p = f->priv;
     u8 b[128];
-    u32 done = 0, i;
+    u32 done = 0, told = 0, i;
     int r = 0;
 
     while (done < n) {
@@ -64,7 +64,10 @@ static int slave_write(struct file *f, u32 ubuf, u32 n)
                 r = -N2D_EAGAIN;
                 break;
             }
-            out_changed(p);
+            /* Only news is told: other writers wait on the same channel, and
+             * waking each other in turn they would never sleep. */
+            if (done != told) out_changed(p);
+            told = done;
             r = sleep_on(&p->obuf);
             if (r < 0) break;
             continue;

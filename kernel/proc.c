@@ -52,13 +52,19 @@ int sched_need_resched(void) { return need_resched; }
 
 /* Pick the next process and switch to it. With nothing to run, idle right here
  * on the caller's stack: wfi wakes up for pending interrupts although they stay
- * disabled, and irq_poll then handles them. */
+ * disabled, and irq_poll then handles them.
+ *
+ * Interrupts are looked at on every call, not only when idle: processes that
+ * hand the CPU to each other without ever leaving the kernel would otherwise
+ * keep the clock, the keyboard and everybody who waits for them out for ever. */
 void schedule(void)
 {
     struct proc *prev = cur, *p;
 
     KASSERT(prev->state != P_RUNNING);
     prev->ticks += time_now() - run_since;      /* not the idling below */
+    timer_program();
+    irq_poll();
     while (!runq_head) {
         timer_program();
         cpu_wfi();

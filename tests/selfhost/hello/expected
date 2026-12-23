@@ -1,0 +1,14 @@
+Hello from ./hello, compiled inside the machine (2 arguments)
+0 0.000000
+1 1.479426
+2 2.255685
+3 2.729546
+20! = 2432902008176640000
+compiler
+doom
+gate
+kernel
+shell
+child: 42
+diagnostic: 1
+no temporaries left

@@ -23,12 +23,24 @@ static struct text *shown;              /* what each row of the terminal has now
 static int nshown;
 static char note[300], needle[100];
 static struct text clip;
-static volatile sig_atomic_t resized;
+static volatile sig_atomic_t resized, hung_up;
+static int given_up;                    /* the user does not want the changes */
 
 static void on_winch(int sig)
 {
     (void)sig;
     resized = 1;
+}
+
+static void on_hangup(int sig)
+{
+    (void)sig;
+    hung_up = 1;
+}
+
+static void rescue(void)
+{
+    if (!given_up) doc_rescue(doc);
 }
 
 static void restore(void)
@@ -70,7 +82,7 @@ static void put_all(void)
     int at = 0;
     while (at < out.len) {
         long n = (long)write(1, out.s + at, (size_t)(out.len - at));
-        if (n < 0 && errno != EINTR) exit(1);
+        if (n < 0 && (errno != EINTR || hung_up)) exit(1);
         if (n > 0) at += (int)n;
     }
     out.len = 0;
@@ -140,12 +152,13 @@ static int byte(int wait)               /* -1: none, -2: interrupted, by a new s
     unsigned char c;
     struct pollfd p;
     long n;
+    if (hung_up) exit(1);
     p.fd = 0;
     p.events = POLLIN;
     if (wait >= 0 && poll(&p, 1, wait) <= 0) return -1;
     n = (long)read(0, &c, 1);
     if (n == 1) return c;
-    if (n < 0 && errno == EINTR) return -2;
+    if (n < 0 && errno == EINTR && !hung_up) return -2;
     exit(1);                            /* the terminal is gone */
     return -1;
 }
@@ -228,6 +241,13 @@ static int save(void)
         if (!ask("Save as:", path, (int)sizeof path) || !*path) return 0;
         doc_set_path(doc, path);
     }
+    if (doc_replaced(doc)) {
+        char answer[8] = "";
+        if (!ask("The file on the disk is another one now. Replace it (y or n)?", answer, (int)sizeof answer) || *answer != 'y') {
+            strcpy(note, "Not saved");
+            return 0;
+        }
+    }
     if (doc_save(doc) < 0) {
         snprintf(note, sizeof note, "Not saved: %s", strerror(errno));
         return 0;
@@ -281,6 +301,7 @@ int main(int argc, char **argv)
             return 1;
         }
         if (r) strcpy(note, "New file");
+        if (doc_rescued(doc)) strcpy(note, "There is a text that was not saved, in this name with .rescue~");
     }
     raw = before;
 #ifdef ICRNL                            /* our terminals have no input flags: raw is raw */
@@ -291,9 +312,13 @@ int main(int argc, char **argv)
     raw.c_cc[VTIME] = 0;
     tcsetattr(0, TCSANOW, &raw);
     atexit(restore);
+    atexit(rescue);
     memset(&sa, 0, sizeof sa);
     sa.sa_handler = on_winch;           /* without SA_RESTART: read returns */
     sigaction(SIGWINCH, &sa, NULL);
+    sa.sa_handler = on_hangup;
+    sigaction(SIGHUP, &sa, NULL);
+    sigaction(SIGTERM, &sa, NULL);
     text_add(&out, "\033[?1049h", -1);
     measure();
     for (;;) {
@@ -312,7 +337,10 @@ int main(int argc, char **argv)
         } else if ((mods & MOD_CTRL) && ch && strchr("sqfgxcv", (int)ch)) {
             switch (ch) {
             case 's': save(); break;
-            case 'q': if (may_quit()) return 0; break;
+            case 'q':
+                if (!may_quit()) break;
+                given_up = 1;
+                return 0;
             case 'f': if (ask("Find:", needle, (int)sizeof needle)) find(0); break;
             case 'g':
                 *number = 0;
