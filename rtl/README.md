@@ -7,16 +7,16 @@ machine.nhdl          Machine: core + memory macros + devices, address decoding,
 defs.nhdl             memory map, bundles (MemBus, RegPort); checked against contracts/n2d.def by chip-tb
 core/core.nhdl        the hart: control FSM, translation, page-table walker, traps, retirement port
 core/decode alu muldiv csr mmu
-soc/                  clint plic uart sysregs (finisher, SYSINFO) blk fbctl audio input net fifo
+soc/                  memory (RAM, ROM, caches) clint plic uart sysregs (finisher, SYSINFO) blk fbctl audio input net fifo
 tests/                bare-metal programs; tests/torture: random programs for lock-step comparison
 ```
 
 ## Core
 
 Multi-cycle, one instruction at a time. The fetch of the next instruction overlaps the last cycle of the
-current one, so ALU instructions, jumps and branches take 1 cycle, loads and stores 2, multiplications 2,
-AMOs 4, divisions 18, CSR and mode changes 2. A TLB miss costs 5 more
-(data) or 6 (fetch), 2 less for a superpage.
+current one, so ALU instructions, jumps and branches take 1 cycle, loads and stores 2, multiplications,
+LR and CSR accesses 2, AMOs 4, divisions 18 (measured with 200 copies of each in a row). A TLB miss adds the
+page-table walk: by the state machine 5 cycles for data and 6 for a fetch, 2 less for a superpage.
 
 Why this shape: MACHINE.md §2 makes time a function of retired instructions, so interrupts must be sampled
 exactly between instructions. With one instruction in flight that is a single condition (`boundary` in
@@ -35,6 +35,17 @@ exactly between instructions. With one instruction in flight that is a single co
 The critical path is long (instruction word → registers → ALU → next pc → TLB → RAM address, in one cycle).
 That is a choice for a simulated machine; a physical one would need a pipeline.
 
+## Parameters of `Machine`
+
+| | |
+|---|---|
+| `RAM_SIZE`, `TIMEBASE_HZ` | what SYSINFO reports and the time model uses |
+| `RAM_LATENCY` (0) | above 0, RAM needs that many cycles per write and `RAM_LATENCY` + 8 per 8-word line, and an instruction and a data cache (direct mapped, write-through) hide part of it. Only cycle counts change: time counts instructions, so programs cannot tell |
+| `CACHE_LINES` (128) | lines of 32 bytes in each cache |
+| `TRACE` (1) | the retirement port. It is registered: a record appears one cycle after the instruction. 0 ties it to zero, which simulates faster |
+
+There is no write buffer: every store waits for a slow RAM, which dominates the CPI when `RAM_LATENCY` > 0.
+
 ## Running things
 
 ```sh
@@ -42,6 +53,9 @@ tools/heavy timeout 900 make -C rtl check         # equivalence of every module,
 tools/heavy timeout 3000 make -C rtl test         # + riscv-tests, random programs
 target/release/n2d-chip --help                    # run an image on the circuit (--gate: on the NAND netlist)
 ```
+
+`nhdl equiv` only shows that the two simulators agree on a module. What says that a module is *right* is
+`crates/chip-tb/tests/modules.rs` (MulDiv, Queue, PLIC against models) and the lock-step runs of the whole machine.
 
 `--lockstep` compares every retired instruction and trap with `crates/emu` and stops at the first difference.
 `--vcd FILE` dumps waveforms; `--trace FILE` writes the canonical trace.
