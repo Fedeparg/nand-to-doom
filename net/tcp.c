@@ -502,14 +502,16 @@ static void resend_first(struct n2net_sock *s)
         send_from(s, s->snd_una, min32(s->mss, max32(1, s->snd_wnd)));
 }
 
+static int answer_empty(struct n2net_sock *s);
+
 /* Returns 0 if the segment must be ignored from here on. */
-static int ack_input(struct n2net_sock *s, const struct seg *g, int bare)
+static int ack_input(struct n2net_sock *s, const struct seg *g, int bare, int empty)
 {
     uint32_t acked, data, flight = s->snd_max - s->snd_una;
     int same_wnd = g->wnd == s->snd_wnd;
 
     if (seq_lt(s->snd_max, g->ack)) {
-        s->ack_now = 1;
+        if (!empty || answer_empty(s)) s->ack_now = 1;
         return 0;
     }
     if (seq_lt(g->ack, s->snd_una)) return 1;
@@ -636,24 +638,35 @@ static void fin_input(struct n2net_sock *s)
     wake(s);
 }
 
+/* May an unacceptable segment that carries nothing be answered? Four times a
+ * second at most: if both ends found each other's ACKs unacceptable, they would
+ * go on for ever (RFC 5961 7). */
+static int answer_empty(struct n2net_sock *s)
+{
+    if (s->empty_n && tdiff(s->n->now, s->empty_at) < 1000) return s->empty_n++ < 4;
+    s->empty_at = s->n->now;
+    s->empty_n = 1;
+    return 1;
+}
+
 static void conn_input(struct n2net_sock *s, struct seg *g)
 {
     uint32_t fin = (g->flags & F_FIN) != 0, old, edge;
-    int bare = g->len == 0 && !(g->flags & (F_SYN | F_FIN));
+    int bare = g->len == 0 && !(g->flags & (F_SYN | F_FIN)), empty = bare;
 
     if (g->flags & F_RST) {
         if (s->state == T_TIME_WAIT) return;    /* RFC 1337 */
         if (g->seq == s->rcv_nxt) {
             if (s->state == T_CLOSING || s->state == T_LAST_ACK) finish(s, 0);
             else finish(s, s->state == T_SYN_RCVD ? N2NET_ECONNREFUSED : N2NET_ECONNRESET);
-        } else if (seq_lt(s->rcv_nxt, g->seq) && seq_lt(g->seq, s->rcv_adv)) {
+        } else if (seq_lt(s->rcv_nxt, g->seq) && seq_lt(g->seq, s->rcv_adv) && answer_empty(s)) {
             send_ack(s);        /* prove that it is you */
         }
         return;
     }
     if (g->flags & F_SYN) {
         if (s->state != T_SYN_RCVD || g->seq != s->irs) {
-            send_ack(s);
+            if (answer_empty(s)) send_ack(s);
             return;
         }
         if (!(g->flags & F_ACK) || g->ack != s->snd_max) {      /* our SYN-ACK was lost */
@@ -667,7 +680,7 @@ static void conn_input(struct n2net_sock *s, struct seg *g)
     /* Cut off what we already have and what does not fit in the window. */
     if (seq_lt(g->seq, s->rcv_nxt)) {
         old = s->rcv_nxt - g->seq;
-        s->ack_now = 1;
+        if (!empty || answer_empty(s)) s->ack_now = 1;
         if (old >= g->len + fin) {
             g->len = fin = 0;   /* nothing new, but the ACK field may be */
         } else {
@@ -679,7 +692,7 @@ static void conn_input(struct n2net_sock *s, struct seg *g)
     }
     edge = s->rcv_adv;
     if (seq_lt(edge, g->seq)) {
-        s->ack_now = 1;
+        if (!empty || answer_empty(s)) s->ack_now = 1;
         output(s);
         return;
     }
@@ -701,7 +714,7 @@ static void conn_input(struct n2net_sock *s, struct seg *g)
         s->snd_wl1 = g->seq;
         s->snd_wl2 = g->ack;
         established(s);
-    } else if (!ack_input(s, g, bare)) {
+    } else if (!ack_input(s, g, bare, empty)) {
         output(s);
         return;
     }

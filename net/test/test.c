@@ -1044,6 +1044,31 @@ static void t_blind_attacks(void)
     sim_free(&s);
 }
 
+/* Two ends that disagree about the sequence numbers (somebody on the way added
+ * data to both) must not answer each other's ACKs for ever, as fast as the link goes. */
+static void t_ack_war(void)
+{
+    struct sim s;
+    struct link_cfg l;
+    struct n2net_sock *a, *b;
+    unsigned before;
+
+    memset(&l, 0, sizeof l);
+    l.delay_ms = 1;
+    sim_two(&s, 5, &l, NULL);
+    CHECK(make_pair(&s, 80, &a, &b, 1000));
+    sim_run(&s, 1000);
+    a->rcv_nxt += 10;
+    b->rcv_nxt += 10;
+    EQ(n2net_send(a, "x", 1), 1);
+    before = s.sent;
+    sim_run(&s, 10000);
+    CHECK(s.sent - before < 100);
+    n2net_close(a);
+    n2net_close(b);
+    sim_free(&s);
+}
+
 static void t_simultaneous(void)
 {
     struct sim s;
@@ -1555,7 +1580,7 @@ int main(int argc, char **argv)
     static const struct { const char *name; void (*fn)(void); } tests[] = {
 #define T(n) { #n, t_##n }
         T(refused_and_errors), T(listen_accept), T(eof_epipe_poll), T(loopback), T(udp_ping), T(arp),
-        T(rto_backoff), T(fast_retransmit), T(segments_in), T(blind_attacks), T(simultaneous),
+        T(rto_backoff), T(fast_retransmit), T(segments_in), T(blind_attacks), T(ack_war), T(simultaneous),
         T(reset_every_state), T(nagle_sws), T(fin_and_window), T(icmp_and_garbage), T(zero_window), T(dead_peer),
         T(time_wait_reuse), T(address_change), T(dhcp), T(dns), T(close_orders), T(bulk_configs),
         T(bulk_no_memory), T(bulk_one_way), T(bulk),
