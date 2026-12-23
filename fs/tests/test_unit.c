@@ -569,7 +569,7 @@ static void test_damaged(void)
 {
     struct n2fs_dirent e;
     uint32_t cookie, a, b, x;
-    uint8_t *itab;
+    uint8_t *itab, *copy;
     char buf[8];
     int r;
 
@@ -587,6 +587,32 @@ static void test_damaged(void)
         CHECK_EQ(n2fs_lookup(fs, ROOT, NAME("a"), &a), x ? 0 : -N2D_ENOENT);
         finish();
     }
+
+    /* Header and first descriptor lost: numbering must go on above the old log. If
+     * it began again, the second transaction of the old log would follow the first of
+     * the new one (same length, next number) and be replayed. */
+    start(3000, 64, 68);
+    a = mkd(ROOT, "a");
+    CHECK_EQ(n2fs_sync(fs), 0);
+    mk(ROOT, "b");
+    CHECK_EQ(n2fs_sync(fs), 0);
+    CHECK_EQ(n2fs_unlink(fs, ROOT, NAME("b")), 0);
+    CHECK_EQ(n2fs_unmount(fs), 0);
+    d.mem[(size_t)get32(d.mem + 16) * 4096 + 9] ^= 1;
+    d.mem[(size_t)(get32(d.mem + 16) + 1) * 4096 + 9] ^= 1;
+    CHECK_EQ(n2fs_mount(&port, 0, &fs), 0);
+    x = mk(a, "f");                /* as many blocks as the first: a, the bitmaps, the inode */
+    CHECK_EQ(n2fs_sync(fs), 0);
+    copy = malloc((size_t)d.sectors * 512);
+    memcpy(copy, d.mem, (size_t)d.sectors * 512);
+    CHECK_EQ(n2fs_unmount(fs), 0);
+    memcpy(d.mem, copy, (size_t)d.sectors * 512);       /* the power went after the sync */
+    free(copy);
+    clean();
+    CHECK_EQ(n2fs_mount(&port, 0, &fs), 0);
+    CHECK_EQ(n2fs_lookup(fs, ROOT, NAME("b"), &b), -N2D_ENOENT);
+    CHECK_EQ(lookup(a, "f"), x);
+    finish();
 
     /* names that would lead out of the directory */
     start(3000, 64, 68);

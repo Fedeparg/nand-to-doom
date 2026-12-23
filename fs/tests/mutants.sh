@@ -1,6 +1,8 @@
 #!/bin/sh
 # Do the tests notice? Break one safety rule of the library at a time (on a
 # copy) and require that the differential or the crash test fails.
+# A lost journal header with the numbers starting again is caught by test_unit only
+# (it takes two damaged blocks), so it is not here.
 # Three rules are redundant for power cuts and have no mutant of their own: the
 # sequence number skipped at mount (extra defence on top of the checksums), the
 # descriptor checksum (image checksums also catch a torn descriptor; the fuzzer
@@ -57,7 +59,6 @@ mutant 'orphans not recovered at mount' super.c 's/r = n2_orphan_drop(fs, ino);/
 mutant 'indirect block leaked when emptied' inode.c 's/if (!r \&\& !keep) {/if (!r \&\& !keep \&\& level) {/'
 mutant 'rename forgets the parent' ops.c 's/src.parent = nd->ino;/;/'
 mutant 'lost header: log taken for empty' cache.c 's/^        if (i == 0) {$/        if (0) {/'
-mutant 'lost header: old number used again' cache.c 's/fs->next_seq = max + 1;/fs->next_seq = 1;/'
 mutant 'log sequence not checked' cache.c 's/get64(p + 8) != fs->next_seq/0/'
 echo "mutants: $caught caught, $missed not caught"
 [ "$missed" -eq 0 ]
