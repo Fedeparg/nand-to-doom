@@ -1,0 +1,31 @@
+--- a/r_data.c
++++ b/r_data.c
+@@ -239,9 +239,12 @@
+ 	
+     texture = textures[texnum];
+ 
+-    block = Z_Malloc (texturecompositesize[texnum],
++    // Defined contents for reads past the end of a column (R_DrawColumn)
++    // and for pixels that no patch covers.
++    block = Z_Malloc (texturecompositesize[texnum] + 128,
+ 		      PU_STATIC, 
+ 		      &texturecomposite[texnum]);	
++    memset (block, 0, texturecompositesize[texnum] + 128);
+ 
+     collump = texturecolumnlump[texnum];
+     colofs = texturecolumnofs[texnum];
+--- a/w_wad.c
++++ b/w_wad.c
+@@ -413,8 +413,11 @@
+     {
+         // Not yet loaded, so load it now
+ 
+-        lump->cache = Z_Malloc(W_LumpLength(lumpnum), tag, &lump->cache);
++        // Texture columns shorter than 128 pixels are read past their end
++        // (see R_DrawColumn): give those reads defined contents.
++        lump->cache = Z_Malloc(W_LumpLength(lumpnum) + 128, tag, &lump->cache);
+ 	W_ReadLump (lumpnum, lump->cache);
++        memset((byte *) lump->cache + W_LumpLength(lumpnum), 0, 128);
+         result = lump->cache;
+     }
+ 	
