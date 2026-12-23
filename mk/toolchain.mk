@@ -1,6 +1,6 @@
 # The target toolchain, for every Makefile that builds code for the N2D machine.
 #
-#   make TOOLCHAIN=n2d    ours: ncc, nas, nld, nar, nnm (cc/, built with the host compiler on demand).
+#   make TOOLCHAIN=n2d    (default) ours: ncc, nas, nld, nar, nnm (cc/, built with the host compiler on demand).
 #                         Output in build/target-n2d. Never starts a container.
 #   make TOOLCHAIN=gnu    the reference: riscv64-unknown-elf-gcc and binutils, from the PATH or else
 #                         through tools/dk. Output in build/target.
@@ -23,7 +23,7 @@
 # A directory uses its own CC, AS, LD, AR, NM if given on the command line, else TC_*.
 TC_GOAL := $(.DEFAULT_GOAL)
 TC_ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/..)
-TOOLCHAIN ?= gnu
+TOOLCHAIN ?= n2d
 export TOOLCHAIN
 
 CROSS ?= riscv64-unknown-elf-

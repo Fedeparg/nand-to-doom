@@ -25,7 +25,7 @@ What works, what is in progress and the command that proves each claim: [`STATUS
  C library, runtime                                   libc/           works (libm in progress)
  Kernel: processes, virtual memory, VFS, tty          kernel/, rom/   works
  File system (journaled), network stack               fs/, net/       fs works, net in progress
- C compiler, preprocessor, assembler, linker          cc/             compiler in progress, rest works
+ C compiler, preprocessor, assembler, linker          cc/             works
  ------------------------------ RV32IMA + Sv32 + devices (docs/contracts/MACHINE.md) -----------
  Fast emulator, native and WebAssembly                crates/emu      works   <- what you play on
  Chip, written in our HDL                             rtl/            in progress
@@ -48,12 +48,13 @@ is never passed off as the other.
 
 ## Run the demo
 
-Needed on the host: Rust with the `wasm32-unknown-unknown` target, Docker (RISC-V GCC lives in a
-pinned image), Python 3, make; Google Chrome for the browser tests. See
-[`docs/INFRA.md`](docs/INFRA.md).
+Needed on the host: Rust with the `wasm32-unknown-unknown` target, gcc (with the static libc), Python 3,
+make; Google Chrome for the browser tests. Everything that runs on the machine is compiled by our own
+compiler. Docker holds only the judges (QEMU, RISC-V GCC): some tests need it, and so does
+`make TOOLCHAIN=gnu`, the same system built by GCC. See [`docs/INFRA.md`](docs/INFRA.md).
 
 ```sh
-tools/setup                 # once: toolchain image and wasm target
+tools/setup                 # once: wasm target, and the image with the judges
 make demo                   # build build/demo/ and serve it on http://localhost:8000/
 make demo PORT=9000
 make demo-native            # the same system in this terminal; Ctrl-A x quits
@@ -100,8 +101,8 @@ capture, pause, reset and the error panel, and leaves screenshots in `build/e2e/
 
 - No Doom, no desktop, no network in the browser yet.
 - The chip and the HDL are not on this path: the demo runs on the emulator only.
-- Kernel, ROM and user programs are still compiled with GNU gcc, as and ld (bootstrap crutch); our
-  compiler does not build them yet.
+- Our compiler builds everything that runs on the machine, but still without optimisation (`-O0`), so
+  programs are several times slower than GCC's. The host gcc builds the tools that run on the host.
 - The user programs are a throw-away set (`user/mini`) with a minimal shell: no history, no
   completion, no cursor movement inside a line.
 - The console pane is a line-oriented terminal, not a VT100: no cursor addressing, colours ignored.
