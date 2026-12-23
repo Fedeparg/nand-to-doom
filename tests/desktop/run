@@ -260,8 +260,8 @@ def steps(m):
         print("skip Doom: not in the staging tree (make -C ports/doom install)")
 
     m.shell("wmctl run browser file:/etc/bmp.html")
-    m.see("words", "Two pictures", 3)
-    equal(["ready" in i.flags for i in m.dump().all("image")], [True, False], "the good picture and the bad one")
+    w = m.see("words", "Two pictures", 3).window
+    equal(["ready" in i.flags for i in m.dump().all("image") if i.window.text == w.text], [True, False], "the good picture and the bad one")
     m.shot("10-bmp")
     m.key("alt+f4")
     yield "a BMP picture whose palette would lie before the file, where addresses have 32 bits"
