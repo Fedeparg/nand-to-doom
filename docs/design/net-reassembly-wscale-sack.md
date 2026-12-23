@@ -16,7 +16,7 @@ a model, to be replaced by the benchmark of step B1. Nothing here was run in the
 | Library code (estimate) | 210 lines, ~3 KB | 15 + 250 lines, ~4 KB | 75 lines, ~1 KB |
 | Tests (estimate) | 380 lines | 470 lines | 150 lines |
 | Risk | low: separate from everything else | **high**: rewrites loss recovery | medium: small, but touches every window comparison |
-| Verdict | **do it, first** | **Limited Transmit yes; SACK if TCP quality is a goal of its own** | **not now**; raise the buffers to 65535 instead |
+| Verdict | **do it, first** | **Limited Transmit yes; SACK if TCP quality is a goal of its own** | **not now**; if a long path ever appears, first raise the buffers to 65535 |
 
 Order: benchmark (B1) → reassembly (R1–R5) → Limited Transmit (S1) → decide with B1's numbers → SACK (S2–S6) → window
 scaling (W1–W3) only when somebody has a path that needs it. Timestamps and PAWS: **no** (§5.6).
@@ -49,7 +49,8 @@ measured).
   while the peer answers.
 - **Receiver**: early segments are written at their final place in the ring; `ooo[16]` holds sorted, disjoint ranges. A
   segment that would need a 17th range is dropped *before* it is stored. Stored data is discarded only when the
-  connection ends. **So the receiver already never reneges.**
+  connection ends. **So the receiver already never reneges**, with one exception: `n2n_tcp_close` frees the receive ring
+  and sets `nooo = 0` while the connection lives on as an orphan.
 - **Fragments**: `n2n_ip_input` drops them (`get16(p + 6) & 0x3fff`), before looking at the addresses.
 
 ### 2.2 The review's fixes, and what each one means here
@@ -66,7 +67,7 @@ Conflict points if anything else lands in `net/` meanwhile: the fields of `struc
 
 ### 2.3 Baseline (measured)
 
-`build/net/test quick`, at `3f9617c` (before the review's fixes, which do not touch the data path), 32 KiB buffers, one
+`build/net/test quick`, at `3f9617c`, before the review's fixes; **not re-run on `main`**, B1 does that. 32 KiB buffers, one
 seed per row, simulated time. `transfer()` reports the counters of host 0 only: in the 1+1 MiB rows that is one of the
 two senders, in the first row the receiver:
 
@@ -186,14 +187,15 @@ if (get16(p + 6) & 0x3fff) {
 
 `frag_input(n, ip, hl, total)`, with `off`, `len = total - hl`, `mf`, `end = off + len`:
 
-1. Drop (count `ip_frag_dropped` and `rx_dropped`), without touching any slot: `len == 0`; `mf && len % 8`;
-   `end > 65515` ("ping of death"); TCP with `off == 8`, or `off == 0 && len < 20`; TCP to a broadcast address.
+1. Drop (count `ip_frag_dropped` and `rx_dropped`), without touching any slot: `len == 0`; `mf && len % 8`; `end >
+   65515` ("ping of death"); TCP with `off == 8`, or `off == 0 && len < 20`; TCP to a broadcast address.
 2. Protocol other than ICMP, UDP, TCP: never stored. If `off == 0`, `n2n_icmp_error(3, 2)`; nothing otherwise.
 3. Find the slot by key. If there is none, take a free one, or else **evict the one with the earliest deadline** (the
    oldest). Set the timer, once.
 4. Slot `FRAG_DEAD`: drop the fragment.
 5. Walk to the first piece `q` that ends after `off`. If `q->off < end` they overlap:
-   - same `off`, same `len`, same MF bit and `memcmp` equal: an exact duplicate. Ignore it.
+   - same `off`, same `len`, same MF bit and equal **payload** (`memcmp`; the IP headers may differ, in the TTL for
+     example): an exact duplicate. Ignore it.
    - anything else: `frag_poison`: free the pieces, state `FRAG_DEAD`, keep the key and the timer (the tombstone); count
      `ip_frag_overlaps`. No ICMP, now or at expiry.
 6. Contradictory ends poison too: `!mf` with a piece beyond `end`, or `end` known and this piece passes it.
@@ -238,7 +240,7 @@ Until now no transport payload exceeded 1480 bytes. Each consumer, audited:
 | Flood of first fragments with new IDs | 32 slots and 192 KiB, whatever the rate. A real datagram survives if its fragments arrive before 32 newer ones start |
 | Tiny fragments | at most 128 pieces per datagram, so the walk is bounded; TCP rules above |
 | Overlap, two last fragments, data beyond the end | tombstone until the timer |
-| Duplicates | `memcmp` of one fragment; no memory; the timer is not extended |
+| Duplicates | `memcmp` of one fragment; no memory; the timer is not extended. One that arrives after its datagram was delivered opens a slot that never completes: it leaves by timeout or, being the oldest, by the first eviction |
 | Ping of death | rejected in step 1 |
 | Poisoning somebody else's datagram by guessing its ID | possible, as in every IPv4 stack (RFC 4963, 6864). Loses that datagram |
 | Making us send Time Exceeded | at most 32 per minute by construction, and the limiter |
@@ -279,7 +281,8 @@ allocated makes data "as if lost", which is fine for 32 KiB but would stall a co
   cfg.tcp_rcvbuf`, on failure `rcv_cap` stays and the ring is allocated on demand, as now;
 - the send ring needs no promise: `n2n_tcp_send` tries `cfg.tcp_sndbuf`, then 32768, then `ENOBUFS`.
 
-A connection with 256 KiB buffers costs 512 KiB; 32 of them, 16 MiB. That is why the kernel's default stays at 32 KiB.
+A connection with 256 KiB buffers costs 512 KiB; 32 of them, 16 MiB. That is why it is opt-in: no commit of this plan
+changes the default of 32 KiB, in the library or in the kernel.
 
 ### 5.4 Functions
 
@@ -322,10 +325,12 @@ attacker needs 8 times fewer guesses than with 64 KiB, and the checks of RFC 596
 
 ### 5.7 The cheaper alternative
 
-Raising the default buffers from 32768 to 65535 doubles the throughput of every long path with **no protocol change**:
-784 → about 1600 KB/s at 40 ms (derived). It costs a 64 KiB block per ring in use instead of 32 KiB. Do that first;
-window scaling only pays beyond it, and only on nearly clean paths: with the usual 1/√p law a window of W segments is
-reached if p < (0.87/W)², which is 0.15 % for 32 KiB, 0.04 % for 64 KiB and 0.002 % for 256 KiB.
+Raising the buffers from 32768 to 65535, which the configuration already allows, doubles the throughput of every long
+path with **no protocol change**: 784 → about 1600 KB/s at 40 ms (derived). It costs a 64 KiB block per ring in use
+instead of 32 KiB. **Not worth it today**: at the gateway's 0.1 ms, 32 KiB is more than the machine can fill. If a path
+of 10 ms or more ever reaches the guest, do that first (one line in `n2net_glue.c`: a config instead of NULL). Window
+scaling only pays beyond it, and only on nearly clean paths: with the usual 1/√p law a window of W segments is reached
+if p < (0.87/W)², which is 0.15 % for 32 KiB, 0.04 % for 64 KiB and 0.002 % for 256 KiB.
 
 ## 6. Limited Transmit and SACK
 
@@ -354,7 +359,10 @@ On the first and second duplicate ACK, up to one *new* segment each may leave be
   static uint32_t segment_max(const struct n2net_sock *s) { return s->mss - sack_room(s); }
   ```
 
-  `mss` is at least 64 and the room at most 36, so it stays positive. Congestion arithmetic keeps using `s->mss`.
+  In `output` that is **two** places: the `min32(..., s->mss)` that sizes the segment and the `len < s->mss` of Nagle
+  and silly-window avoidance. If only the first changes, every full segment counts as short while `nooo > 0`, and new
+  data waits for no reason. `mss` is at least 64 and the room at most 36, so it stays positive. Congestion arithmetic
+  keeps using `s->mss`.
 
 ### 6.3 SACK: receiver — commit S2
 
@@ -365,7 +373,9 @@ On the first and second duplicate ACK, up to one *new* segment each may leave be
   by descending stamp. A duplicate inside a known range renews its stamp, as the RFC wants.
 - Only ranges in `ooo[]` are reported, so data that did not fit is never claimed. A FIN that arrives early is not
   reported; the peer sends it again.
-- **Never renege** is now a promise, not an accident: comment it at `ooo_add`, and test it (P5).
+- **Never renege** is now a promise, not an accident: comment it at `ooo_add`, and test it (P5). After `n2n_tcp_close`
+  the blocks disappear from the wire although the orphan still sends. That is harmless and stays: any data that arrives
+  for an orphan is answered with RST (`conn_input`), so nobody can rely on the blocks.
 - D-SACK (RFC 2883) is not sent. It would let Linux undo needless window reductions; about 25 lines, later, if ever.
 - `struct n2net_sock` grows from 360 to 444 bytes with the fields of all sections (computed), **still in the 512
   class**, so half-open and TIME_WAIT sockets cost what they cost now.
@@ -407,8 +417,10 @@ is no room. On the board, "no room" ignores the block: at worst something is sen
 
 **`ack_input`.** For a `sack_ok` connection a duplicate ACK is one that **brings new information** (RFC 6675 §2),
 whether or not it also advances `snd_una`, whether or not it carries data, whatever its window. The rule `bare &&
-same_wnd` stays for the others only. New order: window update → `board_update` → cumulative part (as now; in SACK
-recovery without the NewReno deflation) → `sack_dupack` if there was new information and `snd_wnd != 0`:
+same_wnd` stays for the others only. New order: window update → `board_update` → cumulative part (as now, but in SACK
+recovery the whole branch "partial: the next hole" is skipped, **`resend_first` as well as the cwnd deflation**:
+`sack_output` sends the hole, and it would go out twice) → `sack_dupack` if there was new information and `snd_wnd !=
+0`:
 
 ```c
 static void sack_dupack(struct n2net_sock *s)
@@ -494,16 +506,18 @@ note, §10).
 
 ## 8. Test plan
 
-Names: F, T, V = unit tests of reassembly, SACK and window scaling; P, D = properties; I = interop. B, R, S, W, G are commits (§10).
+Names: F, T, V = unit tests of reassembly, SACK and window scaling; P, D = properties; I = interop. B, R, S, W, G are
+commits (§10).
 
 ### 8.1 Harness changes
 
 - `test.c`: `raw_ip` gets a variant with id, flags and offset (`raw_frag`); `raw_tcp` one with option bytes; `struct
   tseg` gets `opt`, `optlen`; `peer_connect` takes the options of the crafted SYN.
-- `sim.c`: `link_cfg.mtu`: the link fragments IPv4 frames above it, like a router. With `reorder` and `dup` this puts
-  reassembly under every existing bulk and random test. Values ≥ 68. With reordering some datagrams are evicted, which
-  is loss like any other: P1 must hold, times are not judged. And an observer that sees every frame sent, for P5, P6 and
-  D1.
+- `sim.c`: `link_cfg.mtu` (0 or ≥ 68): the link cuts larger IPv4 frames, like a router. **`loss` and `corrupt` are drawn
+  once per original frame, before cutting**; `dup`, `reorder` and jitter per piece. Otherwise the loss of a segment
+  would be 1 − (1 − p)^k with k = 3 pieces at MTU 576 and 31 at 68: 10 % per piece becomes 27 % and 96 %, where
+  connections rightly give up. A separate `piece_loss` drops pieces, for the cells named in §8.3.
+- `sim.c`: an observer that sees every frame sent, for P5, P6 and D1.
 - `test.c`: `bench` mode (B1): the matrix of §9 over 20 seeds, median and quartiles, one line per cell.
 
 ### 8.2 Unit tests with crafted packets
@@ -543,7 +557,7 @@ Limited Transmit and SACK (crafted peer, segments numbered in units of the MSS):
 | T2 | SYN with and without the option; option in a non-SYN | `sack_ok` only when both agreed |
 | T3 | receive 1, 3, 5, 7, 9, 11 | blocks, latest first; never more than 4 |
 | T4 | the hole at 2 is filled | ACK advances, block [3,4) gone |
-| T5 | data in both directions with 4 holes | no frame over 1514 bytes; payload = mss − 36 |
+| T5 | data in both directions with 4 holes, cwnd and window open | no frame over 1514 bytes; payload = mss − 36; **all segments that fit leave at once**, without waiting for an ACK or the timer |
 | T6 | a 17th range | not stored, not reported |
 | T7 | board functions: tables of ranges with expected `lost_edge`, `pipe`, next hole, also across sequence number 0 | equal |
 | T8 | lose 2, 4, 6 of 10 | exactly these three are sent again, in one round trip, no timeout |
@@ -573,8 +587,11 @@ Window scaling:
 ### 8.3 Properties, under loss, reordering and duplication
 
 Rates per 1000 frames: loss {0, 1, 10, 30, 50, 100, 200} × (clean | dup 50, reorder 200, jitter 30 ms, corrupt = loss/2)
-— the present matrix — × MTU {1500, 576, 68} × SACK {neither, one end, both} × window scaling {neither, one end, both}. In `quick`, a fixed
-subset below one minute; all of it in `test`; `random_mode` picks at random, each end with its own config.
+— the present matrix — × MTU {1500, 576, 68} × SACK {neither, one end, both} × window scaling {neither, one end, both}.
+Loss is per segment (§8.1), so every cell asks of TCP what the present matrix asks. Besides, with `loss` 0: `piece_loss`
+{1, 10, 30} at MTU 576 (0.3, 3.0, 8.7 % of the segments) and {1} at MTU 68 (3.1 %). These are the only cells with
+incomplete datagrams from loss. In `quick`, a fixed subset below one minute; all of it in `test`; `random_mode` picks at
+random, each end with its own config.
 
 - P1 every byte arrives, once, in order; both ends close; no memory left (existing).
 - P2 `fuzz.c: check()`: `frag_cost` = sum of the pieces, below the cap; pieces sorted and disjoint; no `FRAG_OPEN` or
@@ -582,12 +599,12 @@ subset below one minute; all of it in `test`; `random_mode` picks at random, eac
 - P3 `check()`: board sorted, disjoint, within [snd_una, snd_max]; `high_rxt` too; in SACK recovery `snd_nxt ==
   snd_max`; no board in SYN_RCVD, TIME_WAIT or CLOSED.
 - P4 `check()`: `rcv.len + (rcv_adv - rcv_nxt) <= rcv_cap`.
-- P5 observer: a block, once sent, stays covered by blocks held or by the ACK until the connection ends (no reneging);
-  no block claims a byte that did not arrive.
+- P5 observer: a block, once sent, stays covered by blocks held or by the ACK until the connection ends **or the
+  application closes it** (no reneging); no block claims a byte that did not arrive.
 - P6 observer: no octet that the sender knew to be SACKed is sent again, unless there was a timeout since.
 - D1 the same seed twice gives the same sequence of (time, frame), for every combination of switches. And with both TCP
-  switches off, a run without loss gives **exactly the frames of today's stack** (with loss, Limited Transmit changes
-  them; it has no switch).
+  switches off, a run without loss, duplication or reordering gives **exactly the frames of today's stack** (duplicate
+  ACKs trigger Limited Transmit, which has no switch).
 - The fuzzer learns to build fragments of seen frames, SACK options near the valid range, and WSopt. 200000 in `check`,
   5 million in `test`.
 
@@ -654,9 +671,12 @@ The same with `-DN2NET_SACK=1`; seeds 1 to 10. `mtime` counts instructions, so t
 include the cost of our own code. With `loss=0,delay=0` it gives the CPU-bound rate, which nobody has recorded yet, and
 which **must not fall by more than 2 %** with any of the features.
 
+Expect the *upload* to improve, once G3 and G4 are in. The *download* should stay as it is: there the gateway is the
+sender, and it goes back N whatever our blocks say.
+
 **Criteria for acceptance.** Not the predictions, but: SACK at least halves the timeouts at 3 % and 5 % loss, no cell of
-the matrix gets worse by more than 5 %, and with 0 % loss the frames are the same as before but for the options of the
-SYN. If S1 alone gets most of it, stop there.
+the matrix gets worse by more than 5 %, and without loss, duplication or reordering the frames are the same as before
+but for the options of the SYN. If S1 alone gets most of it, stop there.
 
 ## 10. Implementation plan
 
@@ -677,7 +697,7 @@ Each line is a commit that passes `make -C net check`.
 | S4 | `board_update`, `sack_dupack`, `sack_output`, timeout, persist; T8–T17, P3, P6 | 100 + 180 |
 | S5 | `tap.c --delay`, switches; I4–I6 | 0 + 70 |
 | S6 | `tcp_sack` on by default; bench; `N2NET.md` | 5 |
-| W0 | Default buffers 65535 (independent; can go at any time after B1) | 2 |
+
 | W1 | Negotiation and shifts with the clamps unchanged; V1–V3 | 40 + 60 |
 | W2 | `rcv_cap`, clamps to 512 KiB, `conn_input` limit; V4–V8, P4 | 30 + 70 |
 | W3 | I7; `tcp_wscale` on by default | 5 + 20 |
