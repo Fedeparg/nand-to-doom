@@ -57,7 +57,7 @@ Decoder-only transformer, pre-norm:
   scaled by 1/sqrt(2L).
 
 Parameters: 2048×128 (embedding) + 256×128 (positions) + 6 × (4×128² + 3×128×384 +
-2×128) + 128 = 1,600,128. MACs per token: 6 × (4×128² + 3×128×384) + 2048×128 =
+2×128) + 128 = 1,574,528. MACs per token: 6 × (4×128² + 3×128×384) + 2048×128 =
 1,540,096 for the matrices, plus 2 × 128 × t for attention at position t.
 
 Why these: d = 128 and 6 layers is the depth/width balance TinyStories found to
@@ -93,8 +93,8 @@ cost. A larger vocabulary would compress better (3.62 bytes per token at 2048,
   double-precision build (`train -gradcheck`, part of `check`: worst relative error
   about 1e-7).
 * AdamW (β = 0.9, 0.95; weight decay 0.1 on matrices and the embedding), gradient
-  clipped at norm 1, learning rate warmed up linearly over 300 steps to 1e-3 then
-  cosine-decayed to 1e-4.
+  clipped at norm 1, learning rate warmed up linearly over 300 steps to 2e-3 then
+  cosine-decayed to 2e-4.
 * Batches: 32 sequences of 257 tokens, each starting at a story boundary
   (the end-of-story token at position 0, as at inference time); a story shorter
   than the context runs into the next one.
@@ -107,9 +107,17 @@ cost. A larger vocabulary would compress better (3.62 bytes per token at 2048,
   `-time S` stops by itself before S seconds and writes it; the next run
   continues exactly as an uninterrupted run would (`check` compares 12 steps in
   one run with 12 one-step runs, byte for byte).
-* Matrix products are three loops of "four rows += four scalars × one vector",
-  which GCC vectorises (`-O3 -march=x86-64-v3 -ffp-contract=fast`). The trainer is
-  host-only C99 plus POSIX threads; it is not part of the system image.
+* Speed: every matrix product goes through one register-blocked kernel (4 × 16
+  results held in vector registers while the inner dimension runs); attention
+  keeps keys and values also transposed per head so that every inner loop is a
+  contiguous `y += a·x`; `expf` is computed once per softmax/sigmoid element and
+  stored for the backward pass. GCC (`-O3 -march=x86-64-v3 -ffp-contract=fast`)
+  vectorises all of it; the exact spelling of the kernel matters (a 2-D
+  accumulator array with constant bounds stays in registers, four separate
+  arrays were spilled and ran 10× slower). About 5,000 tokens/s on two threads of
+  the shared host (gprof-guided: the first version spent half its time in double
+  `exp`). The trainer is host-only C99 plus POSIX threads; it is not part of the
+  system image.
 
 ## 5. Integer inference
 
