@@ -396,7 +396,7 @@ static void layout_member(struct type *t, struct member *m, uint64_t *bits, int 
         }
         if (align_attr)
             pos = round_up64(pos, align_attr * 8);
-        else if (!packed && pos / unit != (pos + w - 1) / unit)
+        if (!packed && pos / unit != (pos + w - 1) / unit)      /* also when the attribute moved it */
             pos = round_up64(pos, unit);
         if (packed) {
             uint32_t first = (uint32_t)(pos / 8), n = (uint32_t)((pos + w - 1) / 8) - first + 1, u = 1;

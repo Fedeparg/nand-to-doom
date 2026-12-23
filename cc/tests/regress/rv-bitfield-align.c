@@ -2,7 +2,9 @@
  * A bit-field without a name only takes space (ours raised the record's alignment to
  * that of its type: struct a1 was 8 bytes, GCC's is 2), and under #pragma pack(N) a
  * bit-field marked packed still gives the record the alignment of its type up to N
- * (ours gave 1). Positions were right already. */
+ * (ours gave 1). And a bit-field that an aligned attribute moved may still not lie
+ * across two units of its type: ours stayed there, in a unit of 16 bytes that nothing
+ * can load, and the compiler crashed on the first access (struct f1 to f5). */
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
@@ -41,6 +43,12 @@ struct e2 { long long x : 8 __attribute__((packed)); char c; };
 struct e3 { char c; int x : 3 __attribute__((aligned(2))); char q; };
 struct e4 { char c; int x : 3 __attribute__((aligned(8))); char q; } __attribute__((packed));
 
+struct f1 { char c; int x : 20; long long y : 40 __attribute__((aligned(1))); char q; };
+struct f2 { char c[5]; int y : 30 __attribute__((aligned(1))); char q; };
+struct f3 { char c[7]; short y : 12 __attribute__((aligned(1))); char q; };
+struct f4 { int a : 30; long long y : 40 __attribute__((aligned(4))); char q; };
+struct f5 { char c[6]; long long y : 60 __attribute__((aligned(2))); char q; };
+
 /* as members and in arrays: the difference moves what follows */
 struct outer { char a; struct a1 m1; char b; struct a7 m7; char c; struct c1 n1; char d; union u1 v1; char e; };
 static struct a1 arr1[3];
@@ -50,6 +58,10 @@ static struct c4 arr4[3];
     printf(#T ": size %u align %u, in a struct at %u", (unsigned)sizeof(T), (unsigned)__alignof__(T), \
            (unsigned)((char *)&w_.t_ - (char *)&w_)); } while (0)
 #define P(T, m) do { S(T); printf(", " #m " at %u\n", (unsigned)offsetof(T, m)); } while (0)
+
+#define F(T) do { T v_; unsigned k_; memset(&v_, 0, sizeof v_); v_.y = -1; v_.q = 0x11; P(T, q); \
+    for (k_ = 0; k_ < sizeof v_; k_++) printf(" %02x", ((unsigned char *)&v_)[k_]); \
+    printf(" %d\n", (int)(v_.y + 1 == 0)); } while (0)
 
 int main(void)
 {
@@ -63,6 +75,7 @@ int main(void)
     P(struct b1, q); P(struct b2, q); P(struct b3, q); P(struct b4, q); P(struct b5, c); P(struct b6, c);
     S(struct c1); printf("\n"); P(struct c2, c); P(struct c3, c); P(struct c4, c); P(struct c5, c); P(struct c6, c);
     P(struct d1, c); P(struct e1, c); P(struct e2, c); P(struct e3, q); P(struct e4, q);
+    F(struct f1); F(struct f2); F(struct f3); F(struct f4); F(struct f5);
     printf("outer: size %u, %u %u %u %u %u %u %u %u\n", (unsigned)sizeof o, (unsigned)offsetof(struct outer, m1),
            (unsigned)offsetof(struct outer, b), (unsigned)offsetof(struct outer, m7), (unsigned)offsetof(struct outer, c),
            (unsigned)offsetof(struct outer, n1), (unsigned)offsetof(struct outer, d), (unsigned)offsetof(struct outer, v1),
