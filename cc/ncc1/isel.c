@@ -768,4 +768,8 @@ void isel(struct mfunc *mf, struct ir_func *f)
         for (k = 0; k < mb->nsucc; k++)
             mb->succ[k] = ir_succ(b->last, k)->id;
     }
+    /* A block from alloca lies above the arguments passed on the stack, whose size is known now. */
+    for (k = 0; k < m->ncode; k++)
+        if (m->code[k].op == M_ADDI && m->code[k].mode == A_OUT)
+            m->code[k].imm = (int32_t)((m->out_size + 15) & ~15u);
 }
