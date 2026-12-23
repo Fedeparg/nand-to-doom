@@ -28,8 +28,8 @@ enum N {
     Red(&'static str, usize),
     Reverse(usize),
     Rep(usize, u32),
-    /// Scrutinee, (value, result) arms, default.
-    Match(usize, Vec<(u128, usize)>, usize),
+    /// Scrutinee, (value, a value that an earlier arm may already cover, result) arms, default.
+    Match(usize, Vec<(u128, u128, usize)>, usize),
     Mem(usize, usize),
 }
 
@@ -209,7 +209,8 @@ impl Gen {
                 let mut arms = vec![];
                 for v in 0..1u128 << self.w(c) {
                     if self.r.chance(2) && v + 1 < 1 << self.w(c) {
-                        arms.push((v, self.same(self.w(d))));
+                        let also = self.r.below(v as u64 + 1) as u128;
+                        arms.push((v, also, self.same(self.w(d))));
                     }
                 }
                 self.push(N::Match(c, arms, d), self.w(d))
@@ -260,7 +261,7 @@ impl Gen {
                 N::Reverse(a) => format!("reverse(n{a})"),
                 N::Rep(a, k) => format!("rep(n{a}, {k})"),
                 N::Match(c, arms, d) => {
-                    let arms: String = arms.iter().map(|(v, x)| format!("{v} => n{x}, ")).collect();
+                    let arms: String = arms.iter().map(|(v, o, x)| if v == o { format!("{v} => n{x}, ") } else { format!("{o} | {v} => n{x}, ") }).collect();
                     format!("match n{c} {{ {arms}_ => n{d} }}")
                 }
                 N::Mem(k, a) => format!("m{k}[n{a}]"),
@@ -340,7 +341,7 @@ impl Gen {
             },
             N::Reverse(a) => (0..w).fold(0, |acc, i| acc | (v[*a] >> i & 1) << (w - 1 - i)),
             N::Rep(a, k) => (0..*k).fold(0, |acc, i| acc | v[*a] << (i * self.w(*a))),
-            N::Match(c, arms, d) => arms.iter().find(|x| x.0 == v[*c]).map_or(v[*d], |x| v[x.1]),
+            N::Match(c, arms, d) => arms.iter().find(|x| x.0 == v[*c] || x.1 == v[*c]).map_or(v[*d], |x| v[x.2]),
             N::Mem(k, a) => mems[*k].get(v[*a] as usize).copied().unwrap_or(0),
         };
         r & m(w)

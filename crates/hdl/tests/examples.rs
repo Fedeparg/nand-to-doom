@@ -293,6 +293,7 @@ fn vcd_dump() {
 #[test]
 fn cluster_runs_its_program_on_both_simulators() {
     let d = example("acc16_cluster.nhdl", "Acc16Cluster", &[]);
+    check_equiv(&d, 300, 5);
     let (mut g, mut f) = (n2d_hdl::GateSim::new(d.clone()), FastSim::new(d.clone()));
     let script = std::fs::read_to_string(repo("rtl/examples/acc16_cluster.sim")).unwrap();
     let mut vcd: Option<Vcd<Vec<u8>>> = None;
