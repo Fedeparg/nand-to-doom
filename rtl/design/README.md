@@ -8,7 +8,7 @@ document: starting points, not changes ready to merge.**
 |---|---|
 | `write-buffer.patch` | four stores waiting in `MainMemory` when `RAM_LATENCY` > 0 |
 | `store-port.patch` | stores to RAM and framebuffer take one cycle, through a port of their own. **Only for `RAM_LATENCY` = 0**: with a slow RAM the stores of that port are lost |
-| `tlb64.patch` | 64 + 64 TLB entries instead of 16 + 16 |
+| `tlb64.patch` | 64 + 64 TLB entries instead of 16 + 16. In the chip since December 2026 |
 | `try` | makes a copy of the chip with one of them |
 | `cpi-model.c` | cycles per instruction of 30 configurations, from a trace of the emulator |
 | `micro.py` | endless loops of one kind of instruction, to see what a cycle of each costs the simulator |
