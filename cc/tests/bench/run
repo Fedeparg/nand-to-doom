@@ -108,14 +108,17 @@ def build(col):
             sh(f"{BIN}/nas", "-o", base + ".o", base + ".s")
 
 
-def execute(elf, *argv, cwd=None):
+def execute(elf, *argv, cwd=None, end=None):
+    """Instructions and output, or None and the reason. end: a program whose messages match this
+    has finished, whatever its exit status."""
     p = subprocess.run([EMU, "--max-instr", "60000000000", "--stats", "--user", elf, *argv],
                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd)
     err = p.stderr.decode("latin-1")
     m = re.search(r"([0-9_,]+) instructions", err)
-    if p.returncode or not m:
+    done = p.returncode == 0 or (end and re.search(end, p.stdout + p.stderr))
+    if not done or not m:
         return None, f"exit {p.returncode}: {err[-300:]}"
-    return int(re.sub("[_,]", "", m[1])), p.stdout
+    return int(re.sub("[_,]", "", m[1])), p.stdout + (p.stderr if end else b"")
 
 
 def measure():
@@ -181,7 +184,8 @@ def doom():
             continue
         home = f"{WORK}/home"
         os.makedirs(home, exist_ok=True)
-        n, out = execute(elf, "-iwad", wad, "-timedemo", "demo3", cwd=home)
+        n, out = execute(elf, "-iwad", wad, "-timedemo", "demo3", cwd=home,
+                         end=rb"timed \d+ gametics")   # it leaves through I_Error, with status 255
         if n is None:
             print(f"FAIL doom {col}: {out}")
             continue
