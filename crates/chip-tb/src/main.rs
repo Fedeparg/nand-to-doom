@@ -34,7 +34,7 @@ usage: n2d-chip [options] IMAGE       run an ELF file (or a flat image, loaded a
 
 IMAGE may be `-` to start from the ROM alone.
 Exit status: 0 = halted OK (or tohost = 1); 1 = halted with failure; 2 = usage; 3 = lock-step mismatch;
-124 = budget exhausted.";
+4 = an assertion in the design failed, however the run ended otherwise (3 goes first); 124 = budget exhausted.";
 
 fn die(m: impl std::fmt::Display) -> ! {
     eprintln!("n2d-chip: {m}");
@@ -188,9 +188,7 @@ fn run<S: Sim>(sim: S, o: &Options, image: &str, profile: impl Fn(&S) -> String)
     if let Some(v) = tb.vcd.take() {
         v.finish().unwrap_or_else(|e| die(e));
     }
-    for (c, m) in tb.sim.failures() {
-        eprintln!("assertion failed in cycle {c}: {m}");
-    }
+    let broken = assertions(&tb.sim);
     if o.stats {
         let retired = tb.sim.peek("core.csr.minstret").wrapping_sub(first_retired);
         eprintln!(
@@ -234,7 +232,7 @@ fn run<S: Sim>(sim: S, o: &Options, image: &str, profile: impl Fn(&S) -> String)
     if frame_differs {
         return 3;
     }
-    match status {
+    let code = match status {
         Status::HaltOk | Status::ToHost(1) => 0,
         Status::Budget => {
             eprintln!("n2d-chip: cycle budget exhausted at pc {:08x}", tb.sim.peek("core.pc"));
@@ -248,7 +246,16 @@ fn run<S: Sim>(sim: S, o: &Options, image: &str, profile: impl Fn(&S) -> String)
             eprintln!("n2d-chip: {s:?}");
             1
         }
+    };
+    if broken && code != 3 { 4 } else { code }
+}
+
+/// Prints the violated assertions; true if there are any.
+fn assertions(sim: &impl Sim) -> bool {
+    for (c, m) in sim.failures() {
+        eprintln!("assertion failed in cycle {c}: {m}");
     }
+    !sim.failures().is_empty()
 }
 
 /// The same run on both simulators.
@@ -310,6 +317,14 @@ fn equivalent(design: std::sync::Arc<n2d_hdl::Design>, o: &Options, image: &str)
     }
     eprintln!("equal for {cycles} cycles (mtime {first} to {}), {} registers and outputs, {:.1} s: {status:?}",
         fast.mtime(), state.len(), clock.elapsed().as_secs_f64());
+    if fast.sim.failures() != gate.sim.failures() {
+        eprintln!("the simulators disagree about assertions; on fast:");
+        assertions(&fast.sim);
+        return 3;
+    }
+    if assertions(&fast.sim) {
+        return 4;
+    }
     match status {
         Status::HaltOk => 0,
         Status::Budget => 124,
