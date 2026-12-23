@@ -12,7 +12,7 @@ commit of its own, with a test that was seen failing on the sources before it. T
 | Sev. | Finding | Test |
 |---|---|---|
 | HIGH, hostile picture | a GIF frame of no width at the right edge wrote past the pixels (heap) | images |
-| HIGH, hostile picture | on 32 bits the offset of a BMP palette wrapped, and memory before the file was shown as colours | see "The BMP palette" below |
+| HIGH, hostile picture | on 32 bits the offset of a BMP palette wrapped, and memory before the file was shown as colours | the BMP step of `tests/desktop/run` |
 | HIGH, hostile server | an answer whose first line has no blank was read past its end | odd_answers |
 | HIGH, hostile page | web pages and redirects could name `file:`; a FIFO or a device among them hung the browser. Links that the user clicks are still followed, but only regular files are read | odd_answers, web_and_files |
 | HIGH, hostile page | matching a selector such as `a a a a a b` took time exponential in the depth of the page | nested_selectors |
@@ -47,10 +47,13 @@ commit of its own, with a test that was seen failing on the sources before it. T
 | MEDIUM, rude program | answers to `ESC[6n` that nobody reads were kept without end | terminal_and_rude_programs |
 | MEDIUM, hostile page | `ESC[201~` in the clipboard ended a bracketed paste: the rest looked typed | paste_stays_a_paste |
 
-### The BMP palette
-Its test cannot fail on the 64-bit host, where the sum does not wrap. The finding was proved with a 32-bit build of `image.c` made for that
-purpose, which showed bytes from before the file with the old source and refuses the picture with the new one. The picture is in `images`
-all the same, but only a run on the target judges it.
+The BMP picture is in `images` too, but the sum does not wrap on a 64-bit host, so there it passes either way. On the target the step fails
+with the old `image.c` and passes with the new one.
+
+### On the target
+`tests/desktop/run` has three new steps: saving a file twice raises no question (n2fs, inode and time after a rename), the BMP picture, and a
+text rescued when the desktop ends. The last two also passed with the desktop compiled by our own `ncc`. Doom was not in the tree of that
+run, so `keys_during_takeover` was judged on the host only.
 
 ## Fuzzing
 `fuzz_pages`, `fuzz_pictures`, `fuzz_answers` and `fuzz_clients` are part of `make -C desktop check`, with a few rounds each. `FUZZ_SEED=n
