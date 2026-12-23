@@ -10,7 +10,6 @@ contains the game too: type `doom`.
 
 ![The kernel's shell running in the browser tab](docs/img/shell.png)
 
-*Taken with an early image: today's has the shell and utilities of `user/` and a 100 MHz timebase.*
 More pictures: [Doom in the page](docs/img/doom-browser.png), the [desktop](docs/img/desktop.png), its
 [editor](docs/img/editor.png) and [web browser](docs/img/browser.png) (not in the demo image yet), and
 [Doom on the simulated circuit](docs/img/doom-circuit.png).
@@ -25,7 +24,8 @@ working log, newest facts not always first). Recorded test results, each with th
 [`docs/SUITES.md`](docs/SUITES.md). Also: [`DECISIONS.md`](DECISIONS.md) (why things are as they are),
 [`docs/THIRD_PARTY.md`](docs/THIRD_PARTY.md) (what is downloaded, versions, licences),
 [`docs/reviews/`](docs/reviews/) (reviews), [`rtl/README.md`](rtl/README.md) (the chip),
-[`docs/hdl/`](docs/hdl/) (the HDL), [`cc/docs/`](cc/docs/) (the compiler).
+[`docs/hdl/`](docs/hdl/) (the HDL), [`cc/docs/`](cc/docs/) (the compiler),
+[`docs/SELFHOST.md`](docs/SELFHOST.md) (the system rebuilding itself), [`docs/LLM.md`](docs/LLM.md) (the small language model).
 
 ## Layers
 
@@ -64,7 +64,8 @@ target that `rust-toolchain.toml` names), Docker usable without sudo (RISC-V GCC
 gcc, make, patch, git, Python 3; curl, unzip and xz for the downloads; `dash` and Google Chrome (as
 `google-chrome`) for the tests. Without Chrome `tools/setup` ends with an error while printing versions, after
 its work is done. Versions: [`docs/INFRA.md`](docs/INFRA.md). Disk: 1.4 GB for the image, about 100 MB for all
-third-party downloads, some hundreds of MB for `build/` and `target/`.
+third-party downloads, some hundreds of MB for `build/` and `target/`. Time: the first `make image` took 39 s on the
+development machine under `tools/heavy` (two CPUs), with the Docker image already built.
 
 ```sh
 tools/setup                 # once: toolchain image and wasm target
@@ -107,6 +108,8 @@ tools/heavy timeout 900 cargo build --release -p n2d-emu
 tools/heavy timeout 900 make check                      # merge gate (fast tests of every layer)
 tools/heavy timeout 900 make image                      # build the demo, then
 tools/heavy timeout 300 tests/e2e/run                   # drive it in headless Chrome
+tools/heavy timeout 900 make -C ports/doom all          # Doom's reference build for the host, then
+tools/heavy timeout 400 tests/e2e/doom                  # play Doom in the page (SKIP without the reference)
 tools/heavy timeout 300 make -C web test                # page tests with a bare-metal guest
 tools/heavy timeout 2000 make -C tests test             # image, e2e, Doom, riscv-tests, QEMU, kernel tests
 ```
