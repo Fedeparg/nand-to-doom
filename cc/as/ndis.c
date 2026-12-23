@@ -1,7 +1,7 @@
 /* ndis: disassembler and canonical object dumper.
  *
  *   ndis file        disassembly of the executable sections
- *   ndis -r file...  the same with the relocations under their instructions
+ *   ndis -dr file...  the same with relocations, as objdump -dr
  *   ndis -s file     assembly that nas reassembles to the same words
  *   ndis -c file.o   canonical dump of a relocatable object, for comparing
  *                    the output of two assemblers */
@@ -456,7 +456,7 @@ int main(int argc, char **argv)
     int mode = 0;
     const char *path;
     int i;
-    if (argc >= 3 && !strcmp(argv[1], "-r")) {
+    if (argc >= 3 && !strcmp(argv[1], "-dr")) {
         for (i = 2; i < argc; i++) {
             load(argv[i]);
             printf("\n%s:\n", argv[i]);
@@ -471,7 +471,7 @@ int main(int argc, char **argv)
     else if (argc == 3 && !strcmp(argv[1], "-s"))
         mode = 's';
     else if (argc != 2) {
-        fprintf(stderr, "usage: ndis [-c | -s] file\n       ndis -r file...\n");
+        fprintf(stderr, "usage: ndis [-c | -s] file\n       ndis -dr file...\n");
         return 2;
     }
     path = argv[argc - 1];

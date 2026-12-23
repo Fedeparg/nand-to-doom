@@ -217,7 +217,7 @@ int main(int argc, char **argv)
     struct list inputs, cppargs, ldargs, libs, cmd;
     const char *out = NULL, *opt = "-O0", *slash = strrchr(argv[0], '/');
     const char *sysroot = getenv("NCC_SYSROOT");
-    int mode = 'l', nostdlib = 0, nostdinc = 0, nowarn = 0, i, k, rc = 0, have_text = 0, nsrc = 0;
+    int mode = 'l', syntax_only = 0, nostdlib = 0, nostdinc = 0, nowarn = 0, i, k, rc = 0, have_text = 0, nsrc = 0;
     char *inc, *lib;
 
     memset(&inputs, 0, sizeof inputs);
@@ -272,6 +272,8 @@ int main(int argc, char **argv)
             nostdlib = 1;
         } else if (strcmp(a, "-nostdinc") == 0) {
             nostdinc = 1;
+        } else if (strcmp(a, "-fsyntax-only") == 0) {
+            syntax_only = 1;
         } else if (strcmp(a, "-static") == 0) {
             /* the only kind there is */
         } else if (strcmp(a, "-w") == 0) {
@@ -289,6 +291,10 @@ int main(int argc, char **argv)
         nsrc += inputs.v[i][0] != '-';
     if (nsrc == 0)
         die("no input files", NULL);
+    if (syntax_only) {          /* compile, and drop the result */
+        mode = 'S';
+        out = NULL;
+    }
     if (out && mode != 'l' && nsrc > 1)
         die("-o with several files needs linking", NULL);
     if (!sysroot)
@@ -355,7 +361,7 @@ int main(int argc, char **argv)
         }
         if (is_c || is_i) {
             char *own = tool(ST_CC1);
-            final = mode == 'S' ? (out ? out : replace_suffix(in, ".s")) : temp_file(anchor, ".s");
+            final = mode == 'S' && !syntax_only ? (out ? out : replace_suffix(in, ".s")) : temp_file(anchor, ".s");
             memset(&cmd, 0, sizeof cmd);
             if (own) {
                 add(&cmd, own);
