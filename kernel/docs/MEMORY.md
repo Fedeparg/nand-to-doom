@@ -5,7 +5,7 @@
 | Virtual | Physical | What |
 |---|---|---|
 | `0000_1000 – 7FFF_FFFF` | pages | user: image at `0001_0000`, heap (brk) above it growing up, mmap areas from `7F7E_F000` down, stack ending at `7FFF_F000` growing on demand to 8 MiB |
-| `8000_0000 – 8000_0000+RAM` | same | RAM, identity mapped (up to 1 GiB). 4 MiB global superpages, except the regions holding the kernel image, which use 4 KiB pages: `.text` R-X, `.rodata` R--, the rest RW- |
+| `8000_0000 – 8000_0000+RAM` | same | RAM, identity mapped (up to 1 GiB; more is ignored). 4 MiB global superpages, except the regions holding the kernel image, which use 4 KiB pages: `.text` R-X, `.rodata` R--, the rest RW- |
 | `C000_0000` | `0000_0000` | test finisher (4 MiB superpage, RW) |
 | `CC00_0000` | `0C00_0000` | PLIC up to context 1 |
 | `D000_0000` | `1000_0000` | UART and the N2D device registers. In general: device VA = PA + `C000_0000` |
@@ -26,7 +26,9 @@ Buddy allocator (`page.c`, blocks of 2^0 – 2^11 pages) with a reference count 
 
 - **Demand zero**: private areas get pages at the first touch. **Copy on write**: `fork` shares pages read-only with the
   software bit `PTE_COW`; the last owner gets write permission back without copying.
-- **Commit accounting**: every private writable page is charged when it is mapped. `mmap`, `brk` and `fork` fail with
+- **Commit accounting**: every accessible private page is charged when it is mapped, and
+  what the kernel allocates on behalf of a process (pipe buffers, ramfs contents and names, network buffers) comes only from
+  memory that is not promised. `mmap`, `brk` and `fork` fail with
   `ENOMEM` (brk: unchanged break) instead of a process dying later. The stack is charged as it grows.
 - `MAP_SHARED|MAP_ANONYMOUS` works between a process and its descendants (pages are allocated at once).
 - All leaf PTEs are created with A set, and D set when writable, as MACHINE.md requires.

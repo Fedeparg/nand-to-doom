@@ -4,9 +4,10 @@
 --local    nettest over loopback, on QEMU or whatever N2D_MACHINE says (see run.py)
 --gateway  our emulator (N2D_EMU=path) with --net: DHCP, ping, DNS and the built-in
            HTTP server; also in deterministic mode, twice, with the same output
---host     through the gateway to TCP and UDP echo servers on this host
+--host     through the gateway to TCP and UDP echo servers on this host, their ports named with
+           --net-host; and that nothing gets there, nor to the LAN, without that
 OUTDIR holds kernel.elf. TEST_LOG as in run.py."""
-import os, re, socket, sys, tempfile, threading
+import errno, os, re, socket, sys, tempfile, threading
 from run import Machine, check, results, tap
 
 
@@ -58,15 +59,29 @@ def host(out):
     u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     u.bind(("127.0.0.1", 0))
 
+    accepted = []
+
     def serve():
         while True:
-            threading.Thread(target=echo_tcp, args=(t.accept()[0],), daemon=True).start()
+            c = t.accept()[0]
+            accepted.append(c)
+            threading.Thread(target=echo_tcp, args=(c,), daemon=True).start()
 
     threading.Thread(target=serve, daemon=True).start()
     threading.Thread(target=echo_udp, args=(u,), daemon=True).start()
-    command = f"nettest host {t.getsockname()[1]} {u.getsockname()[1]}"
-    session("net-host", Machine("", 120, emulator(out, "--net")), command)
-    session("net-host-fast", Machine("", 120, emulator(out, "--net", "--fast")), command)
+    tcp, udp = t.getsockname()[1], u.getsockname()[1]
+    for name, options in (("net-closed", ["--net"]), ("net-closed-port", ["--net-host", str(udp)])):
+        m = Machine("", 120, emulator(out, *options))
+        ok = m.expect("$ ")
+        m.send(f"nettest get 10.0.2.2 {tcp}; nettest get 192.168.1.1; poweroff\n")
+        code = m.finish()
+        refused = m.text().count(f"(value {-errno.ECONNREFUSED})")
+        check(name, ok and code == 0 and refused == 2 and not accepted, m,
+              f"({refused} of 2 refused, {len(accepted)} got through, exit {code})")
+    opened = ["--net-host", f"{tcp},{udp}"]
+    command = f"nettest host {tcp} {udp}"
+    session("net-host", Machine("", 120, emulator(out, *opened)), command)
+    session("net-host-fast", Machine("", 120, emulator(out, *opened, "--fast")), command)
 
 
 def main():
