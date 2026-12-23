@@ -13,7 +13,6 @@ rm -rf "$out.tmp"
 mkdir -p "$out.tmp"
 cp -r web/dist/. "$out.tmp/"
 cp build/target/rom.bin "$out.tmp/"
-build/host/bin/mkdisk -k build/target/kernel.elf -s 16 -o "$out.tmp/disk.img"
 
 # The root file system: a disk with /bin/init is the kernel's root (kernel/main.c).
 tree=build/demo-root
@@ -26,6 +25,11 @@ for p in hello ktest ttytest intest; do
 done
 mkdir -p "$tree/usr/src"
 tools/demo/srclist | tar -cf - -T - | tar -xf - -C "$tree/usr/src"
+# Doom is in the staging tree already, where `make -C ports/doom install` puts it.
+
+# In MiB: the tree and a quarter more, plus room for the kernel and the user's files.
+mib=$(du -sm --apparent-size "$tree" | cut -f1)
+build/host/bin/mkdisk -k build/target/kernel.elf -s $((mib + mib / 4 + 15)) -o "$out.tmp/disk.img"
 build/fs/bin/mkfs.n2fs -d "$tree" "$out.tmp/disk.img"
 build/fs/bin/fsck.n2fs "$out.tmp/disk.img"
 size=$(stat -c %s "$out.tmp/disk.img")

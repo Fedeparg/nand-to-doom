@@ -1,0 +1,140 @@
+--- a/r_draw.c
++++ b/r_draw.c
+@@ -103,8 +103,12 @@
+ { 
+     int			count; 
+     byte*		dest; 
+-    fixed_t		frac;
+-    fixed_t		fracstep;	 
++    // Local copies: a store through dest could change the globals, so the
++    // compiler would load them again for every pixel.
++    const byte*		source = dc_source;
++    const lighttable_t*	colormap = dc_colormap;
++    unsigned int	frac;
++    unsigned int	fracstep;	 
+  
+     count = dc_yh - dc_yl; 
+ 
+@@ -124,24 +128,29 @@
+     // Use columnofs LUT for subwindows? 
+     dest = ylookup[dc_yl] + columnofs[dc_x];  
+ 
+-    // Determine scaling,
+-    //  which is the only mapping to be done.
+-    fracstep = dc_iscale; 
+-    frac = dc_texturemid + (dc_yl-centery)*fracstep; 
++    // The texture row (7 bits) is kept in the top bits, so that taking it
++    // needs one shift and it wraps around at 128 by itself.
++    fracstep = (unsigned int) dc_iscale << 9; 
++    frac = (unsigned int) (dc_texturemid + (dc_yl-centery)*dc_iscale) << 9; 
+ 
+-    // Inner loop that does the actual texture mapping,
+-    //  e.g. a DDA-lile scaling.
+-    // This is as fast as it gets.
+-    do 
++    for (++count; count >= 4; count -= 4)
+     {
+-	// Re-map color indices from wall texture column
+-	//  using a lighting/special effects LUT.
+-	*dest = dc_colormap[dc_source[(frac>>FRACBITS)&127]];
+-	
+-	dest += SCREENWIDTH; 
++	dest[0] = colormap[source[frac>>25]];
+ 	frac += fracstep;
+-	
+-    } while (count--); 
++	dest[SCREENWIDTH] = colormap[source[frac>>25]];
++	frac += fracstep;
++	dest[SCREENWIDTH*2] = colormap[source[frac>>25]];
++	frac += fracstep;
++	dest[SCREENWIDTH*3] = colormap[source[frac>>25]];
++	frac += fracstep;
++	dest += SCREENWIDTH*4;
++    }
++    for (; count > 0; --count)
++    {
++	*dest = colormap[source[frac>>25]];
++	dest += SCREENWIDTH;
++	frac += fracstep;
++    }
+ } 
+ 
+ 
+@@ -286,6 +295,8 @@
+     byte*		dest; 
+     fixed_t		frac;
+     fixed_t		fracstep;	 
++    const lighttable_t*	colormap = colormaps + 6*256;
++    int			pos = fuzzpos;
+ 
+     // Adjust borders. Low... 
+     if (!dc_yl) 
+@@ -325,16 +336,17 @@
+ 	//  a pixel that is either one column
+ 	//  left or right of the current one.
+ 	// Add index from colormap to index.
+-	*dest = colormaps[6*256+dest[fuzzoffset[fuzzpos]]]; 
++	*dest = colormap[dest[fuzzoffset[pos]]]; 
+ 
+ 	// Clamp table lookup index.
+-	if (++fuzzpos == FUZZTABLE) 
+-	    fuzzpos = 0;
++	if (++pos == FUZZTABLE) 
++	    pos = 0;
+ 	
+ 	dest += SCREENWIDTH;
+ 
+ 	frac += fracstep; 
+     } while (count--); 
++    fuzzpos = pos;
+ } 
+ 
+ // low detail mode version
+@@ -592,8 +604,8 @@
+     unsigned int position, step;
+     byte *dest;
+     int count;
+-    int spot;
+-    unsigned int xtemp, ytemp;
++    const byte *source = ds_source;            // local copies: see R_DrawColumn
++    const lighttable_t *colormap = ds_colormap;
+ 
+ #ifdef RANGECHECK
+     if (ds_x2 < ds_x1
+@@ -622,20 +634,23 @@
+     // We do not check for zero spans here?
+     count = ds_x2 - ds_x1;
+ 
+-    do
++    for (++count; count >= 4; count -= 4)
+     {
+-	// Calculate current texture index in u,v.
+-        ytemp = (position >> 4) & 0x0fc0;
+-        xtemp = (position >> 26);
+-        spot = xtemp | ytemp;
+-
+-	// Lookup pixel from flat texture tile,
+-	//  re-index using light/colormap.
+-	*dest++ = ds_colormap[ds_source[spot]];
+-
+-        position += step;
+-
+-    } while (count--);
++	dest[0] = colormap[source[position >> 26 | (position >> 4 & 0x0fc0)]];
++	position += step;
++	dest[1] = colormap[source[position >> 26 | (position >> 4 & 0x0fc0)]];
++	position += step;
++	dest[2] = colormap[source[position >> 26 | (position >> 4 & 0x0fc0)]];
++	position += step;
++	dest[3] = colormap[source[position >> 26 | (position >> 4 & 0x0fc0)]];
++	position += step;
++	dest += 4;
++    }
++    for (; count > 0; --count)
++    {
++	*dest++ = colormap[source[position >> 26 | (position >> 4 & 0x0fc0)]];
++	position += step;
++    }
+ }
+ 
+ 

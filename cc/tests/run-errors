@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""Diagnostics: errors/sem.c lists the errors expected on each line; every line of
+errors/syntax.txt is an invalid program that must be refused with a message, not a crash.
+--fuzz N additionally compiles N randomly damaged copies of the regression tests."""
+import glob
+import os
+import random
+import re
+import subprocess
+import sys
+
+from harness import BIN, HERE, INCLUDE, TOP
+
+work = os.path.join(TOP, "build/cctest/errors")
+os.makedirs(work, exist_ok=True)
+NCC1 = os.path.join(BIN, "ncc1")
+bad = n = 0
+
+
+def compile_text(text, *flags):
+    p = os.path.join(work, "t.i")
+    with open(p, "wb") as f:
+        f.write(text)
+    r = subprocess.run([NCC1, *flags, "-o", os.path.join(work, "t.s"), p], stdout=subprocess.PIPE,
+                       stderr=subprocess.STDOUT, timeout=20)
+    return r.returncode, r.stdout.decode("latin-1")
+
+
+def fail(what, why):
+    global bad
+    bad += 1
+    print(f"FAIL {what}: {why}")
+
+
+src = open(os.path.join(HERE, "errors/sem.c")).read().split("\n")
+want = {}
+for i, line in enumerate(src):
+    m = re.search(r"/\* error: (.*?) \*/", line)
+    if m:
+        want[i + 1] = m.group(1)
+# the front end stops after 20 errors: compile each erroneous line with the clean ones
+clean = [("" if i + 1 in want else line) for i, line in enumerate(src)]
+for ln, text in want.items():
+    n += 1
+    lines = list(clean)
+    lines[ln - 1] = re.sub(r"/\*.*\*/", "", src[ln - 1])
+    unit = re.sub(r"/\*.*?\*/", lambda m: "\n" * m.group(0).count("\n"), "\n".join(lines), flags=re.S)
+    rc, out = compile_text(unit.encode(), "-w")
+    errs = [e for e in out.split("\n") if "error:" in e]
+    if rc != 1 or len(errs) != 1 or f":{ln}: error:" not in errs[0] or text not in errs[0]:
+        fail(f"sem.c:{ln}", f"want one error '{text}', got rc={rc} {errs}")
+
+for i, line in enumerate(open(os.path.join(HERE, "errors/syntax.txt"))):
+    n += 1
+    rc, out = compile_text(line.encode())
+    if rc != 1 or "error:" not in out or "internal" in out:
+        fail(f"syntax.txt:{i + 1} {line.strip()}", f"rc={rc} {out.strip()}")
+
+if "--fuzz" in sys.argv:
+    count = int(sys.argv[sys.argv.index("--fuzz") + 1])
+    rnd = random.Random(int(os.environ.get("SEED", "1")))
+    units = []
+    for s in sorted(glob.glob(os.path.join(HERE, "regress/*.c"))):
+        units.append(subprocess.check_output([os.path.join(BIN, "ncc"), "-w", "-nostdinc", "-I", INCLUDE, "-E",
+                                              "-o", "/dev/stdout", s]))
+    for k in range(count):
+        toks = re.findall(rb"\s+|\w+|[^\w\s]", rnd.choice(units))
+        for _ in range(rnd.choice([1, 1, 1, 2, 5])):
+            i, j = rnd.randrange(len(toks)), rnd.randrange(len(toks))
+            op = rnd.randrange(4)
+            if op == 0:
+                del toks[i]
+            elif op == 1:
+                toks[i] = toks[j]
+            elif op == 2:
+                toks[i], toks[j] = toks[j], toks[i]
+            else:
+                toks.insert(i, toks[j])
+        n += 1
+        text = b"".join(toks)
+        try:
+            rc, out = compile_text(text, "-w", "-verify-ir")
+        except subprocess.TimeoutExpired:
+            rc, out = 124, "timeout"
+        if rc not in (0, 1) or "internal" in out:
+            keep = os.path.join(work, f"crash{k}.i")
+            open(keep, "wb").write(text)
+            fail(f"fuzz {keep}", f"rc={rc} {out[-200:]}")
+print(f"errors: {n - bad} passed, {bad} failed")
+sys.exit(1 if bad else 0)

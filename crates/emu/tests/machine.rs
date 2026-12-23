@@ -468,7 +468,7 @@ fn sysinfo_and_finisher() {
     assert_eq!(m.run(1000), Status::HaltFail);
     assert_eq!(m.exit_code(), 42);
     let got: Vec<u32> = (16..23).map(|i| m.reg(i)).collect();
-    assert_eq!(got, [0x3144_324e, 1, 4 << 20, 50_000_000, 31, 0x6500_0000, 0]);
+    assert_eq!(got, [0x3144_324e, 1, 4 << 20, 100_000_000, 31, 0x6500_0000, 0]);
     assert_eq!(m.run(1000), Status::HaltFail);
 }
 

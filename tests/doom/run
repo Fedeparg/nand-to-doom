@@ -1,0 +1,291 @@
+#!/usr/bin/env python3
+"""Doom on our stack against the same game built for the host.
+
+  run [--user] [--demos 1,2,3,4] [--every N] [--no-play] [--no-perf]
+
+Needs what `make -C ports/doom test` builds. For every built-in demo of the WAD
+both programs log a hash of the 320x200 paletted frame, of the palette and of
+the game state (all moving objects, both random number indices, player status)
+every N game tics (default 1); any difference is a failure and is reported with
+its first tic. Then: screenshots taken from the emulated framebuffer are
+compared pixel by pixel with the host's frames, a scripted game is played with
+the keyboard (new game, walk, fire, save, load, quit), and the speed is
+measured without logging.
+
+--user runs only the demos, in the emulator's user mode (no kernel, no devices).
+Logs and pictures go to build/doom-test. Exit status 0 = everything passed."""
+import argparse, os, re, shutil, struct, subprocess, sys, zlib
+
+ROOT = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../.."))
+OUT = f"{ROOT}/build/doom-test"
+T = f"{ROOT}/build/target"
+HOSTBIN = f"{ROOT}/build/host/bin"
+FSBIN = f"{ROOT}/build/fs/bin"
+REF = f"{ROOT}/build/host/ports/doom/doom-ref"
+DOOM = f"{T}/ports/doom/doom"
+EMU = os.environ.get("N2D_EMU") or f"{ROOT}/target/release/n2d-emu"
+WADNAME = "usr/share/doom/freedoom1.wad"
+with open(f"{ROOT}/contracts/n2d.def") as f:
+    HZ = int(re.search(r"^N2D_TIMEBASE_HZ_DEFAULT\s*=\s*(\d+)", f.read(), re.M)[1])
+failures = []
+
+
+def report(name, ok, detail=""):
+    print(f"{'PASS' if ok else 'FAIL'} {name} {detail}", flush=True)
+    if not ok:
+        failures.append(name)
+    return ok
+
+
+def third_party():
+    p = os.environ.get("N2D_THIRD_PARTY")
+    if not p:
+        g = subprocess.run(["git", "-C", ROOT, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                           check=True, capture_output=True, text=True).stdout.strip()
+        p = f"{os.path.dirname(g)}/third_party"
+    return p
+
+
+def read_ppm(path):
+    data = open(path, "rb").read()
+    m = re.match(rb"P6\s+(\d+)\s+(\d+)\s+255\s", data)
+    return int(m[1]), int(m[2]), data[m.end():]
+
+
+def write_png(ppm, png):
+    w, h, px = read_ppm(ppm)
+    raw = b"".join(b"\0" + px[y * w * 3:(y + 1) * w * 3] for y in range(h))
+    chunk = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+    with open(png, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+                + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+
+
+def run(cmd, log, limit, cwd=None):
+    """Exit code and output (also written to the log)."""
+    try:
+        r = subprocess.run(cmd, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, timeout=limit)
+        code, out = r.returncode, r.stdout
+    except subprocess.TimeoutExpired as e:
+        code, out = "timeout", e.stdout or b""
+    with open(f"{OUT}/{log}.log", "wb") as f:
+        f.write(out)
+    return code, out.decode("latin-1").replace("\r", "")
+
+
+def reference(args, log):
+    # A fresh directory: the game keeps its configuration in the current one.
+    cwd = f"{OUT}/ref-home"
+    shutil.rmtree(cwd, ignore_errors=True)
+    os.makedirs(cwd)
+    return run([REF, "-iwad", WAD, "-mb", "24", "-nogui", *args], log, 120, cwd)[1]
+
+
+def user_mode(args, log):
+    return run([EMU, "--max-instr", "60000000000", "--user", DOOM, "-iwad", WAD, *args], log, 400)[1]
+
+
+def make_disk():
+    """A root file system with the game; every run changes only /etc/doom.args."""
+    tree = f"{OUT}/tree"
+    shutil.rmtree(tree, ignore_errors=True)
+    for d in ("bin", "dev", "etc", "home", "tmp", os.path.dirname(WADNAME)):
+        os.makedirs(f"{tree}/{d}")
+    for p in ("init", "sh"):
+        shutil.copy(f"{T}/mini/{p}", f"{tree}/bin/{p}")
+    shutil.copy(DOOM, f"{tree}/bin/doom")
+    shutil.copyfile(WAD, f"{tree}/{WADNAME}")
+    return tree
+
+
+def kernel(args, log, extra=(), limit=400, ticks=60_000_000_000):
+    """One boot: ROM, kernel and root file system from disk, then the game. Files are fresh."""
+    # init splits the line at blanks and takes up to six arguments: the shell takes the rest
+    with open(f"{TREE}/etc/run", "w") as f:
+        f.write("/bin/doom " + " ".join(args) + "\n")
+    with open(f"{TREE}/etc/autorun", "w") as f:
+        f.write("/bin/sh /etc/run\n")
+    disk = f"{OUT}/disk.img"
+    subprocess.run([f"{HOSTBIN}/mkdisk", "-k", f"{T}/kernel.elf", "-s", "64", "-o", disk], check=True)
+    subprocess.run([f"{FSBIN}/mkfs.n2fs", "-d", TREE, disk], check=True, stdout=subprocess.DEVNULL)
+    code, out = run([EMU, "--fast", "--deterministic", "--stats", "--rom", f"{T}/rom.bin", "--disk", disk,
+                     "--snapshot", "--max-instr", str(ticks), *extra], log, limit)
+    return out
+
+
+def records(out):
+    return {int(m[1]): m[0].split()[2:] for m in re.finditer(r"^F (\d+) .*$", out, re.M)}
+
+
+def final(out):
+    m = re.findall(r"^E .*$", out, re.M)
+    return m[-1] if m else None
+
+
+def compare(demo, every, target, where):
+    name = f"demo{demo}-{where}"
+    args = ["-timedemo", f"demo{demo}", "-check", str(every)]
+    a, b = reference(args, f"{name}-ref"), target(args, name)
+    ra, rb, ea, eb = records(a), records(b), final(a), final(b)
+    if not ra or not ea:
+        return report(name, False, "the reference logged nothing")
+    for tic in sorted(set(ra) | set(rb)):
+        x, y = ra.get(tic), rb.get(tic)
+        if x == y:
+            continue
+        if x is None or y is None:
+            what = "no record on " + ("the reference" if x is None else "our side")
+        else:
+            what = ", ".join(n for n, i, j in zip(("frame", "palette", "state"), x, y) if i != j) + " differs"
+        report(name, False, f"first difference at tic {tic}: {what} ({x} / {y}); {len(rb)} of {len(ra)} records")
+        if where == "kernel":
+            pictures(demo, tic, "diff")
+        return False
+    return report(name, ea == eb, f"{len(ra)} records equal; end: {eb}" + ("" if ea == eb else f", expected {ea}"))
+
+
+def pictures(demo, tic, tag="shot"):
+    """The framebuffer of the emulated machine at a tic, against the host's frame.
+    Without a demo: the title page."""
+    name = f"{tag}-demo{demo}-{tic}" if demo else "title"
+    args = (["-timedemo", f"demo{demo}"] if demo else []) + ["-stopat", str(tic)]
+    ours, ref = f"{OUT}/{name}.ppm", f"{OUT}/{name}-ref.ppm"
+    for p in (ours, ref):
+        if os.path.exists(p):
+            os.remove(p)
+    reference(args + ["-shot", ref], f"{name}-ref")
+    kernel(args, name, ["--screenshot", ours])
+    if not (os.path.exists(ours) and os.path.exists(ref)):
+        return report(name, False, "no picture")
+    write_png(ours, f"{OUT}/{name}.png")
+    same = read_ppm(ours) == read_ppm(ref)
+    if not same:
+        write_png(ref, f"{OUT}/{name}-ref.png")
+    return report(name, same, f"{OUT}/{name}.png")
+
+
+def scaled(demo, tic):
+    """-scale 2 draws every pixel of the native picture as 2x2."""
+    a, b = f"{OUT}/shot-demo{demo}-{tic}-ref.ppm", f"{OUT}/scale2.ppm"
+    kernel(["-scale", "2", "-timedemo", f"demo{demo}", "-stopat", str(tic)], "scale2", ["--screenshot", b])
+    (w, h, x), (w2, h2, y) = read_ppm(a), read_ppm(b)
+    rows = [x[i * w * 3:(i + 1) * w * 3] for i in range(h)]
+    wide = [b"".join(r[i:i + 3] * 2 for i in range(0, len(r), 3)) for r in rows]
+    report("scale2", (w2, h2) == (2 * w, 2 * h) and y == b"".join(r * 2 for r in wide), b)
+
+
+def perf(demo):
+    out = kernel(["-timedemo", f"demo{demo}"], f"perf-demo{demo}")
+    m = re.search(r"timed (\d+) gametics in (\d+) realtics", out)
+    if not m:
+        return report(f"perf-demo{demo}", False, "the demo did not finish")
+    tics, real = int(m[1]), int(m[2])
+    print(f"     demo{demo}: {tics} frames in {real / 35:.1f} s of machine time at {HZ // 1000000} MHz: "
+          f"{tics * 35 / real:.1f} fps, {real * HZ / 35 / tics / 1e6:.2f} M instructions per frame", flush=True)
+
+
+def main():
+    global WAD, TREE
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--user", action="store_true")
+    p.add_argument("--demos", default="1,2,3,4")
+    p.add_argument("--every", type=int, default=1)
+    p.add_argument("--no-play", action="store_true")
+    p.add_argument("--no-perf", action="store_true")
+    o = p.parse_args()
+    WAD = f"{third_party()}/freedoom/freedoom1.wad"
+    demos = [int(d) for d in o.demos.split(",") if d]
+    os.makedirs(OUT, exist_ok=True)
+    need = [WAD, REF, DOOM, EMU]
+    if not o.user:
+        need += [f"{T}/kernel.elf", f"{T}/rom.bin", f"{HOSTBIN}/mkdisk", f"{FSBIN}/mkfs.n2fs"]
+    missing = [f for f in need if not os.path.exists(f)]
+    if missing:
+        sys.exit("doom tests: missing " + ", ".join(missing))
+    if o.user:
+        for d in demos:
+            compare(d, o.every, user_mode, "user")
+    else:
+        TREE = make_disk()
+        for d in demos:
+            compare(d, o.every, lambda a, log: kernel(a, log), "kernel")
+        for d, tic in ((1, 700), (1, 2000), (2, 3000), (3, 5000), (4, 2000)):
+            if d in demos:
+                pictures(d, tic)
+        if 1 in demos:
+            scaled(1, 700)
+        if not o.no_play:
+            play()
+        if not o.no_perf:
+            for d in demos:
+                perf(d)
+    print(f"doom tests: {'FAIL ' + ' '.join(failures) if failures else 'PASS'}")
+    sys.exit(1 if failures else 0)
+
+
+# A game played through /dev/input. Times are mtime ticks.
+KEYS = {"enter": 40, "esc": 41, "right": 79, "up": 82, "ctrl": 224, "f2": 59, "f3": 60, "f10": 67, "y": 28, "a": 4}
+MS = HZ // 1000
+
+
+def session(name, steps, shot, more=("-nomusic",)):
+    """Start the game at the title screen, press keys (name, wait ms, hold ms), return the output."""
+    path = f"{OUT}/{name}.events"
+    with open(path, "w") as f:
+        f.write(f"{10000 * MS} move 0 0\n")             # title page or first demo by then
+        for k, wait, hold in steps:
+            if k == "mouse":                            # dx, then both edges of a button press
+                f.write(f"+{wait * MS} move {hold} 0\n+{300 * MS} button 0 1\n+{100 * MS} button 0 0\n")
+                continue
+            f.write(f"+{wait * MS} down {KEYS[k]}\n+{hold * MS} up {KEYS[k]}\n")
+    return kernel(["-check", "100000", *more], name, ["--events", path, "--screenshot", shot], ticks=60000 * MS)
+
+
+def play():
+    pictures(None, 100)
+    start = [("esc", 500, 100), ("enter", 500, 100), ("enter", 500, 100), ("enter", 500, 100)]
+    walk = [("right", 3000, 400), ("up", 200, 1200), ("ctrl", 200, 700)]
+    save = [("f2", 2500, 100), ("enter", 500, 100), ("a", 500, 100), ("enter", 500, 100)]
+    leave = [("f10", 1500, 100), ("y", 500, 100)]
+    more = [("right", 1000, 600), ("up", 200, 900)]
+    load = [("f3", 1500, 100), ("enter", 500, 100)]
+    mouse = [("mouse", 3000, 200)]
+    ends, sound = {}, {}
+    for name, steps in (("start", start), ("saved", start + walk + save), ("moved", start + walk + save + more),
+                        ("loaded", start + walk + save + more + load), ("mouse", start + mouse)):
+        out = session(f"play-{name}", steps + leave, f"{OUT}/play-{name}.ppm")
+        e = final(out)
+        m = re.search(r"^A (\d+) (\d+) (\d+)$", out, re.M)
+        sound[name] = [int(x) for x in m.groups()] if m else None
+        ends[name] = e.split()[2:7] if e else None      # level, x, y, z, angle
+    where = "; ".join(f"{k} {v}" for k, v in ends.items())
+    report("play", None not in ends.values() and ends["start"][0] == "e1m1" and ends["start"] != ends["saved"]
+           and ends["saved"] != ends["moved"] and ends["loaded"] == ends["saved"], where)
+    # The mouse turns the player on the spot
+    report("mouse", None not in ends.values() and ends["mouse"][1:4] == ends["start"][1:4]
+           and ends["mouse"][4] != ends["start"][4], str(ends["mouse"]))
+    # Frames mixed, frames that are not silence, frames the device refused. "mouse" differs from
+    # "start" by a pistol shot.
+    report("sound", None not in sound.values() and all(f > 0 and lost == 0 for f, _, lost in sound.values())
+           and sound["mouse"][1] > sound["start"][1], str(sound))
+    out = session("play-music", start + leave, f"{OUT}/play-music.ppm", ())
+    m = re.search(r"^A (\d+) (\d+) (\d+)$", out, re.M)
+    a = [int(x) for x in m.groups()] if m else None
+    report("music", a is not None and a[1] > 0.8 * a[0] > sound["start"][1] and a[2] == 0, str(a))
+    # ^C at the console: the video mode comes back and the machine goes on
+    events = f"{OUT}/interrupt.events"
+    with open(events, "w") as f:
+        f.write(f"{6000 * MS} text \\x03\n")
+    shot = f"{OUT}/interrupt.ppm"
+    out = kernel([], "interrupt", ["--events", events, "--screenshot", shot], ticks=20000 * MS)
+    report("interrupt", read_ppm(shot)[:2] == (640, 480) and "init: done" in out)
+    # A picture of the running game, during the walk
+    shot = f"{OUT}/play.ppm"
+    path = f"{OUT}/play-saved.events"
+    kernel([], "play-shot", ["--events", path, "--screenshot", shot], ticks=16700 * MS)
+    write_png(shot, f"{OUT}/play.png")
+    print(f"     {OUT}/play.png")
+
+
+main()

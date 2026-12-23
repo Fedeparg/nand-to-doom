@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+"""Random differential testing: Csmith programs compiled by ncc1 and by the RISC-V GCC
+must print the same checksum. usage: run-csmith [count [first-seed]]
+Programs on which the reference itself times out are skipped.
+With --float (every fourth seed) Csmith may convert an out-of-range constant to a small
+integer type, which C leaves undefined: GCC saturates constants but truncates at run time,
+ncc1 truncates in both cases. Seed 1043 fails for that reason."""
+import os
+import shutil
+import subprocess
+import sys
+
+from harness import TOP, describe, dk, report, run_tests
+
+count = int(sys.argv[1]) if len(sys.argv) > 1 else 50
+seed = int(sys.argv[2]) if len(sys.argv) > 2 else 1
+gen = os.path.join(TOP, "build/csmith")
+shutil.rmtree(gen, ignore_errors=True)
+os.makedirs(gen)
+open(gen + "/platform.info", "w").write("integer size = 4\npointer size = 4\n")
+open(gen + "/gen.sh", "w").write(f"""cd {gen} && cp -r /usr/include/csmith include
+seq {seed} {seed + count - 1} | xargs -P3 -I@ sh -c 'case $((@ % 4)) in
+0) o="--max-funcs 4 --max-expr-complexity 6";; 1) o="--no-packed-struct --max-funcs 8";;
+2) o="--bitfields --packed-struct";; 3) o="--float --max-funcs 5";; esac
+timeout 20 csmith --seed @ $o -o s@.c'
+""")
+subprocess.check_call([dk(), "sh", gen + "/gen.sh"], cwd=TOP)
+tests = [{"name": f"s{s}", "srcs": [f"{gen}/s{s}.c"], "flags": ["-I", gen + "/include"], "timeout": 10}
+         for s in range(seed, seed + count) if os.path.exists(f"{gen}/s{s}.c")]
+res = run_tests("csmith", tests, reference=True)
+skipped = {n: "reference: " + describe(r["ref"]) for n, r in res.items()
+           if r["ref"]["stage"] != "run" or r["ref"]["rc"]}
+for n in skipped:
+    del res[n]
+
+
+def judge(name, r):
+    if r["stage"] != "run" or r["rc"]:
+        return describe(r)
+    return None if r["out"] == r["ref"]["out"] else f"got {r['out'].strip()} want {r['ref']['out'].strip()}"
+
+
+sys.exit(report("csmith", res, judge, skipped))

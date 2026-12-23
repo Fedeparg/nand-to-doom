@@ -124,7 +124,7 @@ def keep(name, machine):
 
 def make_image(work, name, kernel_dir, tree):
     disk = os.path.join(work, name)
-    subprocess.run([f"{HOSTBIN}/mkdisk", "-k", f"{kernel_dir}/kernel.elf", "-s", "32", "-o", disk],
+    subprocess.run([f"{HOSTBIN}/mkdisk", "-k", f"{kernel_dir}/kernel.elf", "-s", "64", "-o", disk],
                    check=True)
     subprocess.run([f"{FSBIN}/mkfs.n2fs", "-d", tree, disk], check=True, stdout=subprocess.DEVNULL)
     return disk
