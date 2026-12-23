@@ -170,6 +170,10 @@ def images(tmp):
     body = b"".join(b"".join(bytes(p[::-1]) for p in r).ljust(stride, b"\0") for r in reversed(rgb))
     check(b"BM" + struct.pack("<IHHI", 54 + len(body), 0, 0, 54) + struct.pack("<IiiHHIIiiII", 40, w, h, 1, 24, 0, len(body), 0, 0, 0, 0) + body,
           (w, h, flat), "bmp")
+    # a palette said to lie before the file (this wrapped round only where addresses have 32 bits)
+    bad = b"BM" + struct.pack("<IHHI", 66, 0, 0, 62) + struct.pack("<IiiHHIIiiII", 2 ** 32 - 78, 1, 1, 1, 1, 0, 4, 0, 0, 0, 0) + bytes(12)
+    open(tmp + "/in", "wb").write(bad)
+    unit("image", tmp + "/in", tmp + "/out", status=3)
     # GIF: codes of 3 bits with a clear before they would grow
     codes = []
     for y in range(4):
