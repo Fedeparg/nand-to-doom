@@ -1,6 +1,8 @@
 # The chip. The caller wraps these in `tools/heavy timeout N make -C rtl ...`.
 #   check  every module elaborates, both simulators agree on every module, bare-metal programs in
 #          lock-step with the emulator on both simulators
+#   emu-diff  the random programs of tests/emu-diff (made for the comparison with QEMU) in lock-step: SEEDS=100
+#   torture   our own random programs, with damaged page tables and external interrupts: SEEDS=100
 #   test   check, riscv-tests (all on `fast`, a sample on `gate`), random programs, long equivalence runs
 #   stats  gate and flip-flop counts
 # Build output goes to build/rtl.
@@ -23,7 +25,7 @@ MODULES := core/decode:Decoder core/alu:Alu core/alu:BranchUnit core/alu:AmoAlu 
   soc/sysregs:Finisher soc/sysregs:SysInfo soc/blk:Blk soc/audio:Audio soc/fbctl:FbCtl soc/input:Input soc/net:Net \
   soc/memory:MemMacro soc/memory:Rom soc/memory:Cache soc/memory:MainMemory:LATENCY=5 machine:Machine
 
-.PHONY: all check test tools equiv programs riscv-tests torture stats
+.PHONY: all check test tools equiv programs riscv-tests emu-diff emu-diff-quick torture stats
 all: $(B)/hello.elf $(B)/devices.elf $(B)/disk.img
 
 $(B)/hello.elf: tests/hello.S tests/link.ld
@@ -49,7 +51,23 @@ programs: tools all
 	$(CHIP) --lockstep --disk $(B)/disk.img --events tests/devices.events $(B)/devices.elf
 	$(CHIP) --lockstep --latency 6 --disk $(B)/disk.img --events tests/devices.events $(B)/devices.elf
 
-check: equiv programs
+check: equiv programs emu-diff-quick
+
+# $(call emu_diff,DIR,SEEDS): generates, assembles and runs in lock-step; every program must halt.
+define emu_diff
+	@rm -rf $(1) && mkdir -p $(1)
+	@for s in $(2); do python3 -I $(TOP)/tests/emu-diff/gen.py $$s 1 $(1); done
+	@cp $(TOP)/tests/emu-diff/directed/*.S $(1)/
+	@$(DK) make -s -j3 -f $(TOP)/tests/emu-diff/build.mk OUT=$(abspath $(1)) \
+	  $(addprefix $(abspath $(1))/,$(addsuffix .elf,$(addprefix r,$(2)) $(basename $(notdir $(wildcard $(TOP)/tests/emu-diff/directed/*.S)))))
+	$(SUITE) $(1) --halt --tally --max-cycles 20000000
+endef
+# Programs that a chip following page-table pointers with D, A or U set gets wrong.
+EMU_DIFF_QUICK := 1 2 3 4 5 6 7 8
+emu-diff-quick: tools
+	$(call emu_diff,$(B)/emu-diff-quick,$(EMU_DIFF_QUICK))
+emu-diff: tools
+	$(call emu_diff,$(B)/emu-diff,$(shell seq 1 $(SEEDS)))
 
 riscv-tests: tools
 	@mkdir -p $(B)/riscv-tests
@@ -61,10 +79,10 @@ riscv-tests: tools
 torture: tools
 	@python3 tests/torture/gen.py 1 $(SEEDS) $(B)/torture
 	@$(DK) make -s -j3 -f tests/torture/build.mk OUT=$(abspath $(B))/torture
-	$(SUITE) $(B)/torture --max-cycles 8000000
+	$(SUITE) $(B)/torture --halt --tally --timebase 1000000 --max-cycles 8000000
 	$(SUITE) $(B)/torture --max-cycles 24000000 --latency 7 --every 4
 
-test: check riscv-tests torture
+test: check riscv-tests emu-diff torture
 	@$(MAKE) equiv CYCLES=20000
 
 stats: tools
