@@ -222,7 +222,9 @@ static int local_write(struct file *f, u32 ubuf, u32 n)
                 r = -N2D_EAGAIN;
                 break;
             }
-            if (done > told) changed(to);   /* as in pipe_write */
+            /* Only news is told: a peer that waits for room as well would wake
+             * us in return, and neither would ever sleep. */
+            if (done != told) changed(to);
             told = done;
             r = sleep_on(s);
             if (r < 0) break;

@@ -219,7 +219,17 @@ static const char *remove_tree(const char *path)
     return rmdir(path) < 0 ? strerror(errno) : NULL;
 }
 
+/* What a question is about. The list, and even the directory, may change until the answer comes. */
+static struct { char name[256], path[800], next[256]; } subject;
+
 static const struct entry *chosen(void) { return list->selected >= 0 && list->selected < count ? &entry[list->selected] : NULL; }
+
+static void ask_about(const struct entry *e)
+{
+    snprintf(subject.name, sizeof subject.name, "%s", e->name);
+    snprintf(subject.path, sizeof subject.path, "%s", path_of(e->name));
+    snprintf(subject.next, sizeof subject.next, "%s", list->selected + 1 < count ? e[1].name : "");
+}
 
 static void finished(const char *bad, const char *what, const char *select)
 {
@@ -240,9 +250,9 @@ static const char *target(const char *name)     /* what is typed may be a whole 
     static char t[900];
     struct stat st;
     snprintf(t, sizeof t, "%s", *name == '/' ? name : path_of(name));
-    if (stat(t, &st) == 0 && S_ISDIR(st.st_mode) && strlen(t) + strlen(chosen()->name) + 2 < sizeof t) {
+    if (stat(t, &st) == 0 && S_ISDIR(st.st_mode) && strlen(t) + strlen(subject.name) + 2 < sizeof t) {
         strcat(t, "/");
-        strcat(t, chosen()->name);
+        strcat(t, subject.name);
     }
     return t;
 }
@@ -252,25 +262,23 @@ static void rename_to(struct window *w, const char *name)
     struct stat st;
     const char *to;
     (void)w;
-    if (!*name || !chosen()) return;
+    if (!*name) return;
     to = target(name);
-    if (stat(to, &st) == 0) finished(strerror(EEXIST), name, chosen()->name);
-    else finished(rename(path_of(chosen()->name), to) < 0 ? strerror(errno) : NULL, name, name);
+    if (stat(to, &st) == 0) finished(strerror(EEXIST), name, subject.name);
+    else finished(rename(subject.path, to) < 0 ? strerror(errno) : NULL, name, name);
 }
 
 static void copy_to(struct window *w, const char *name)
 {
     (void)w;
-    if (*name && chosen()) finished(copy_file(path_of(chosen()->name), target(name)), name, name);
+    if (*name) finished(copy_file(subject.path, target(name)), name, name);
 }
 
 static void delete_it(struct window *w, int answer)
 {
-    char next[256] = "";
     (void)w;
-    if (answer || !chosen()) return;
-    if (list->selected + 1 < count) snprintf(next, sizeof next, "%s", entry[list->selected + 1].name);
-    finished(remove_tree(path_of(chosen()->name)), "Not deleted", next);
+    if (answer) return;
+    finished(remove_tree(subject.path), "Not deleted", subject.next);
 }
 
 static const char *const menus[] = {
@@ -288,11 +296,12 @@ static void command(int id, void *arg)
     case 2: if (e && !e->dir) ui_spawn("editor", path_of(e->name)); break;
     case 4:
         if (e && e->dir) say(e->name, "directories cannot be copied");
-        else if (e) ui_prompt(win, "Copy to:", e->name, copy_to);
+        else if (e) ask_about(e), ui_prompt(win, "Copy to:", e->name, copy_to);
         break;
-    case 5: if (e) ui_prompt(win, "New name:", e->name, rename_to); break;
+    case 5: if (e) ask_about(e), ui_prompt(win, "New name:", e->name, rename_to); break;
     case 6:
         if (!e) break;
+        ask_about(e);
         snprintf(t, sizeof t, "Delete %.200s%s?", e->name, e->dir ? " and everything in it" : "");
         ui_ask(win, t, "Delete|Cancel", delete_it);
         break;

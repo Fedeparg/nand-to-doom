@@ -64,7 +64,9 @@ static int slave_write(struct file *f, u32 ubuf, u32 n)
                 r = -N2D_EAGAIN;
                 break;
             }
-            if (done > told) out_changed(p);        /* as in pipe_write */
+            /* Only news is told: other writers wait on the same channel, and
+             * waking each other in turn they would never sleep. */
+            if (done != told) out_changed(p);
             told = done;
             r = sleep_on(&p->obuf);
             if (r < 0) break;

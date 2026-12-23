@@ -33,7 +33,7 @@ tools/heavy timeout 600 docker build --memory 2g -t n2d-archtest:1 -f tools/dock
 
 | Where | What |
 |---|---|
-| host | cargo/rustc 1.100.1 with `wasm32-unknown-unknown`, gcc 15.2.0, make 4.4.1, Docker 29.1.3 (no buildx), Python 3.14.4, Google Chrome 159.0.8154.58 |
+| host | cargo/rustc 1.100.1 with `wasm32-unknown-unknown` (pinned by `rust-toolchain.toml`), gcc 15.2.0, make 4.4.1, Docker 29.1.3 (no buildx), Python 3.14.4, Google Chrome 159.0.8154.58 |
 | image base | `debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979` |
 | image | `riscv64-unknown-elf-gcc` 14.2.0 (14.2.0+19), binutils 2.44, picolibc 1.8.10, QEMU 10.0.13, csmith 2.3.0, host gcc 14.2.0, make 4.4.1, git 2.47.3, Python 3.13.5, gdb-multiarch 16.3 |
 
@@ -150,8 +150,8 @@ One `chrome-shot` run, the very first on this host, hung until its 60 s timeout.
 It did not recur; the tools now retry a timed-out run once.
 
 ## Shared third-party tree
-`tools/third_party/fetch` writes to `third_party/` of the tree it is run in. Run it once, in the main checkout
-(about 100 MB): `tools/dk` mounts that directory read-only inside every linked work tree. Runners should reference it
-through `N2D_THIRD_PARTY` (default: `$(git rev-parse --path-format=absolute --git-common-dir)/../third_party`); some
-ignore a copy fetched into a linked work tree. In an ordinary clone the two are the same directory. Build suite
-outputs under your own `build/`, never inside `third_party/`.
+There is one `third_party/` (about 100 MB), in the main checkout. `tools/third_party/fetch` writes there from any
+linked work tree, `tools/dk` mounts it read-only inside every one of them, and builds and runners read it through
+`N2D_THIRD_PARTY` (default: `$(git rev-parse --path-format=absolute --git-common-dir)/../third_party`; `fetch` obeys it
+too). To try a new pin, fetch into another directory with that variable: a component at another version is replaced for
+every work tree. Build suite outputs under your own `build/`, never inside `third_party/`.

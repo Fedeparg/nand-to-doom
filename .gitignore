@@ -7,5 +7,5 @@ __pycache__/
 /wt/
 .env
 .claude/worktrees/
-third_party/
+/third_party/
 *.o

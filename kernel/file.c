@@ -238,9 +238,9 @@ static int pipe_write(struct file *f, u32 ubuf, u32 n)
                 r = -N2D_EAGAIN;
                 break;
             }
-            /* Let the reader make room. Only for new data: two writers that wake each
-             * other for nothing would never let anybody else run. */
-            if (done > told) pipe_changed(p);
+            /* Let the reader make room. Once for what was written: waking the
+             * other writers again and again, they and we would never sleep. */
+            if (done != told) pipe_changed(p);
             told = done;
             r = sleep_on(p);
             if (r < 0) break;

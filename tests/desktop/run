@@ -11,6 +11,7 @@ UPDATE=1 rewrites them). The pictures of all steps are left in build/desktop-sho
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -42,6 +43,11 @@ class Machine(Input):
         self.doom = os.path.exists(tree + "/bin/doom")
         open(tree + "/etc/desktop.conf", "w").write(CONF)
         open(tree + "/etc/start-desktop", "w").close()
+        for name, header in ("good", 40), ("bad", 2 ** 32 - 78):    # the palette follows the header, so far as it says
+            open(f"{tree}/etc/{name}.bmp", "wb").write(
+                b"BM" + struct.pack("<IHHI", 66, 0, 0, 62) +
+                struct.pack("<IiiHHIIiiII", header, 1, 1, 1, 1, 0, 4, 0, 0, 0, 0) + bytes(66 - 54))
+        open(tree + "/etc/bmp.html", "w").write('<p>Two pictures<p><img src="good.bmp" width=20 height=20><p><img src="bad.bmp" width=20 height=20>')
         self.disk = work + "/disk.img"
         subprocess.run([f"{BUILD}/host/bin/mkdisk", "-k", f"{TDIR}/kernel.elf", "-s", "80" if self.doom else "24", "-o", self.disk], check=True)
         subprocess.run([f"{BUILD}/fs/bin/mkfs.n2fs", "-d", tree, self.disk], check=True, stdout=subprocess.DEVNULL)
@@ -172,6 +178,11 @@ def steps(m):
     w = m.dump().find("window")
     golden("editor", screen, w.x, w.y, 400, 200)
     equal(m.shell("cat /tmp/hello.c"), "#include <stdio.h>\n\nint main(void)\n{\n    puts(\"Hello\"); /* written here */\n}\n", "the saved file")
+    m.type("x")
+    m.key("ctrl+s")
+    m.later(1)
+    equal(m.dump().all("question"), [], "questions about a file that only the editor has written")
+    equal(m.shell("tail -n 1 /tmp/hello.c; echo"), "x\n", "the file saved again")
     m.key("alt+f4")
     yield "editor: type and save"
 
@@ -249,7 +260,20 @@ def steps(m):
     else:
         print("skip Doom: not in the staging tree (make -C ports/doom install)")
 
+    m.shell("wmctl run browser file:/etc/bmp.html")
+    w = m.see("words", "Two pictures", 3).window
+    equal(["ready" in i.flags for i in m.dump().all("image") if i.window.text == w.text], [True, False], "the good picture and the bad one")
+    m.shot("10-bmp")
+    m.key("alt+f4")
+    yield "a BMP picture whose palette would lie before the file, where addresses have 32 bits"
+
+    m.shell("wmctl run editor /tmp/hello.c")
+    m.see("line", "x", 3)
+    m.type("not saved ")
+    m.later(1)
     m.shell("wmctl quit", 3)
+    equal(m.shell("head -n 1 /tmp/hello.c /tmp/hello.c.rescue~"), "==> /tmp/hello.c <==\n#include <stdio.h>\n\n"
+          "==> /tmp/hello.c.rescue~ <==\nnot saved #include <stdio.h>\n", "the file, and the text that was not saved")
     equal(m.shell("ls /dev/fb0; echo alive"), "/dev/fb0\nalive\n", "the console after the desktop")
     yield "the end of the desktop"
 

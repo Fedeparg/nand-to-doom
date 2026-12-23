@@ -14,7 +14,7 @@ contract between the HDL team and the chip team. These are the requirements it m
 - **Two simulators, one judge**:
   1. `gate` — the reference: simulates the NAND/DFF netlist itself, faithfully (bit-parallel/levelised is fine, but it evaluates the actual gates).
   2. `fast` — word-level, compiled/levelised from the RTL, as fast as possible (the chip must run the kernel boot; aim ≥ 200 kHz on the CPU).
-  They are checked against each other (`equiv`: random and directed stimulus, cycle-exact on all outputs and registers) — every chip module and the top level.
+  They are checked against each other by `nhdl equiv`: a proof (own SAT solver) that the netlist and the fast simulator's program agree for every state and input, plus stimulus; UNKNOWN is a failure — every chip module and the top level. The proof does not cover the front end and IR rewrites shared by both simulators (covered by a differential fuzzer against an independent interpreter).
 - Testbench interface from Rust: poke inputs, step the clock, peek any signal by hierarchical name, preload/inspect memories,
   VCD waveform dump. CLI: `nhdl check|elab|sim|equiv|stats`.
 - External devices of the machine (disk contents, host UART, frame capture, event script) are modelled in the Rust testbench
