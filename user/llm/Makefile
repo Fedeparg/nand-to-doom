@@ -95,7 +95,7 @@ GITDIR := $(shell git rev-parse --path-format=absolute --git-common-dir 2>/dev/n
 CORPUS ?= $(or $(N2D_THIRD_PARTY),$(patsubst %/,%,$(dir $(GITDIR)))/third_party)/tinystories
 VOCAB_SIZE := 2048
 MODEL := -V $(VOCAB_SIZE) -d 128 -L 6 -H 4 -F 384 -T 256
-HYPER := -B 32 -steps 6000 -warmup 300 -lr 1e-3 -wd 0.1 -seed 1 -threads 2
+HYPER := -B 32 -steps 6000 -warmup 300 -lr 2e-3 -wd 0.1 -seed 1 -threads 2
 TRAIN_BUDGET ?= 1380
 weights: $(B)/bpe $(B)/encode $(B)/train
 	$(TOP)/tools/llm/fetch
