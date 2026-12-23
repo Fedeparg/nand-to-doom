@@ -328,10 +328,13 @@ Before the fixes, with the compiler of `main` at b32b3ba: `rv2-tail-save` fails 
 (`--update`).
 
 Not run, for lack of CPU: `make -C cc check` as a whole (run-abi, run-errors, the GNU-binutils variants),
-c-testsuite, c-torture, Csmith, the full self-host, the other generators, the benchmarks. Each of the three
-changes left on this branch (all in `optloop.c`) can only stop a transformation from happening, so none can
-introduce wrong code of its own, but their cost on PERF.md was not measured (expected to be nil: the shapes they
-refuse are rare, and the quick self-host output has the same number of lines as before).
+c-testsuite, c-torture, Csmith, the full self-host, the other generators, the benchmarks.
+
+Reach of the three changes left on this branch (all in `optloop.c`), measured as the first review did: the 60
+files the self-host check compiles (ncc1's own sources, the test library, `libc/rt`, the regress suite) at -O1
+and -O2 with `main`'s `optloop.c` and with this one: 120 assembly files, **119 identical**; the one that changes
+is `rv2-iv-exit` at -O2. So nothing we compile there has the shapes of findings 2 and 3, and the fixes cost
+nothing on it. The kernel, the desktop and Doom were not compared.
 
 ## Not covered
 
