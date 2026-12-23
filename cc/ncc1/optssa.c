@@ -249,7 +249,7 @@ static int narrowed(struct block *b, struct ins *store)
 
     if (store->mty < MT_S8 || store->mty > MT_U16)
         return store->b;
-    i = store->b < nrepl ? du.def[store->b] : NULL;
+    i = store->b < du.cap ? du.def[store->b] : NULL;       /* a phi placed here is not in the table */
     if (i && i->op == IR_PARAM && i->mty == store->mty)
         return store->b;                /* a parameter of that type: the caller has extended it */
     i = new_ins(irmem, op[store->mty]);

@@ -1,5 +1,5 @@
-/* TCP (RFC 9293), congestion control (RFC 5681, NewReno recovery RFC 6582),
- * retransmission timer (RFC 6298), RST/SYN checks (RFC 5961).
+/* TCP (RFC 9293), congestion control (RFC 5681, NewReno recovery RFC 6582,
+ * Limited Transmit RFC 3042), retransmission timer (RFC 6298), RST/SYN checks (RFC 5961).
  *
  * Send side: the ring holds the bytes from snd_una on, sent or not; the FIN
  * follows the last one. snd_nxt goes back to snd_una after a timeout; snd_max
@@ -268,10 +268,18 @@ static uint32_t send_from(struct n2net_sock *s, uint32_t seq, uint32_t max)
     return len + (flags & F_FIN);
 }
 
+/* Limited Transmit (RFC 3042): the first and the second duplicate ACK let one new
+ * segment each go beyond cwnd. Their ACKs may be the third one that fast retransmit
+ * needs, when the window is small. */
+static uint32_t limited_transmit(const struct n2net_sock *s)
+{
+    return !s->in_recovery && s->dupacks < 3 && s->snd_nxt == s->snd_max ? s->dupacks * s->mss : 0;
+}
+
 static void output(struct n2net_sock *s)
 {
     while (can_transmit(s)) {
-        uint32_t off = s->snd_nxt - s->snd_una, wnd = min32(s->snd_wnd, s->cwnd);
+        uint32_t off = s->snd_nxt - s->snd_una, wnd = min32(s->snd_wnd, s->cwnd + limited_transmit(s));
         uint32_t len, fin;
         if (off > s->snd.len) break;            /* the FIN is out too */
         len = min32(min32(s->snd.len - off, wnd > off ? wnd - off : 0), s->mss);
@@ -539,7 +547,7 @@ static int answer_empty(struct n2net_sock *s);
 /* Returns 0 if the segment must be ignored from here on. */
 static int ack_input(struct n2net_sock *s, const struct seg *g, int bare, int empty)
 {
-    uint32_t acked, data, flight = s->snd_max - s->snd_una;
+    uint32_t acked, data;
     int same_wnd = g->wnd == s->snd_wnd;
 
     if (seq_lt(s->snd_max, g->ack)) {
@@ -561,13 +569,14 @@ static int ack_input(struct n2net_sock *s, const struct seg *g, int bare, int em
     if (s->snd_wnd == 0 && !s->orphan) s->retries = 0;
 
     if (g->ack == s->snd_una) {
-        if (!bare || !same_wnd || flight == 0 || s->snd_wnd == 0) return 1;
+        if (!bare || !same_wnd || s->snd_max == s->snd_una || s->snd_wnd == 0) return 1;
+        if (s->dupacks == 0) s->lt_from = s->snd_max;
         if (s->dupacks < 255) s->dupacks++;
         if (s->in_recovery) {
             s->cwnd = min32(s->cwnd + s->mss, CWND_MAX);
         } else if (s->dupacks == 3 && seq_lt(s->recover, g->ack)) {
             s->n->st.tcp_fast_retransmits++;
-            s->ssthresh = max32(flight / 2, 2 * s->mss);
+            s->ssthresh = max32((s->lt_from - s->snd_una) / 2, 2 * s->mss);     /* without the extra ones */
             s->recover = s->snd_max;
             s->in_recovery = 1;
             resend_first(s);
@@ -663,6 +672,7 @@ static void fin_input(struct n2net_sock *s)
 {
     s->rcv_nxt++;
     s->fin_seen = 0;
+    s->nooo = 0;                /* there is nothing after a FIN */
     s->ack_now = 1;
     if (s->state == T_ESTABLISHED) s->state = T_CLOSE_WAIT;
     else if (s->state == T_FIN_WAIT_1) s->state = T_CLOSING;

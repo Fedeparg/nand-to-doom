@@ -9,7 +9,8 @@ timed demo. Then walking and firing must change the picture, and sound must have
 Prints frames presented per second (the game may present one twice: it moves at 35 Hz) and speed
 relative to real time.
 
-Without Doom in the image it says SKIP. Needs `make image`. Heavy (Chrome):
+Without Doom in the image it says SKIP. With Doom in the image and no reference build (or no game
+data) it FAILs. Needs `make image` and, for the reference, `make -C ports/doom all`. Heavy (Chrome):
 tools/heavy timeout 400 tests/e2e/doom
 """
 import argparse
@@ -103,6 +104,14 @@ class Meter:
 
 
 def scenario(page, url, wad, picture):
+    page.chrome.open(url)
+    e2e.boot(page)
+    if "doom" not in page.command("ls /bin").split():
+        print("SKIP: no doom in this image")
+        return
+    for need in (REF, wad):
+        if not os.path.isfile(need):
+            raise Failure(f"Doom is in the image but {need} is missing (make -C ports/doom all)")
     title = reference(wad, "-stopat", "100", "-shot", "@")[-SIZE:]
     # A game that nobody touches, from the first tic; -skill 3 is the menu's default.
     data = reference(wad, "-skill", "3", "-warp", "1", "1", "-stopat", "700", "-frames", "@")
@@ -112,11 +121,6 @@ def scenario(page, url, wad, picture):
     demo = reference(wad, "-timedemo", "demo1", "-stopat", str(DEMO_TIC), "-shot", "@")[-SIZE:]
     step(f"references drawn ({len(untouched)} different frames of an untouched game)")
 
-    page.chrome.open(url)
-    e2e.boot(page)
-    if "doom" not in page.command("ls /bin").split():
-        print("SKIP: no doom in this image")
-        return
     page.type("doom\n")
     until(page, "the title page, equal to the reference", lambda p: p == title, 60)
     step("title page equals the reference")
@@ -190,9 +194,6 @@ def main():
         ["git", "-C", ROOT, "rev-parse", "--path-format=absolute", "--git-common-dir"],
         check=True, capture_output=True, text=True).stdout.strip()), "third_party")
     wad = os.path.join(third, "freedoom/freedoom1.wad")
-    if not os.path.isfile(REF) or not os.path.isfile(wad):
-        print("SKIP e2e doom: no reference build or no game data")
-        return 0
     os.makedirs(OUT, exist_ok=True)
 
     def too_long(*_):

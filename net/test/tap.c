@@ -5,6 +5,7 @@
  *   source PORT N       TCP server: sends N pattern bytes to whoever connects, then closes
  *   sink PORT           TCP server: checks pattern bytes until EOF, answers "COUNT ok|bad\n"
  *   udpecho PORT
+ *   udpsum PORT         answers a datagram of any size with "LENGTH SUM-OF-ITS-BYTES"
  *   get PORT            connects to the kernel, reads to EOF, prints "get COUNT ok|bad"
  *   put PORT N          connects, sends N pattern bytes, half-closes, waits for EOF, prints "put done"
  *   ping                prints "ping rtt"
@@ -23,8 +24,8 @@
 #define NCONN 64
 #define FOREVER 0xffffffffu
 
-enum { ECHO, SOURCE, SINK, UDPECHO, GET, PUT, PING, UDPASK, REFUSED };
-static const char *const names[] = { "echo", "source", "sink", "udpecho", "get", "put", "ping", "udpask", "refused" };
+enum { ECHO, SOURCE, SINK, UDPECHO, UDPSUM, GET, PUT, PING, UDPASK, REFUSED };
+static const char *const names[] = { "echo", "source", "sink", "udpecho", "udpsum", "get", "put", "ping", "udpask", "refused" };
 
 struct conn {
     struct n2net_sock *s;
@@ -135,6 +136,16 @@ static int run(struct conn *c)
         while ((r = n2net_recvfrom(c->s, c->b, sizeof c->b, &ip, &port)) >= 0) n2net_sendto(c->s, c->b, (uint32_t)r, ip, port);
         return 0;
     }
+    if (c->kind == UDPSUM) {
+        static uint8_t d[65535];
+        while ((r = n2net_recvfrom(c->s, d, sizeof d, &ip, &port)) >= 0) {
+            uint32_t sum = 0;
+            for (i = 0; i < r; i++) sum += d[i];
+            r = snprintf(c->b, sizeof c->b, "%d %u", r, sum);
+            n2net_sendto(c->s, c->b, (uint32_t)r, ip, port);
+        }
+        return 0;
+    }
     if (c->kind == UDPASK) {
         r = n2net_recvfrom(c->s, c->b, sizeof c->b, NULL, NULL);
         if (r == N2NET_EAGAIN) return 0;
@@ -228,11 +239,11 @@ int main(int argc, char **argv)
             clients++;
             continue;
         }
-        n2net_open(net, k == UDPECHO || k == UDPASK ? N2NET_DGRAM : N2NET_STREAM, &c->s);
-        if (k == ECHO || k == SOURCE || k == SINK || k == UDPECHO) {
+        n2net_open(net, k == UDPECHO || k == UDPSUM || k == UDPASK ? N2NET_DGRAM : N2NET_STREAM, &c->s);
+        if (k == ECHO || k == SOURCE || k == SINK || k == UDPECHO || k == UDPSUM) {
             n2net_bind(c->s, 0, (uint16_t)atoi(argv[++i]));
             servers++;
-            if (k != UDPECHO) c->listener = n2net_listen(c->s, 16) == 0;
+            if (k != UDPECHO && k != UDPSUM) c->listener = n2net_listen(c->s, 16) == 0;
             if (k == SOURCE) c->n = (uint32_t)atoi(argv[++i]);
             continue;
         }

@@ -1,9 +1,22 @@
 # Light CI: the host-only quick gates, one job. Everything that needs the toolchain image
 # (RISC-V GCC, QEMU, the external suites) runs locally: tests/suites/run, docs/SUITES.md.
 name: ci
-# Manual only (decision 26): the same steps run locally before every push to main.
 on:
-  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "crates/**"
+      - "rtl/**"
+      - "cc/**"
+      - "libc/rt/**"
+      - "fs/**"
+      - "net/**"
+      - "include/**"
+      - "contracts/**"
+      - "tools/gendefs"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/ci.yml"
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true

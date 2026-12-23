@@ -179,6 +179,7 @@ static int g_recv(struct ksock *s, void *buf, u32 n, struct n2d_sockaddr_in *fro
     if (r >= 0) put_addr(from, ip, port);
     return done(r);
 }
+static int g_peek(struct ksock *s, u32 off, void *buf, u32 n) { return n2net_peek(S(s), off, buf, n); }
 static int g_shutdown(struct ksock *s, int how) { return done(n2net_shutdown(S(s), how)); }
 static int g_getname(struct ksock *s, int peer, struct n2d_sockaddr_in *a)
 {
@@ -194,8 +195,8 @@ static u32 g_poll(struct ksock *s) { return n2net_pollbits(S(s)); }
 
 static const struct netstack stack = {
     .open = g_open, .close = g_close, .bind = g_bind, .listen = g_listen, .accept = g_accept,
-    .connect = g_connect, .send = g_send, .recv = g_recv, .shutdown = g_shutdown, .getname = g_getname,
-    .setopt = g_setopt, .getopt = g_getopt, .poll = g_poll
+    .connect = g_connect, .send = g_send, .recv = g_recv, .peek = g_peek, .shutdown = g_shutdown,
+    .getname = g_getname, .setopt = g_setopt, .getopt = g_getopt, .poll = g_poll
 };
 
 /* ---- /dev/net ---- */

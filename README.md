@@ -109,6 +109,11 @@ make serve                             # light: serve build/demo
 
 ## Tests
 
+**Results of every suite** (external and own: passed, failed, excluded with the reason, and the
+command that reproduces each) are in the generated table [`docs/SUITES.md`](docs/SUITES.md).
+`tests/suites/run --list` shows the suites, `tools/heavy timeout N tests/suites/run SUITE` runs one
+and `tests/suites/report` regenerates the table.
+
 The external suites need their sources once: `tools/third_party/fetch`. Without them the Doom tests are skipped,
 with a `SKIP` line.
 

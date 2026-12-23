@@ -1,7 +1,7 @@
 {
  "cc-abi": {
   "command": "tools/heavy timeout 1200 tests/suites/run cc-abi",
-  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -11,7 +11,7 @@
   "layer": "Compiler, binutils, libc",
   "parts": {
    "gnu": {
-    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
     "definition": "01300bc166ea",
     "dirty": false,
     "exclusions": [],
@@ -24,7 +24,7 @@
     "status": "pass"
    },
    "n2d": {
-    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
     "definition": "4e596921c78f",
     "dirty": false,
     "exclusions": [],
@@ -47,7 +47,7 @@
  },
  "cc-ar": {
   "command": "tools/heavy timeout 300 tests/suites/run cc-ar",
-  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -57,63 +57,73 @@
   "layer": "Compiler, binutils, libc",
   "parts": {
    "check": {
-    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
     "definition": "31c55eb1c0d9",
     "dirty": false,
     "exclusions": [],
     "failed": 0,
     "failures": [],
-    "passed": 2,
+    "passed": 3,
     "rc": 0,
     "skipped": 0,
     "skips": [],
     "status": "pass"
    }
   },
-  "passed": 2,
+  "passed": 3,
   "skipped": 0,
   "skips": [],
   "status": "pass",
   "suite": "cc-ar",
-  "total": 2,
+  "total": 3,
   "unit": "checks"
  },
  "cc-as": {
   "command": "tools/heavy timeout 1200 tests/suites/run cc-as",
-  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
   "failed": 0,
-  "failures": [],
+  "failures": [
+   [
+    "(part test)",
+    "exit status 2; collect2: error: ld returned 1 exit status"
+   ]
+  ],
   "judge": "GNU as/objdump",
   "layer": "Compiler, binutils, libc",
   "parts": {
    "test": {
-    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
     "definition": "47009b6b2c01",
     "dirty": false,
     "exclusions": [],
     "failed": 0,
-    "failures": [],
+    "failures": [
+     [
+      "(part test)",
+      "exit status 2; collect2: error: ld returned 1 exit status"
+     ]
+    ],
     "passed": 13,
-    "rc": 0,
+    "rc": 2,
     "skipped": 0,
     "skips": [],
-    "status": "pass"
+    "status": "error"
    }
   },
   "passed": 13,
   "skipped": 0,
   "skips": [],
-  "status": "pass",
+  "status": "error",
   "suite": "cc-as",
   "total": 13,
   "unit": "checks"
  },
  "cc-c-testsuite": {
   "command": "tools/heavy timeout 600 tests/suites/run cc-c-testsuite",
-  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -123,7 +133,7 @@
   "layer": "Compiler, binutils, libc",
   "parts": {
    "run": {
-    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
     "definition": "0f627260afd5",
     "dirty": false,
     "exclusions": [],
@@ -146,7 +156,7 @@
  },
  "cc-c-torture": {
   "command": "tools/heavy timeout 2400 tests/suites/run cc-c-torture",
-  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
   "duration": null,
   "excluded": 131,
   "exclusions": [
@@ -156,7 +166,7 @@
    ],
    [
     "20010122-1",
-    "needs __builtin_return_address(1) (fails with the reference GCC too)"
+    "GNU __builtin_return_address(1) and alloca (fails with the reference GCC too)"
    ],
    [
     "20010209-1",
@@ -316,7 +326,7 @@
    ],
    [
     "980709-1",
-    "needs pow: enable when libm is merged"
+    "needs pow: the test support library has no libm (passes when libc/math is linked)"
    ],
    [
     "990208-1",
@@ -348,23 +358,23 @@
    ],
    [
     "fprintf-2",
-    "needs fscanf/freopen: enable when libm is merged"
+    "needs fscanf/freopen, which the test support library lacks"
    ],
    [
     "ieee/cdivchkd",
-    "needs fmax, ilogb, scalbn: enable when libm is merged"
+    "GNU __builtin_fmax/ilogb/scalbn; with libc/math supplied it aborts: wants the extended-range complex division of libgcc, ours is the plain scaled formula"
    ],
    [
     "ieee/cdivchkf",
-    "needs fmax, ilogb, scalbn: enable when libm is merged"
+    "GNU __builtin_fmaxf/ilogbf/scalbnf; with libc/math supplied it aborts: wants the extended-range complex division of libgcc, ours is the plain scaled formula"
    ],
    [
     "ieee/cdivchkld",
-    "needs fmaxl, ilogbl, scalbnl: enable when libm is merged"
+    "GNU __builtin_fmaxl/ilogbl/scalbnl, long double functions we do not have (see cdivchkd)"
    ],
    [
     "ieee/fp-cmp-7",
-    "expects x > infinity to be folded away: needs the optimiser"
+    "expects x > infinity to be folded away at compile time (link_error): not done at any -O level"
    ],
    [
     "ieee/fp-cmp-cond-1",
@@ -372,7 +382,7 @@
    ],
    [
     "ieee/mzero4",
-    "needs tan, atan: enable when libm is merged"
+    "needs tan, atan: the test support library has no libm (passes when libc/math is linked)"
    ],
    [
     "ieee/pr72824-2",
@@ -380,11 +390,11 @@
    ],
    [
     "loop-2f",
-    "needs mmap: enable when libm is merged"
+    "needs sys/mman.h and mmap"
    ],
    [
     "loop-2g",
-    "needs mmap: enable when libm is merged"
+    "needs sys/mman.h and mmap"
    ],
    [
     "nest-align-1",
@@ -428,7 +438,7 @@
    ],
    [
     "pr105777",
-    "includes a file from gcc.dg that we do not fetch"
+    "GNU __builtin_mul_overflow_p (in the gcc.dg file it includes, which we do not fetch)"
    ],
    [
     "pr105984",
@@ -444,11 +454,11 @@
    ],
    [
     "pr109938",
-    "includes a file from gcc.dg that we do not fetch"
+    "GNU vector types (in the gcc.dg file it includes, which we do not fetch)"
    ],
    [
     "pr109986",
-    "includes a file from gcc.dg that we do not fetch"
+    "GNU vector types (in the gcc.dg file it includes, which we do not fetch)"
    ],
    [
     "pr110817-1",
@@ -480,7 +490,7 @@
    ],
    [
     "pr30314",
-    "includes a file from gcc.dg that we do not fetch"
+    "GNU __builtin_mul_overflow_p (in the gcc.dg file it includes, which we do not fetch)"
    ],
    [
     "pr41935",
@@ -600,7 +610,7 @@
    ],
    [
     "pr92904",
-    "automatic objects aligned to 32 bytes or more: not implemented"
+    "GNU aligned(32) on automatic objects: alignment above 16 is rejected with a diagnostic"
    ],
    [
     "pr93213",
@@ -628,11 +638,11 @@
    ],
    [
     "pr98304-2",
-    "includes a file from gcc.dg that we do not fetch"
+    "includes a file from gcc.dg that we do not fetch (passes at -O0/-O1/-O2 when the file is supplied)"
    ],
    [
     "printf-2",
-    "needs fscanf/freopen: enable when libm is merged"
+    "needs fscanf/freopen, which the test support library lacks"
    ],
    [
     "scal-to-vec1",
@@ -668,7 +678,7 @@
    ],
    [
     "user-printf",
-    "needs fscanf/freopen: enable when libm is merged"
+    "needs fscanf/freopen, which the test support library lacks"
    ],
    [
     "va-arg-pack-1",
@@ -681,7 +691,7 @@
   "layer": "Compiler, binutils, libc",
   "parts": {
    "part1": {
-    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
     "definition": "c2afef4aa5fe",
     "dirty": false,
     "exclusions": [
@@ -691,7 +701,7 @@
      ],
      [
       "20010122-1",
-      "needs __builtin_return_address(1) (fails with the reference GCC too)"
+      "GNU __builtin_return_address(1) and alloca (fails with the reference GCC too)"
      ],
      [
       "20010209-1",
@@ -851,7 +861,7 @@
      ],
      [
       "980709-1",
-      "needs pow: enable when libm is merged"
+      "needs pow: the test support library has no libm (passes when libc/math is linked)"
      ],
      [
       "990208-1",
@@ -883,23 +893,23 @@
      ],
      [
       "fprintf-2",
-      "needs fscanf/freopen: enable when libm is merged"
+      "needs fscanf/freopen, which the test support library lacks"
      ],
      [
       "ieee/cdivchkd",
-      "needs fmax, ilogb, scalbn: enable when libm is merged"
+      "GNU __builtin_fmax/ilogb/scalbn; with libc/math supplied it aborts: wants the extended-range complex division of libgcc, ours is the plain scaled formula"
      ],
      [
       "ieee/cdivchkf",
-      "needs fmax, ilogb, scalbn: enable when libm is merged"
+      "GNU __builtin_fmaxf/ilogbf/scalbnf; with libc/math supplied it aborts: wants the extended-range complex division of libgcc, ours is the plain scaled formula"
      ],
      [
       "ieee/cdivchkld",
-      "needs fmaxl, ilogbl, scalbnl: enable when libm is merged"
+      "GNU __builtin_fmaxl/ilogbl/scalbnl, long double functions we do not have (see cdivchkd)"
      ],
      [
       "ieee/fp-cmp-7",
-      "expects x > infinity to be folded away: needs the optimiser"
+      "expects x > infinity to be folded away at compile time (link_error): not done at any -O level"
      ],
      [
       "ieee/fp-cmp-cond-1",
@@ -907,7 +917,7 @@
      ],
      [
       "ieee/mzero4",
-      "needs tan, atan: enable when libm is merged"
+      "needs tan, atan: the test support library has no libm (passes when libc/math is linked)"
      ],
      [
       "ieee/pr72824-2",
@@ -915,11 +925,11 @@
      ],
      [
       "loop-2f",
-      "needs mmap: enable when libm is merged"
+      "needs sys/mman.h and mmap"
      ],
      [
       "loop-2g",
-      "needs mmap: enable when libm is merged"
+      "needs sys/mman.h and mmap"
      ],
      [
       "nest-align-1",
@@ -963,7 +973,7 @@
      ],
      [
       "pr105777",
-      "includes a file from gcc.dg that we do not fetch"
+      "GNU __builtin_mul_overflow_p (in the gcc.dg file it includes, which we do not fetch)"
      ],
      [
       "pr105984",
@@ -979,11 +989,11 @@
      ],
      [
       "pr109938",
-      "includes a file from gcc.dg that we do not fetch"
+      "GNU vector types (in the gcc.dg file it includes, which we do not fetch)"
      ],
      [
       "pr109986",
-      "includes a file from gcc.dg that we do not fetch"
+      "GNU vector types (in the gcc.dg file it includes, which we do not fetch)"
      ],
      [
       "pr110817-1",
@@ -1015,7 +1025,7 @@
      ],
      [
       "pr30314",
-      "includes a file from gcc.dg that we do not fetch"
+      "GNU __builtin_mul_overflow_p (in the gcc.dg file it includes, which we do not fetch)"
      ],
      [
       "pr41935",
@@ -1135,7 +1145,7 @@
      ],
      [
       "pr92904",
-      "automatic objects aligned to 32 bytes or more: not implemented"
+      "GNU aligned(32) on automatic objects: alignment above 16 is rejected with a diagnostic"
      ],
      [
       "pr93213",
@@ -1163,11 +1173,11 @@
      ],
      [
       "pr98304-2",
-      "includes a file from gcc.dg that we do not fetch"
+      "includes a file from gcc.dg that we do not fetch (passes at -O0/-O1/-O2 when the file is supplied)"
      ],
      [
       "printf-2",
-      "needs fscanf/freopen: enable when libm is merged"
+      "needs fscanf/freopen, which the test support library lacks"
      ],
      [
       "scal-to-vec1",
@@ -1203,7 +1213,7 @@
      ],
      [
       "user-printf",
-      "needs fscanf/freopen: enable when libm is merged"
+      "needs fscanf/freopen, which the test support library lacks"
      ],
      [
       "va-arg-pack-1",
@@ -1219,7 +1229,7 @@
     "status": "pass"
    },
    "part2": {
-    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
     "definition": "cee75c805f8e",
     "dirty": false,
     "exclusions": [
@@ -1229,7 +1239,7 @@
      ],
      [
       "20010122-1",
-      "needs __builtin_return_address(1) (fails with the reference GCC too)"
+      "GNU __builtin_return_address(1) and alloca (fails with the reference GCC too)"
      ],
      [
       "20010209-1",
@@ -1389,7 +1399,7 @@
      ],
      [
       "980709-1",
-      "needs pow: enable when libm is merged"
+      "needs pow: the test support library has no libm (passes when libc/math is linked)"
      ],
      [
       "990208-1",
@@ -1421,23 +1431,23 @@
      ],
      [
       "fprintf-2",
-      "needs fscanf/freopen: enable when libm is merged"
+      "needs fscanf/freopen, which the test support library lacks"
      ],
      [
       "ieee/cdivchkd",
-      "needs fmax, ilogb, scalbn: enable when libm is merged"
+      "GNU __builtin_fmax/ilogb/scalbn; with libc/math supplied it aborts: wants the extended-range complex division of libgcc, ours is the plain scaled formula"
      ],
      [
       "ieee/cdivchkf",
-      "needs fmax, ilogb, scalbn: enable when libm is merged"
+      "GNU __builtin_fmaxf/ilogbf/scalbnf; with libc/math supplied it aborts: wants the extended-range complex division of libgcc, ours is the plain scaled formula"
      ],
      [
       "ieee/cdivchkld",
-      "needs fmaxl, ilogbl, scalbnl: enable when libm is merged"
+      "GNU __builtin_fmaxl/ilogbl/scalbnl, long double functions we do not have (see cdivchkd)"
      ],
      [
       "ieee/fp-cmp-7",
-      "expects x > infinity to be folded away: needs the optimiser"
+      "expects x > infinity to be folded away at compile time (link_error): not done at any -O level"
      ],
      [
       "ieee/fp-cmp-cond-1",
@@ -1445,7 +1455,7 @@
      ],
      [
       "ieee/mzero4",
-      "needs tan, atan: enable when libm is merged"
+      "needs tan, atan: the test support library has no libm (passes when libc/math is linked)"
      ],
      [
       "ieee/pr72824-2",
@@ -1453,11 +1463,11 @@
      ],
      [
       "loop-2f",
-      "needs mmap: enable when libm is merged"
+      "needs sys/mman.h and mmap"
      ],
      [
       "loop-2g",
-      "needs mmap: enable when libm is merged"
+      "needs sys/mman.h and mmap"
      ],
      [
       "nest-align-1",
@@ -1501,7 +1511,7 @@
      ],
      [
       "pr105777",
-      "includes a file from gcc.dg that we do not fetch"
+      "GNU __builtin_mul_overflow_p (in the gcc.dg file it includes, which we do not fetch)"
      ],
      [
       "pr105984",
@@ -1517,11 +1527,11 @@
      ],
      [
       "pr109938",
-      "includes a file from gcc.dg that we do not fetch"
+      "GNU vector types (in the gcc.dg file it includes, which we do not fetch)"
      ],
      [
       "pr109986",
-      "includes a file from gcc.dg that we do not fetch"
+      "GNU vector types (in the gcc.dg file it includes, which we do not fetch)"
      ],
      [
       "pr110817-1",
@@ -1553,7 +1563,7 @@
      ],
      [
       "pr30314",
-      "includes a file from gcc.dg that we do not fetch"
+      "GNU __builtin_mul_overflow_p (in the gcc.dg file it includes, which we do not fetch)"
      ],
      [
       "pr41935",
@@ -1673,7 +1683,7 @@
      ],
      [
       "pr92904",
-      "automatic objects aligned to 32 bytes or more: not implemented"
+      "GNU aligned(32) on automatic objects: alignment above 16 is rejected with a diagnostic"
      ],
      [
       "pr93213",
@@ -1701,11 +1711,11 @@
      ],
      [
       "pr98304-2",
-      "includes a file from gcc.dg that we do not fetch"
+      "includes a file from gcc.dg that we do not fetch (passes at -O0/-O1/-O2 when the file is supplied)"
      ],
      [
       "printf-2",
-      "needs fscanf/freopen: enable when libm is merged"
+      "needs fscanf/freopen, which the test support library lacks"
      ],
      [
       "scal-to-vec1",
@@ -1741,7 +1751,7 @@
      ],
      [
       "user-printf",
-      "needs fscanf/freopen: enable when libm is merged"
+      "needs fscanf/freopen, which the test support library lacks"
      ],
      [
       "va-arg-pack-1",
@@ -1757,7 +1767,7 @@
     "status": "pass"
    },
    "part3": {
-    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
     "definition": "3e00fb488cf4",
     "dirty": false,
     "exclusions": [
@@ -1767,7 +1777,7 @@
      ],
      [
       "20010122-1",
-      "needs __builtin_return_address(1) (fails with the reference GCC too)"
+      "GNU __builtin_return_address(1) and alloca (fails with the reference GCC too)"
      ],
      [
       "20010209-1",
@@ -1927,7 +1937,7 @@
      ],
      [
       "980709-1",
-      "needs pow: enable when libm is merged"
+      "needs pow: the test support library has no libm (passes when libc/math is linked)"
      ],
      [
       "990208-1",
@@ -1959,23 +1969,23 @@
      ],
      [
       "fprintf-2",
-      "needs fscanf/freopen: enable when libm is merged"
+      "needs fscanf/freopen, which the test support library lacks"
      ],
      [
       "ieee/cdivchkd",
-      "needs fmax, ilogb, scalbn: enable when libm is merged"
+      "GNU __builtin_fmax/ilogb/scalbn; with libc/math supplied it aborts: wants the extended-range complex division of libgcc, ours is the plain scaled formula"
      ],
      [
       "ieee/cdivchkf",
-      "needs fmax, ilogb, scalbn: enable when libm is merged"
+      "GNU __builtin_fmaxf/ilogbf/scalbnf; with libc/math supplied it aborts: wants the extended-range complex division of libgcc, ours is the plain scaled formula"
      ],
      [
       "ieee/cdivchkld",
-      "needs fmaxl, ilogbl, scalbnl: enable when libm is merged"
+      "GNU __builtin_fmaxl/ilogbl/scalbnl, long double functions we do not have (see cdivchkd)"
      ],
      [
       "ieee/fp-cmp-7",
-      "expects x > infinity to be folded away: needs the optimiser"
+      "expects x > infinity to be folded away at compile time (link_error): not done at any -O level"
      ],
      [
       "ieee/fp-cmp-cond-1",
@@ -1983,7 +1993,7 @@
      ],
      [
       "ieee/mzero4",
-      "needs tan, atan: enable when libm is merged"
+      "needs tan, atan: the test support library has no libm (passes when libc/math is linked)"
      ],
      [
       "ieee/pr72824-2",
@@ -1991,11 +2001,11 @@
      ],
      [
       "loop-2f",
-      "needs mmap: enable when libm is merged"
+      "needs sys/mman.h and mmap"
      ],
      [
       "loop-2g",
-      "needs mmap: enable when libm is merged"
+      "needs sys/mman.h and mmap"
      ],
      [
       "nest-align-1",
@@ -2039,7 +2049,7 @@
      ],
      [
       "pr105777",
-      "includes a file from gcc.dg that we do not fetch"
+      "GNU __builtin_mul_overflow_p (in the gcc.dg file it includes, which we do not fetch)"
      ],
      [
       "pr105984",
@@ -2055,11 +2065,11 @@
      ],
      [
       "pr109938",
-      "includes a file from gcc.dg that we do not fetch"
+      "GNU vector types (in the gcc.dg file it includes, which we do not fetch)"
      ],
      [
       "pr109986",
-      "includes a file from gcc.dg that we do not fetch"
+      "GNU vector types (in the gcc.dg file it includes, which we do not fetch)"
      ],
      [
       "pr110817-1",
@@ -2091,7 +2101,7 @@
      ],
      [
       "pr30314",
-      "includes a file from gcc.dg that we do not fetch"
+      "GNU __builtin_mul_overflow_p (in the gcc.dg file it includes, which we do not fetch)"
      ],
      [
       "pr41935",
@@ -2211,7 +2221,7 @@
      ],
      [
       "pr92904",
-      "automatic objects aligned to 32 bytes or more: not implemented"
+      "GNU aligned(32) on automatic objects: alignment above 16 is rejected with a diagnostic"
      ],
      [
       "pr93213",
@@ -2239,11 +2249,11 @@
      ],
      [
       "pr98304-2",
-      "includes a file from gcc.dg that we do not fetch"
+      "includes a file from gcc.dg that we do not fetch (passes at -O0/-O1/-O2 when the file is supplied)"
      ],
      [
       "printf-2",
-      "needs fscanf/freopen: enable when libm is merged"
+      "needs fscanf/freopen, which the test support library lacks"
      ],
      [
       "scal-to-vec1",
@@ -2279,7 +2289,7 @@
      ],
      [
       "user-printf",
-      "needs fscanf/freopen: enable when libm is merged"
+      "needs fscanf/freopen, which the test support library lacks"
      ],
      [
       "va-arg-pack-1",
@@ -2295,7 +2305,7 @@
     "status": "pass"
    },
    "part4": {
-    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
     "definition": "121708decc2d",
     "dirty": false,
     "exclusions": [
@@ -2305,7 +2315,7 @@
      ],
      [
       "20010122-1",
-      "needs __builtin_return_address(1) (fails with the reference GCC too)"
+      "GNU __builtin_return_address(1) and alloca (fails with the reference GCC too)"
      ],
      [
       "20010209-1",
@@ -2465,7 +2475,7 @@
      ],
      [
       "980709-1",
-      "needs pow: enable when libm is merged"
+      "needs pow: the test support library has no libm (passes when libc/math is linked)"
      ],
      [
       "990208-1",
@@ -2497,23 +2507,23 @@
      ],
      [
       "fprintf-2",
-      "needs fscanf/freopen: enable when libm is merged"
+      "needs fscanf/freopen, which the test support library lacks"
      ],
      [
       "ieee/cdivchkd",
-      "needs fmax, ilogb, scalbn: enable when libm is merged"
+      "GNU __builtin_fmax/ilogb/scalbn; with libc/math supplied it aborts: wants the extended-range complex division of libgcc, ours is the plain scaled formula"
      ],
      [
       "ieee/cdivchkf",
-      "needs fmax, ilogb, scalbn: enable when libm is merged"
+      "GNU __builtin_fmaxf/ilogbf/scalbnf; with libc/math supplied it aborts: wants the extended-range complex division of libgcc, ours is the plain scaled formula"
      ],
      [
       "ieee/cdivchkld",
-      "needs fmaxl, ilogbl, scalbnl: enable when libm is merged"
+      "GNU __builtin_fmaxl/ilogbl/scalbnl, long double functions we do not have (see cdivchkd)"
      ],
      [
       "ieee/fp-cmp-7",
-      "expects x > infinity to be folded away: needs the optimiser"
+      "expects x > infinity to be folded away at compile time (link_error): not done at any -O level"
      ],
      [
       "ieee/fp-cmp-cond-1",
@@ -2521,7 +2531,7 @@
      ],
      [
       "ieee/mzero4",
-      "needs tan, atan: enable when libm is merged"
+      "needs tan, atan: the test support library has no libm (passes when libc/math is linked)"
      ],
      [
       "ieee/pr72824-2",
@@ -2529,11 +2539,11 @@
      ],
      [
       "loop-2f",
-      "needs mmap: enable when libm is merged"
+      "needs sys/mman.h and mmap"
      ],
      [
       "loop-2g",
-      "needs mmap: enable when libm is merged"
+      "needs sys/mman.h and mmap"
      ],
      [
       "nest-align-1",
@@ -2577,7 +2587,7 @@
      ],
      [
       "pr105777",
-      "includes a file from gcc.dg that we do not fetch"
+      "GNU __builtin_mul_overflow_p (in the gcc.dg file it includes, which we do not fetch)"
      ],
      [
       "pr105984",
@@ -2593,11 +2603,11 @@
      ],
      [
       "pr109938",
-      "includes a file from gcc.dg that we do not fetch"
+      "GNU vector types (in the gcc.dg file it includes, which we do not fetch)"
      ],
      [
       "pr109986",
-      "includes a file from gcc.dg that we do not fetch"
+      "GNU vector types (in the gcc.dg file it includes, which we do not fetch)"
      ],
      [
       "pr110817-1",
@@ -2629,7 +2639,7 @@
      ],
      [
       "pr30314",
-      "includes a file from gcc.dg that we do not fetch"
+      "GNU __builtin_mul_overflow_p (in the gcc.dg file it includes, which we do not fetch)"
      ],
      [
       "pr41935",
@@ -2749,7 +2759,7 @@
      ],
      [
       "pr92904",
-      "automatic objects aligned to 32 bytes or more: not implemented"
+      "GNU aligned(32) on automatic objects: alignment above 16 is rejected with a diagnostic"
      ],
      [
       "pr93213",
@@ -2777,11 +2787,11 @@
      ],
      [
       "pr98304-2",
-      "includes a file from gcc.dg that we do not fetch"
+      "includes a file from gcc.dg that we do not fetch (passes at -O0/-O1/-O2 when the file is supplied)"
      ],
      [
       "printf-2",
-      "needs fscanf/freopen: enable when libm is merged"
+      "needs fscanf/freopen, which the test support library lacks"
      ],
      [
       "scal-to-vec1",
@@ -2817,7 +2827,7 @@
      ],
      [
       "user-printf",
-      "needs fscanf/freopen: enable when libm is merged"
+      "needs fscanf/freopen, which the test support library lacks"
      ],
      [
       "va-arg-pack-1",
@@ -2843,7 +2853,7 @@
  },
  "cc-c-torture-n2d": {
   "command": "tools/heavy timeout 2400 tests/suites/run cc-c-torture-n2d",
-  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
   "duration": null,
   "excluded": 131,
   "exclusions": [
@@ -2853,7 +2863,7 @@
    ],
    [
     "20010122-1",
-    "needs __builtin_return_address(1) (fails with the reference GCC too)"
+    "GNU __builtin_return_address(1) and alloca (fails with the reference GCC too)"
    ],
    [
     "20010209-1",
@@ -3013,7 +3023,7 @@
    ],
    [
     "980709-1",
-    "needs pow: enable when libm is merged"
+    "needs pow: the test support library has no libm (passes when libc/math is linked)"
    ],
    [
     "990208-1",
@@ -3045,23 +3055,23 @@
    ],
    [
     "fprintf-2",
-    "needs fscanf/freopen: enable when libm is merged"
+    "needs fscanf/freopen, which the test support library lacks"
    ],
    [
     "ieee/cdivchkd",
-    "needs fmax, ilogb, scalbn: enable when libm is merged"
+    "GNU __builtin_fmax/ilogb/scalbn; with libc/math supplied it aborts: wants the extended-range complex division of libgcc, ours is the plain scaled formula"
    ],
    [
     "ieee/cdivchkf",
-    "needs fmax, ilogb, scalbn: enable when libm is merged"
+    "GNU __builtin_fmaxf/ilogbf/scalbnf; with libc/math supplied it aborts: wants the extended-range complex division of libgcc, ours is the plain scaled formula"
    ],
    [
     "ieee/cdivchkld",
-    "needs fmaxl, ilogbl, scalbnl: enable when libm is merged"
+    "GNU __builtin_fmaxl/ilogbl/scalbnl, long double functions we do not have (see cdivchkd)"
    ],
    [
     "ieee/fp-cmp-7",
-    "expects x > infinity to be folded away: needs the optimiser"
+    "expects x > infinity to be folded away at compile time (link_error): not done at any -O level"
    ],
    [
     "ieee/fp-cmp-cond-1",
@@ -3069,7 +3079,7 @@
    ],
    [
     "ieee/mzero4",
-    "needs tan, atan: enable when libm is merged"
+    "needs tan, atan: the test support library has no libm (passes when libc/math is linked)"
    ],
    [
     "ieee/pr72824-2",
@@ -3077,11 +3087,11 @@
    ],
    [
     "loop-2f",
-    "needs mmap: enable when libm is merged"
+    "needs sys/mman.h and mmap"
    ],
    [
     "loop-2g",
-    "needs mmap: enable when libm is merged"
+    "needs sys/mman.h and mmap"
    ],
    [
     "nest-align-1",
@@ -3125,7 +3135,7 @@
    ],
    [
     "pr105777",
-    "includes a file from gcc.dg that we do not fetch"
+    "GNU __builtin_mul_overflow_p (in the gcc.dg file it includes, which we do not fetch)"
    ],
    [
     "pr105984",
@@ -3141,11 +3151,11 @@
    ],
    [
     "pr109938",
-    "includes a file from gcc.dg that we do not fetch"
+    "GNU vector types (in the gcc.dg file it includes, which we do not fetch)"
    ],
    [
     "pr109986",
-    "includes a file from gcc.dg that we do not fetch"
+    "GNU vector types (in the gcc.dg file it includes, which we do not fetch)"
    ],
    [
     "pr110817-1",
@@ -3177,7 +3187,7 @@
    ],
    [
     "pr30314",
-    "includes a file from gcc.dg that we do not fetch"
+    "GNU __builtin_mul_overflow_p (in the gcc.dg file it includes, which we do not fetch)"
    ],
    [
     "pr41935",
@@ -3297,7 +3307,7 @@
    ],
    [
     "pr92904",
-    "automatic objects aligned to 32 bytes or more: not implemented"
+    "GNU aligned(32) on automatic objects: alignment above 16 is rejected with a diagnostic"
    ],
    [
     "pr93213",
@@ -3325,11 +3335,11 @@
    ],
    [
     "pr98304-2",
-    "includes a file from gcc.dg that we do not fetch"
+    "includes a file from gcc.dg that we do not fetch (passes at -O0/-O1/-O2 when the file is supplied)"
    ],
    [
     "printf-2",
-    "needs fscanf/freopen: enable when libm is merged"
+    "needs fscanf/freopen, which the test support library lacks"
    ],
    [
     "scal-to-vec1",
@@ -3365,7 +3375,7 @@
    ],
    [
     "user-printf",
-    "needs fscanf/freopen: enable when libm is merged"
+    "needs fscanf/freopen, which the test support library lacks"
    ],
    [
     "va-arg-pack-1",
@@ -3378,7 +3388,7 @@
   "layer": "Compiler, binutils, libc",
   "parts": {
    "part1": {
-    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
     "definition": "dfeabff0b485",
     "dirty": false,
     "exclusions": [
@@ -3388,7 +3398,7 @@
      ],
      [
       "20010122-1",
-      "needs __builtin_return_address(1) (fails with the reference GCC too)"
+      "GNU __builtin_return_address(1) and alloca (fails with the reference GCC too)"
      ],
      [
       "20010209-1",
@@ -3548,7 +3558,7 @@
      ],
      [
       "980709-1",
-      "needs pow: enable when libm is merged"
+      "needs pow: the test support library has no libm (passes when libc/math is linked)"
      ],
      [
       "990208-1",
@@ -3580,23 +3590,23 @@
      ],
      [
       "fprintf-2",
-      "needs fscanf/freopen: enable when libm is merged"
+      "needs fscanf/freopen, which the test support library lacks"
      ],
      [
       "ieee/cdivchkd",
-      "needs fmax, ilogb, scalbn: enable when libm is merged"
+      "GNU __builtin_fmax/ilogb/scalbn; with libc/math supplied it aborts: wants the extended-range complex division of libgcc, ours is the plain scaled formula"
      ],
      [
       "ieee/cdivchkf",
-      "needs fmax, ilogb, scalbn: enable when libm is merged"
+      "GNU __builtin_fmaxf/ilogbf/scalbnf; with libc/math supplied it aborts: wants the extended-range complex division of libgcc, ours is the plain scaled formula"
      ],
      [
       "ieee/cdivchkld",
-      "needs fmaxl, ilogbl, scalbnl: enable when libm is merged"
+      "GNU __builtin_fmaxl/ilogbl/scalbnl, long double functions we do not have (see cdivchkd)"
      ],
      [
       "ieee/fp-cmp-7",
-      "expects x > infinity to be folded away: needs the optimiser"
+      "expects x > infinity to be folded away at compile time (link_error): not done at any -O level"
      ],
      [
       "ieee/fp-cmp-cond-1",
@@ -3604,7 +3614,7 @@
      ],
      [
       "ieee/mzero4",
-      "needs tan, atan: enable when libm is merged"
+      "needs tan, atan: the test support library has no libm (passes when libc/math is linked)"
      ],
      [
       "ieee/pr72824-2",
@@ -3612,11 +3622,11 @@
      ],
      [
       "loop-2f",
-      "needs mmap: enable when libm is merged"
+      "needs sys/mman.h and mmap"
      ],
      [
       "loop-2g",
-      "needs mmap: enable when libm is merged"
+      "needs sys/mman.h and mmap"
      ],
      [
       "nest-align-1",
@@ -3660,7 +3670,7 @@
      ],
      [
       "pr105777",
-      "includes a file from gcc.dg that we do not fetch"
+      "GNU __builtin_mul_overflow_p (in the gcc.dg file it includes, which we do not fetch)"
      ],
      [
       "pr105984",
@@ -3676,11 +3686,11 @@
      ],
      [
       "pr109938",
-      "includes a file from gcc.dg that we do not fetch"
+      "GNU vector types (in the gcc.dg file it includes, which we do not fetch)"
      ],
      [
       "pr109986",
-      "includes a file from gcc.dg that we do not fetch"
+      "GNU vector types (in the gcc.dg file it includes, which we do not fetch)"
      ],
      [
       "pr110817-1",
@@ -3712,7 +3722,7 @@
      ],
      [
       "pr30314",
-      "includes a file from gcc.dg that we do not fetch"
+      "GNU __builtin_mul_overflow_p (in the gcc.dg file it includes, which we do not fetch)"
      ],
      [
       "pr41935",
@@ -3832,7 +3842,7 @@
      ],
      [
       "pr92904",
-      "automatic objects aligned to 32 bytes or more: not implemented"
+      "GNU aligned(32) on automatic objects: alignment above 16 is rejected with a diagnostic"
      ],
      [
       "pr93213",
@@ -3860,11 +3870,11 @@
      ],
      [
       "pr98304-2",
-      "includes a file from gcc.dg that we do not fetch"
+      "includes a file from gcc.dg that we do not fetch (passes at -O0/-O1/-O2 when the file is supplied)"
      ],
      [
       "printf-2",
-      "needs fscanf/freopen: enable when libm is merged"
+      "needs fscanf/freopen, which the test support library lacks"
      ],
      [
       "scal-to-vec1",
@@ -3900,7 +3910,7 @@
      ],
      [
       "user-printf",
-      "needs fscanf/freopen: enable when libm is merged"
+      "needs fscanf/freopen, which the test support library lacks"
      ],
      [
       "va-arg-pack-1",
@@ -3916,7 +3926,7 @@
     "status": "pass"
    },
    "part2": {
-    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
     "definition": "ccb486e8b6ba",
     "dirty": false,
     "exclusions": [
@@ -3926,7 +3936,7 @@
      ],
      [
       "20010122-1",
-      "needs __builtin_return_address(1) (fails with the reference GCC too)"
+      "GNU __builtin_return_address(1) and alloca (fails with the reference GCC too)"
      ],
      [
       "20010209-1",
@@ -4086,7 +4096,7 @@
      ],
      [
       "980709-1",
-      "needs pow: enable when libm is merged"
+      "needs pow: the test support library has no libm (passes when libc/math is linked)"
      ],
      [
       "990208-1",
@@ -4118,23 +4128,23 @@
      ],
      [
       "fprintf-2",
-      "needs fscanf/freopen: enable when libm is merged"
+      "needs fscanf/freopen, which the test support library lacks"
      ],
      [
       "ieee/cdivchkd",
-      "needs fmax, ilogb, scalbn: enable when libm is merged"
+      "GNU __builtin_fmax/ilogb/scalbn; with libc/math supplied it aborts: wants the extended-range complex division of libgcc, ours is the plain scaled formula"
      ],
      [
       "ieee/cdivchkf",
-      "needs fmax, ilogb, scalbn: enable when libm is merged"
+      "GNU __builtin_fmaxf/ilogbf/scalbnf; with libc/math supplied it aborts: wants the extended-range complex division of libgcc, ours is the plain scaled formula"
      ],
      [
       "ieee/cdivchkld",
-      "needs fmaxl, ilogbl, scalbnl: enable when libm is merged"
+      "GNU __builtin_fmaxl/ilogbl/scalbnl, long double functions we do not have (see cdivchkd)"
      ],
      [
       "ieee/fp-cmp-7",
-      "expects x > infinity to be folded away: needs the optimiser"
+      "expects x > infinity to be folded away at compile time (link_error): not done at any -O level"
      ],
      [
       "ieee/fp-cmp-cond-1",
@@ -4142,7 +4152,7 @@
      ],
      [
       "ieee/mzero4",
-      "needs tan, atan: enable when libm is merged"
+      "needs tan, atan: the test support library has no libm (passes when libc/math is linked)"
      ],
      [
       "ieee/pr72824-2",
@@ -4150,11 +4160,11 @@
      ],
      [
       "loop-2f",
-      "needs mmap: enable when libm is merged"
+      "needs sys/mman.h and mmap"
      ],
      [
       "loop-2g",
-      "needs mmap: enable when libm is merged"
+      "needs sys/mman.h and mmap"
      ],
      [
       "nest-align-1",
@@ -4198,7 +4208,7 @@
      ],
      [
       "pr105777",
-      "includes a file from gcc.dg that we do not fetch"
+      "GNU __builtin_mul_overflow_p (in the gcc.dg file it includes, which we do not fetch)"
      ],
      [
       "pr105984",
@@ -4214,11 +4224,11 @@
      ],
      [
       "pr109938",
-      "includes a file from gcc.dg that we do not fetch"
+      "GNU vector types (in the gcc.dg file it includes, which we do not fetch)"
      ],
      [
       "pr109986",
-      "includes a file from gcc.dg that we do not fetch"
+      "GNU vector types (in the gcc.dg file it includes, which we do not fetch)"
      ],
      [
       "pr110817-1",
@@ -4250,7 +4260,7 @@
      ],
      [
       "pr30314",
-      "includes a file from gcc.dg that we do not fetch"
+      "GNU __builtin_mul_overflow_p (in the gcc.dg file it includes, which we do not fetch)"
      ],
      [
       "pr41935",
@@ -4370,7 +4380,7 @@
      ],
      [
       "pr92904",
-      "automatic objects aligned to 32 bytes or more: not implemented"
+      "GNU aligned(32) on automatic objects: alignment above 16 is rejected with a diagnostic"
      ],
      [
       "pr93213",
@@ -4398,11 +4408,11 @@
      ],
      [
       "pr98304-2",
-      "includes a file from gcc.dg that we do not fetch"
+      "includes a file from gcc.dg that we do not fetch (passes at -O0/-O1/-O2 when the file is supplied)"
      ],
      [
       "printf-2",
-      "needs fscanf/freopen: enable when libm is merged"
+      "needs fscanf/freopen, which the test support library lacks"
      ],
      [
       "scal-to-vec1",
@@ -4438,7 +4448,7 @@
      ],
      [
       "user-printf",
-      "needs fscanf/freopen: enable when libm is merged"
+      "needs fscanf/freopen, which the test support library lacks"
      ],
      [
       "va-arg-pack-1",
@@ -4454,7 +4464,7 @@
     "status": "pass"
    },
    "part3": {
-    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
     "definition": "7eb994a29537",
     "dirty": false,
     "exclusions": [
@@ -4464,7 +4474,7 @@
      ],
      [
       "20010122-1",
-      "needs __builtin_return_address(1) (fails with the reference GCC too)"
+      "GNU __builtin_return_address(1) and alloca (fails with the reference GCC too)"
      ],
      [
       "20010209-1",
@@ -4624,7 +4634,7 @@
      ],
      [
       "980709-1",
-      "needs pow: enable when libm is merged"
+      "needs pow: the test support library has no libm (passes when libc/math is linked)"
      ],
      [
       "990208-1",
@@ -4656,23 +4666,23 @@
      ],
      [
       "fprintf-2",
-      "needs fscanf/freopen: enable when libm is merged"
+      "needs fscanf/freopen, which the test support library lacks"
      ],
      [
       "ieee/cdivchkd",
-      "needs fmax, ilogb, scalbn: enable when libm is merged"
+      "GNU __builtin_fmax/ilogb/scalbn; with libc/math supplied it aborts: wants the extended-range complex division of libgcc, ours is the plain scaled formula"
      ],
      [
       "ieee/cdivchkf",
-      "needs fmax, ilogb, scalbn: enable when libm is merged"
+      "GNU __builtin_fmaxf/ilogbf/scalbnf; with libc/math supplied it aborts: wants the extended-range complex division of libgcc, ours is the plain scaled formula"
      ],
      [
       "ieee/cdivchkld",
-      "needs fmaxl, ilogbl, scalbnl: enable when libm is merged"
+      "GNU __builtin_fmaxl/ilogbl/scalbnl, long double functions we do not have (see cdivchkd)"
      ],
      [
       "ieee/fp-cmp-7",
-      "expects x > infinity to be folded away: needs the optimiser"
+      "expects x > infinity to be folded away at compile time (link_error): not done at any -O level"
      ],
      [
       "ieee/fp-cmp-cond-1",
@@ -4680,7 +4690,7 @@
      ],
      [
       "ieee/mzero4",
-      "needs tan, atan: enable when libm is merged"
+      "needs tan, atan: the test support library has no libm (passes when libc/math is linked)"
      ],
      [
       "ieee/pr72824-2",
@@ -4688,11 +4698,11 @@
      ],
      [
       "loop-2f",
-      "needs mmap: enable when libm is merged"
+      "needs sys/mman.h and mmap"
      ],
      [
       "loop-2g",
-      "needs mmap: enable when libm is merged"
+      "needs sys/mman.h and mmap"
      ],
      [
       "nest-align-1",
@@ -4736,7 +4746,7 @@
      ],
      [
       "pr105777",
-      "includes a file from gcc.dg that we do not fetch"
+      "GNU __builtin_mul_overflow_p (in the gcc.dg file it includes, which we do not fetch)"
      ],
      [
       "pr105984",
@@ -4752,11 +4762,11 @@
      ],
      [
       "pr109938",
-      "includes a file from gcc.dg that we do not fetch"
+      "GNU vector types (in the gcc.dg file it includes, which we do not fetch)"
      ],
      [
       "pr109986",
-      "includes a file from gcc.dg that we do not fetch"
+      "GNU vector types (in the gcc.dg file it includes, which we do not fetch)"
      ],
      [
       "pr110817-1",
@@ -4788,7 +4798,7 @@
      ],
      [
       "pr30314",
-      "includes a file from gcc.dg that we do not fetch"
+      "GNU __builtin_mul_overflow_p (in the gcc.dg file it includes, which we do not fetch)"
      ],
      [
       "pr41935",
@@ -4908,7 +4918,7 @@
      ],
      [
       "pr92904",
-      "automatic objects aligned to 32 bytes or more: not implemented"
+      "GNU aligned(32) on automatic objects: alignment above 16 is rejected with a diagnostic"
      ],
      [
       "pr93213",
@@ -4936,11 +4946,11 @@
      ],
      [
       "pr98304-2",
-      "includes a file from gcc.dg that we do not fetch"
+      "includes a file from gcc.dg that we do not fetch (passes at -O0/-O1/-O2 when the file is supplied)"
      ],
      [
       "printf-2",
-      "needs fscanf/freopen: enable when libm is merged"
+      "needs fscanf/freopen, which the test support library lacks"
      ],
      [
       "scal-to-vec1",
@@ -4976,7 +4986,7 @@
      ],
      [
       "user-printf",
-      "needs fscanf/freopen: enable when libm is merged"
+      "needs fscanf/freopen, which the test support library lacks"
      ],
      [
       "va-arg-pack-1",
@@ -4992,7 +5002,7 @@
     "status": "pass"
    },
    "part4": {
-    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
     "definition": "4b5a6591e2b2",
     "dirty": false,
     "exclusions": [
@@ -5002,7 +5012,7 @@
      ],
      [
       "20010122-1",
-      "needs __builtin_return_address(1) (fails with the reference GCC too)"
+      "GNU __builtin_return_address(1) and alloca (fails with the reference GCC too)"
      ],
      [
       "20010209-1",
@@ -5162,7 +5172,7 @@
      ],
      [
       "980709-1",
-      "needs pow: enable when libm is merged"
+      "needs pow: the test support library has no libm (passes when libc/math is linked)"
      ],
      [
       "990208-1",
@@ -5194,23 +5204,23 @@
      ],
      [
       "fprintf-2",
-      "needs fscanf/freopen: enable when libm is merged"
+      "needs fscanf/freopen, which the test support library lacks"
      ],
      [
       "ieee/cdivchkd",
-      "needs fmax, ilogb, scalbn: enable when libm is merged"
+      "GNU __builtin_fmax/ilogb/scalbn; with libc/math supplied it aborts: wants the extended-range complex division of libgcc, ours is the plain scaled formula"
      ],
      [
       "ieee/cdivchkf",
-      "needs fmax, ilogb, scalbn: enable when libm is merged"
+      "GNU __builtin_fmaxf/ilogbf/scalbnf; with libc/math supplied it aborts: wants the extended-range complex division of libgcc, ours is the plain scaled formula"
      ],
      [
       "ieee/cdivchkld",
-      "needs fmaxl, ilogbl, scalbnl: enable when libm is merged"
+      "GNU __builtin_fmaxl/ilogbl/scalbnl, long double functions we do not have (see cdivchkd)"
      ],
      [
       "ieee/fp-cmp-7",
-      "expects x > infinity to be folded away: needs the optimiser"
+      "expects x > infinity to be folded away at compile time (link_error): not done at any -O level"
      ],
      [
       "ieee/fp-cmp-cond-1",
@@ -5218,7 +5228,7 @@
      ],
      [
       "ieee/mzero4",
-      "needs tan, atan: enable when libm is merged"
+      "needs tan, atan: the test support library has no libm (passes when libc/math is linked)"
      ],
      [
       "ieee/pr72824-2",
@@ -5226,11 +5236,11 @@
      ],
      [
       "loop-2f",
-      "needs mmap: enable when libm is merged"
+      "needs sys/mman.h and mmap"
      ],
      [
       "loop-2g",
-      "needs mmap: enable when libm is merged"
+      "needs sys/mman.h and mmap"
      ],
      [
       "nest-align-1",
@@ -5274,7 +5284,7 @@
      ],
      [
       "pr105777",
-      "includes a file from gcc.dg that we do not fetch"
+      "GNU __builtin_mul_overflow_p (in the gcc.dg file it includes, which we do not fetch)"
      ],
      [
       "pr105984",
@@ -5290,11 +5300,11 @@
      ],
      [
       "pr109938",
-      "includes a file from gcc.dg that we do not fetch"
+      "GNU vector types (in the gcc.dg file it includes, which we do not fetch)"
      ],
      [
       "pr109986",
-      "includes a file from gcc.dg that we do not fetch"
+      "GNU vector types (in the gcc.dg file it includes, which we do not fetch)"
      ],
      [
       "pr110817-1",
@@ -5326,7 +5336,7 @@
      ],
      [
       "pr30314",
-      "includes a file from gcc.dg that we do not fetch"
+      "GNU __builtin_mul_overflow_p (in the gcc.dg file it includes, which we do not fetch)"
      ],
      [
       "pr41935",
@@ -5446,7 +5456,7 @@
      ],
      [
       "pr92904",
-      "automatic objects aligned to 32 bytes or more: not implemented"
+      "GNU aligned(32) on automatic objects: alignment above 16 is rejected with a diagnostic"
      ],
      [
       "pr93213",
@@ -5474,11 +5484,11 @@
      ],
      [
       "pr98304-2",
-      "includes a file from gcc.dg that we do not fetch"
+      "includes a file from gcc.dg that we do not fetch (passes at -O0/-O1/-O2 when the file is supplied)"
      ],
      [
       "printf-2",
-      "needs fscanf/freopen: enable when libm is merged"
+      "needs fscanf/freopen, which the test support library lacks"
      ],
      [
       "scal-to-vec1",
@@ -5514,7 +5524,7 @@
      ],
      [
       "user-printf",
-      "needs fscanf/freopen: enable when libm is merged"
+      "needs fscanf/freopen, which the test support library lacks"
      ],
      [
       "va-arg-pack-1",
@@ -5540,7 +5550,7 @@
  },
  "cc-cpp": {
   "command": "tools/heavy timeout 600 tests/suites/run cc-cpp",
-  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "commit": "6147c5ddf4f90f53001b657eb203b6e0a3693f3b",
   "duration": null,
   "excluded": 2,
   "exclusions": [
@@ -5559,7 +5569,7 @@
   "layer": "Compiler, binutils, libc",
   "parts": {
    "test": {
-    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "commit": "6147c5ddf4f90f53001b657eb203b6e0a3693f3b",
     "definition": "ece924b41410",
     "dirty": false,
     "exclusions": [
@@ -5574,24 +5584,24 @@
     ],
     "failed": 0,
     "failures": [],
-    "passed": 47926,
+    "passed": 40175,
     "rc": 0,
     "skipped": 0,
     "skips": [],
     "status": "pass"
    }
   },
-  "passed": 47926,
+  "passed": 40175,
   "skipped": 0,
   "skips": [],
   "status": "pass",
   "suite": "cc-cpp",
-  "total": 47928,
+  "total": 40177,
   "unit": "tests"
  },
  "cc-csmith": {
   "command": "tools/heavy timeout 3600 tests/suites/run cc-csmith",
-  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -5610,7 +5620,7 @@
   "layer": "Compiler, binutils, libc",
   "parts": {
    "seed1": {
-    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
     "definition": "650d1ef66540",
     "dirty": false,
     "exclusions": [],
@@ -5652,7 +5662,7 @@
     "status": "pass"
    },
    "seed1001": {
-    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
     "definition": "19fe1fcb26fa",
     "dirty": false,
     "exclusions": [],
@@ -5723,7 +5733,7 @@
     "status": "fail"
    },
    "seed2001": {
-    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
     "definition": "04c3c62f0576",
     "dirty": false,
     "exclusions": [],
@@ -5777,7 +5787,7 @@
     "status": "pass"
    },
    "seed3001": {
-    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
     "definition": "ba5b0807f0e7",
     "dirty": false,
     "exclusions": [],
@@ -5983,7 +5993,7 @@
  },
  "cc-kernel": {
   "command": "tools/heavy timeout 900 tests/suites/run cc-kernel",
-  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -5993,7 +6003,7 @@
   "layer": "Compiler, binutils, libc",
   "parts": {
    "O0": {
-    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
     "definition": "afb1192b0618",
     "dirty": false,
     "exclusions": [],
@@ -6016,7 +6026,7 @@
  },
  "cc-ld": {
   "command": "tools/heavy timeout 900 tests/suites/run cc-ld",
-  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -6026,30 +6036,30 @@
   "layer": "Compiler, binutils, libc",
   "parts": {
    "test": {
-    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
     "definition": "089b42bcba41",
     "dirty": false,
     "exclusions": [],
     "failed": 0,
     "failures": [],
-    "passed": 48,
+    "passed": 49,
     "rc": 0,
     "skipped": 0,
     "skips": [],
     "status": "pass"
    }
   },
-  "passed": 48,
+  "passed": 49,
   "skipped": 0,
   "skips": [],
   "status": "pass",
   "suite": "cc-ld",
-  "total": 48,
+  "total": 49,
   "unit": "checks"
  },
  "cc-regress": {
   "command": "tools/heavy timeout 1200 tests/suites/run cc-regress",
-  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -6059,69 +6069,69 @@
   "layer": "Compiler, binutils, libc",
   "parts": {
    "errors": {
-    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
     "definition": "db322906b5c4",
     "dirty": false,
     "exclusions": [],
     "failed": 0,
     "failures": [],
-    "passed": 263,
+    "passed": 296,
     "rc": 0,
     "skipped": 0,
     "skips": [],
     "status": "pass"
    },
    "gnu": {
-    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
     "definition": "bc2d1a6f419b",
     "dirty": false,
     "exclusions": [],
     "failed": 0,
     "failures": [],
-    "passed": 15,
+    "passed": 24,
     "rc": 0,
     "skipped": 0,
     "skips": [],
     "status": "pass"
    },
    "n2d": {
-    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
     "definition": "df448cd8cd4c",
     "dirty": false,
     "exclusions": [],
     "failed": 0,
     "failures": [],
-    "passed": 15,
+    "passed": 24,
     "rc": 0,
     "skipped": 0,
     "skips": [],
     "status": "pass"
    },
    "regs2": {
-    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
     "definition": "04a0ed774e19",
     "dirty": false,
     "exclusions": [],
     "failed": 0,
     "failures": [],
-    "passed": 15,
+    "passed": 24,
     "rc": 0,
     "skipped": 0,
     "skips": [],
     "status": "pass"
    }
   },
-  "passed": 308,
+  "passed": 368,
   "skipped": 0,
   "skips": [],
   "status": "pass",
   "suite": "cc-regress",
-  "total": 308,
+  "total": 368,
   "unit": "tests"
  },
  "cc-selfhost": {
   "command": "tools/heavy timeout 1800 tests/suites/run cc-selfhost",
-  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -6131,43 +6141,43 @@
   "layer": "Compiler, binutils, libc",
   "parts": {
    "gnu": {
-    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
     "definition": "972e0d2c5bd4",
     "dirty": false,
     "exclusions": [],
     "failed": 0,
     "failures": [],
-    "passed": 40,
+    "passed": 60,
     "rc": 0,
     "skipped": 0,
     "skips": [],
     "status": "pass"
    },
    "n2d": {
-    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
     "definition": "bda986f837fc",
     "dirty": false,
     "exclusions": [],
     "failed": 0,
     "failures": [],
-    "passed": 40,
+    "passed": 60,
     "rc": 0,
     "skipped": 0,
     "skips": [],
     "status": "pass"
    }
   },
-  "passed": 80,
+  "passed": 120,
   "skipped": 0,
   "skips": [],
   "status": "pass",
   "suite": "cc-selfhost",
-  "total": 80,
+  "total": 120,
   "unit": "files"
  },
  "chip-arch-test": {
   "command": "tools/heavy timeout 900 tests/suites/run chip-arch-test",
-  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
   "duration": null,
   "excluded": 41,
   "exclusions": [
@@ -6342,7 +6352,7 @@
   "layer": "HDL and chip",
   "parts": {
    "run": {
-    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
     "definition": "29998beaa98c",
     "dirty": false,
     "exclusions": [
@@ -6530,40 +6540,73 @@
  },
  "chip-equiv": {
   "command": "tools/heavy timeout 600 tests/suites/run chip-equiv",
-  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
   "failed": 0,
   "failures": [],
-  "judge": "gate simulator vs fast simulator",
+  "judge": "own SAT prover; gate simulator vs fast simulator",
   "layer": "HDL and chip",
   "parts": {
    "equiv": {
-    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
     "definition": "64b66077080f",
     "dirty": false,
     "exclusions": [],
     "failed": 0,
     "failures": [],
-    "passed": 24,
+    "passed": 27,
     "rc": 0,
     "skipped": 0,
     "skips": [],
     "status": "pass"
    }
   },
-  "passed": 24,
+  "passed": 27,
   "skipped": 0,
   "skips": [],
   "status": "pass",
   "suite": "chip-equiv",
-  "total": 24,
+  "total": 27,
   "unit": "modules"
+ },
+ "chip-kernel": {
+  "command": "tools/heavy timeout 1200 tests/suites/run chip-kernel",
+  "commit": "e1a78f83db2537abf9adc95bc6bd896fcd0ffda0",
+  "duration": null,
+  "excluded": 0,
+  "exclusions": [],
+  "failed": 0,
+  "failures": [],
+  "judge": "kernel's own tests (not in lock-step)",
+  "layer": "HDL and chip",
+  "parts": {
+   "boot": {
+    "commit": "e1a78f83db2537abf9adc95bc6bd896fcd0ffda0",
+    "definition": "1909add96f37",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 0,
+    "failures": [],
+    "passed": 84,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   }
+  },
+  "passed": 84,
+  "skipped": 0,
+  "skips": [],
+  "status": "pass",
+  "suite": "chip-kernel",
+  "total": 84,
+  "unit": "tests"
  },
  "chip-programs": {
   "command": "tools/heavy timeout 600 tests/suites/run chip-programs",
-  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -6573,7 +6616,7 @@
   "layer": "HDL and chip",
   "parts": {
    "programs": {
-    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
     "definition": "88d23e278082",
     "dirty": false,
     "exclusions": [],
@@ -6596,7 +6639,7 @@
  },
  "chip-riscv-tests": {
   "command": "tools/heavy timeout 900 tests/suites/run chip-riscv-tests",
-  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
   "duration": null,
   "excluded": 4,
   "exclusions": [
@@ -6623,7 +6666,7 @@
   "layer": "HDL and chip",
   "parts": {
    "run": {
-    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
     "definition": "8e7d421c7704",
     "dirty": false,
     "exclusions": [
@@ -6646,24 +6689,24 @@
     ],
     "failed": 0,
     "failures": [],
-    "passed": 181,
+    "passed": 217,
     "rc": 0,
     "skipped": 0,
     "skips": [],
     "status": "pass"
    }
   },
-  "passed": 181,
+  "passed": 217,
   "skipped": 0,
   "skips": [],
   "status": "pass",
   "suite": "chip-riscv-tests",
-  "total": 185,
+  "total": 221,
   "unit": "test runs"
  },
  "chip-torture": {
   "command": "tools/heavy timeout 900 tests/suites/run chip-torture",
-  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -6673,7 +6716,7 @@
   "layer": "HDL and chip",
   "parts": {
    "seeds100": {
-    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
     "definition": "21ef135b1247",
     "dirty": false,
     "exclusions": [],
@@ -6694,9 +6737,42 @@
   "total": 125,
   "unit": "program runs"
  },
+ "desktop": {
+  "command": "tools/heavy timeout 900 tests/suites/run desktop",
+  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+  "duration": null,
+  "excluded": 0,
+  "exclusions": [],
+  "failed": 0,
+  "failures": [],
+  "judge": "own scripts and golden screenshots",
+  "layer": "Desktop",
+  "parts": {
+   "test": {
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "definition": "31b6d32ae3b0",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 0,
+    "failures": [],
+    "passed": 47,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   }
+  },
+  "passed": 47,
+  "skipped": 0,
+  "skips": [],
+  "status": "pass",
+  "suite": "desktop",
+  "total": 47,
+  "unit": "tests and steps"
+ },
  "doom": {
   "command": "tools/heavy timeout 900 tests/suites/run doom",
-  "commit": "5648923333abee4ee3cab1edf47269701723bd69",
+  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -6706,30 +6782,30 @@
   "layer": "Doom and browser",
   "parts": {
    "demos": {
-    "commit": "5648923333abee4ee3cab1edf47269701723bd69",
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
     "definition": "d6da9222a35f",
     "dirty": false,
     "exclusions": [],
     "failed": 0,
     "failures": [],
-    "passed": 15,
+    "passed": 16,
     "rc": 0,
     "skipped": 0,
     "skips": [],
     "status": "pass"
    }
   },
-  "passed": 15,
+  "passed": 16,
   "skipped": 0,
   "skips": [],
   "status": "pass",
   "suite": "doom",
-  "total": 15,
+  "total": 16,
   "unit": "checks"
  },
  "e2e": {
   "command": "tools/heavy timeout 900 tests/suites/run e2e",
-  "commit": "5648923333abee4ee3cab1edf47269701723bd69",
+  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -6739,7 +6815,7 @@
   "layer": "Doom and browser",
   "parts": {
    "e2e": {
-    "commit": "5648923333abee4ee3cab1edf47269701723bd69",
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
     "definition": "582e6bf315c7",
     "dirty": false,
     "exclusions": [],
@@ -6760,9 +6836,42 @@
   "total": 13,
   "unit": "checks"
  },
+ "e2e-doom": {
+  "command": "tools/heavy timeout 900 tests/suites/run e2e-doom",
+  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+  "duration": null,
+  "excluded": 0,
+  "exclusions": [],
+  "failed": 0,
+  "failures": [],
+  "judge": "x86-64 reference build",
+  "layer": "Doom and browser",
+  "parts": {
+   "doom": {
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "definition": "42a963e3b1a0",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 0,
+    "failures": [],
+    "passed": 7,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   }
+  },
+  "passed": 7,
+  "skipped": 0,
+  "skips": [],
+  "status": "pass",
+  "suite": "e2e-doom",
+  "total": 7,
+  "unit": "checks"
+ },
  "emu-arch-test": {
   "command": "tools/heavy timeout 900 tests/suites/run emu-arch-test",
-  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
   "duration": null,
   "excluded": 41,
   "exclusions": [
@@ -6937,7 +7046,7 @@
   "layer": "Emulator",
   "parts": {
    "run": {
-    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
     "definition": "368635d97e98",
     "dirty": false,
     "exclusions": [
@@ -7125,7 +7234,7 @@
  },
  "emu-diff": {
   "command": "tools/heavy timeout 700 tests/suites/run emu-diff",
-  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -7135,7 +7244,7 @@
   "layer": "Emulator",
   "parts": {
    "seeds1-400": {
-    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
     "definition": "12d265c09042",
     "dirty": false,
     "exclusions": [],
@@ -7158,7 +7267,7 @@
  },
  "emu-riscv-tests": {
   "command": "tools/heavy timeout 600 tests/suites/run emu-riscv-tests",
-  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
   "duration": null,
   "excluded": 4,
   "exclusions": [
@@ -7185,7 +7294,7 @@
   "layer": "Emulator",
   "parts": {
    "run": {
-    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
     "definition": "00dda1d2074b",
     "dirty": false,
     "exclusions": [
@@ -7225,7 +7334,7 @@
  },
  "emu-tests": {
   "command": "tools/heavy timeout 600 tests/suites/run emu-tests",
-  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -7235,13 +7344,13 @@
   "layer": "Emulator",
   "parts": {
    "cargo": {
-    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
     "definition": "9b684b3d03eb",
     "dirty": false,
     "exclusions": [],
     "failed": 0,
     "failures": [],
-    "passed": 68,
+    "passed": 69,
     "rc": 0,
     "skipped": 1,
     "skips": [
@@ -7253,7 +7362,7 @@
     "status": "pass"
    }
   },
-  "passed": 68,
+  "passed": 69,
   "skipped": 1,
   "skips": [
    [
@@ -7263,12 +7372,12 @@
   ],
   "status": "pass",
   "suite": "emu-tests",
-  "total": 69,
+  "total": 70,
   "unit": "tests"
  },
  "emu-web": {
   "command": "tools/heavy timeout 600 tests/suites/run emu-web",
-  "commit": "5648923333abee4ee3cab1edf47269701723bd69",
+  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -7278,7 +7387,7 @@
   "layer": "Emulator",
   "parts": {
    "web": {
-    "commit": "5648923333abee4ee3cab1edf47269701723bd69",
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
     "definition": "ea5ef70e3c3a",
     "dirty": false,
     "exclusions": [],
@@ -7301,7 +7410,7 @@
  },
  "fs-check": {
   "command": "tools/heavy timeout 600 tests/suites/run fs-check",
-  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -7311,7 +7420,7 @@
   "layer": "Operating system",
   "parts": {
    "check": {
-    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
     "definition": "99d4ed17ccb3",
     "dirty": false,
     "exclusions": [],
@@ -7334,17 +7443,26 @@
  },
  "fs-long": {
   "command": "tools/heavy timeout 3000 tests/suites/run fs-long",
-  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
-  "failed": 0,
-  "failures": [],
+  "failed": 1,
+  "failures": [
+   [
+    "(part fuzz)",
+    "exit status 2; tests/test_fuzz.c:278: fsck calls it clean, icheck does not: inode 0 is not empty"
+   ],
+   [
+    "checkpoint uses uncommitted buffers",
+    ""
+   ]
+  ],
   "judge": "model and host FS",
   "layer": "Operating system",
   "parts": {
    "crash": {
-    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
     "definition": "aa6424fa286a",
     "dirty": false,
     "exclusions": [],
@@ -7356,8 +7474,44 @@
     "skips": [],
     "status": "pass"
    },
+   "fuzz": {
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "definition": "f88d315d4ce4",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 0,
+    "failures": [
+     [
+      "(part fuzz)",
+      "exit status 2; tests/test_fuzz.c:278: fsck calls it clean, icheck does not: inode 0 is not empty"
+     ]
+    ],
+    "passed": 0,
+    "rc": 2,
+    "skipped": 0,
+    "skips": [],
+    "status": "error"
+   },
+   "mutants": {
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "definition": "4c9d98289938",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 1,
+    "failures": [
+     [
+      "checkpoint uses uncommitted buffers",
+      ""
+     ]
+    ],
+    "passed": 16,
+    "rc": 2,
+    "skipped": 0,
+    "skips": [],
+    "status": "fail"
+   },
    "unit-diff": {
-    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
     "definition": "c72f3d60a475",
     "dirty": false,
     "exclusions": [],
@@ -7370,17 +7524,17 @@
     "status": "pass"
    }
   },
-  "passed": 28,
+  "passed": 44,
   "skipped": 0,
   "skips": [],
-  "status": "partial",
+  "status": "error",
   "suite": "fs-long",
-  "total": 28,
+  "total": 45,
   "unit": "checks"
  },
  "hdl-tests": {
   "command": "tools/heavy timeout 600 tests/suites/run hdl-tests",
-  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -7390,73 +7544,73 @@
   "layer": "HDL and chip",
   "parts": {
    "cargo": {
-    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
     "definition": "caec7d65246b",
     "dirty": false,
     "exclusions": [],
     "failed": 0,
     "failures": [],
-    "passed": 73,
+    "passed": 94,
+    "rc": 0,
+    "skipped": 1,
+    "skips": [
+     [
+      "damaged_chip_modules",
+      "long"
+     ]
+    ],
+    "status": "pass"
+   }
+  },
+  "passed": 94,
+  "skipped": 1,
+  "skips": [
+   [
+    "damaged_chip_modules",
+    "long"
+   ]
+  ],
+  "status": "pass",
+  "suite": "hdl-tests",
+  "total": 95,
+  "unit": "tests"
+ },
+ "kernel": {
+  "command": "tools/heavy timeout 1500 tests/suites/run kernel",
+  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+  "duration": null,
+  "excluded": 0,
+  "exclusions": [],
+  "failed": 0,
+  "failures": [],
+  "judge": "kernel tests on QEMU and n2d-emu",
+  "layer": "Operating system",
+  "parts": {
+   "test": {
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "definition": "f6c6598ddf58",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 0,
+    "failures": [],
+    "passed": 40,
     "rc": 0,
     "skipped": 0,
     "skips": [],
     "status": "pass"
    }
   },
-  "passed": 73,
+  "passed": 40,
   "skipped": 0,
   "skips": [],
   "status": "pass",
-  "suite": "hdl-tests",
-  "total": 73,
-  "unit": "tests"
- },
- "kernel": {
-  "command": "tools/heavy timeout 1500 tests/suites/run kernel",
-  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
-  "duration": null,
-  "excluded": 0,
-  "exclusions": [],
-  "failed": 1,
-  "failures": [
-   [
-    "tty (6 ok, 0 not ok, exit timeout)",
-    ""
-   ]
-  ],
-  "judge": "kernel tests on QEMU and n2d-emu",
-  "layer": "Operating system",
-  "parts": {
-   "test": {
-    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
-    "definition": "f6c6598ddf58",
-    "dirty": false,
-    "exclusions": [],
-    "failed": 1,
-    "failures": [
-     [
-      "tty (6 ok, 0 not ok, exit timeout)",
-      ""
-     ]
-    ],
-    "passed": 14,
-    "rc": 2,
-    "skipped": 0,
-    "skips": [],
-    "status": "fail"
-   }
-  },
-  "passed": 14,
-  "skipped": 0,
-  "skips": [],
-  "status": "fail",
   "suite": "kernel",
-  "total": 15,
+  "total": 40,
   "unit": "tests"
  },
  "kernel-fuzz": {
   "command": "tools/heavy timeout 900 tests/suites/run kernel-fuzz",
-  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -7466,8 +7620,8 @@
   "layer": "Operating system",
   "parts": {
    "qemu": {
-    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
-    "definition": "b110cb0d8f2c",
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "definition": "02d7d0a0871b",
     "dirty": false,
     "exclusions": [],
     "failed": 0,
@@ -7489,7 +7643,7 @@
  },
  "libc-host": {
   "command": "tools/heavy timeout 900 tests/suites/run libc-host",
-  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -7499,7 +7653,7 @@
   "layer": "Compiler, binutils, libc",
   "parts": {
    "host": {
-    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
     "definition": "b0dc55dc0227",
     "dirty": false,
     "exclusions": [],
@@ -7522,7 +7676,7 @@
  },
  "libc-kernel": {
   "command": "tools/heavy timeout 600 tests/suites/run libc-kernel",
-  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -7532,7 +7686,7 @@
   "layer": "Compiler, binutils, libc",
   "parts": {
    "kernel": {
-    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
     "definition": "d80affc0b003",
     "dirty": false,
     "exclusions": [],
@@ -7555,7 +7709,7 @@
  },
  "libc-math": {
   "command": "tools/heavy timeout 1500 tests/suites/run libc-math",
-  "commit": "5648923333abee4ee3cab1edf47269701723bd69",
+  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -7565,7 +7719,7 @@
   "layer": "Compiler, binutils, libc",
   "parts": {
    "test": {
-    "commit": "5648923333abee4ee3cab1edf47269701723bd69",
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
     "definition": "19b43209cedb",
     "dirty": false,
     "exclusions": [],
@@ -7588,7 +7742,7 @@
  },
  "libc-qemu": {
   "command": "tools/heavy timeout 600 tests/suites/run libc-qemu",
-  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -7598,7 +7752,7 @@
   "layer": "Compiler, binutils, libc",
   "parts": {
    "qemu": {
-    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
     "definition": "77579c2e8695",
     "dirty": false,
     "exclusions": [],
@@ -7621,7 +7775,7 @@
  },
  "libc-rt": {
   "command": "tools/heavy timeout 1200 tests/suites/run libc-rt",
-  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -7631,7 +7785,7 @@
   "layer": "Compiler, binutils, libc",
   "parts": {
    "test": {
-    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
     "definition": "12b6fd027203",
     "dirty": false,
     "exclusions": [],
@@ -7652,9 +7806,52 @@
   "total": 71,
   "unit": "operations"
  },
+ "llm": {
+  "command": "tools/heavy timeout 600 tests/suites/run llm",
+  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+  "duration": null,
+  "excluded": 0,
+  "exclusions": [],
+  "failed": 0,
+  "failures": [],
+  "judge": "float reference, finite differences, n2d-emu",
+  "layer": "Extras",
+  "parts": {
+   "test": {
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "definition": "894a02e114a2",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 0,
+    "failures": [],
+    "passed": 7,
+    "rc": 0,
+    "skipped": 1,
+    "skips": [
+     [
+      "llm",
+      "perplexity on held-out text: no /home/fede/dev/nand-to-doom/.claude/worktrees/agent-a093b5bcaa792e32b/build/llm/valid.tok (make -C user/llm weights prepares it)"
+     ]
+    ],
+    "status": "pass"
+   }
+  },
+  "passed": 7,
+  "skipped": 1,
+  "skips": [
+   [
+    "llm",
+    "perplexity on held-out text: no /home/fede/dev/nand-to-doom/.claude/worktrees/agent-a093b5bcaa792e32b/build/llm/valid.tok (make -C user/llm weights prepares it)"
+   ]
+  ],
+  "status": "pass",
+  "suite": "llm",
+  "total": 8,
+  "unit": "checks"
+ },
  "net": {
   "command": "tools/heavy timeout 900 tests/suites/run net",
-  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "commit": "616bc448db0a5c18d8f62f70fd6fd985871b16cc",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -7664,30 +7861,102 @@
   "layer": "Operating system",
   "parts": {
    "test": {
-    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "commit": "616bc448db0a5c18d8f62f70fd6fd985871b16cc",
     "definition": "4ebe12bd9879",
     "dirty": false,
     "exclusions": [],
     "failed": 0,
     "failures": [],
-    "passed": 44154,
+    "passed": 46193,
     "rc": 0,
     "skipped": 0,
     "skips": [],
     "status": "pass"
    }
   },
-  "passed": 44154,
+  "passed": 46193,
   "skipped": 0,
   "skips": [],
   "status": "pass",
   "suite": "net",
-  "total": 44154,
+  "total": 46193,
   "unit": "checks"
+ },
+ "selfhost": {
+  "command": "tools/heavy timeout 3560 tests/suites/run selfhost",
+  "commit": "e1a78f83db2537abf9adc95bc6bd896fcd0ffda0",
+  "duration": null,
+  "excluded": 0,
+  "exclusions": [],
+  "failed": 0,
+  "failures": [],
+  "judge": "fixed point (cmp of every file of generations 0, 1 and 2)",
+  "layer": "Operating system",
+  "parts": {
+   "compare": {
+    "commit": "e1a78f83db2537abf9adc95bc6bd896fcd0ffda0",
+    "definition": "6ef2ba22160a",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 0,
+    "failures": [],
+    "passed": 160,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   },
+   "gen0": {
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "definition": "061bb09933f7",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 0,
+    "failures": [],
+    "passed": 2,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   },
+   "gen1": {
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "definition": "a0646300d338",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 0,
+    "failures": [],
+    "passed": 1,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   },
+   "gen2": {
+    "commit": "e1a78f83db2537abf9adc95bc6bd896fcd0ffda0",
+    "definition": "81f52eb11cb5",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 0,
+    "failures": [],
+    "passed": 1,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   }
+  },
+  "passed": 164,
+  "skipped": 0,
+  "skips": [],
+  "status": "pass",
+  "suite": "selfhost",
+  "total": 164,
+  "unit": "files"
  },
  "user": {
   "command": "tools/heavy timeout 900 tests/suites/run user",
-  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -7697,25 +7966,25 @@
   "layer": "Operating system",
   "parts": {
    "test": {
-    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
     "definition": "102b4c437bbd",
     "dirty": false,
     "exclusions": [],
     "failed": 0,
     "failures": [],
-    "passed": 259,
+    "passed": 365,
     "rc": 0,
     "skipped": 0,
     "skips": [],
     "status": "pass"
    }
   },
-  "passed": 259,
+  "passed": 365,
   "skipped": 0,
   "skips": [],
   "status": "pass",
   "suite": "user",
-  "total": 259,
+  "total": 365,
   "unit": "cases"
  }
 }

@@ -24,6 +24,8 @@ check: tools $(FPTEST)
 	NCC1_FLAGS=-O1 ./run-regress
 	NCC1_FLAGS=-O2 ./run-regress
 	NCC1_FLAGS="-O2 -regs=2" ./run-regress
+	NCC1_FLAGS=-O1 ./run-hang
+	NCC1_FLAGS=-O2 ./run-hang
 	./run-errors --fuzz 200
 	./run-abi 6
 	NCC_TOOLCHAIN=n2d ./run-selfhost --quick

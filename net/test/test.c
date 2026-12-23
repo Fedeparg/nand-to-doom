@@ -2,6 +2,7 @@
  *   test              everything, with fixed seeds
  *   test quick        the same with smaller transfers
  *   test random SEED COUNT    randomised transfers and closes over random links
+ *   test bench [SEEDS]        a table of transfer times against loss and round trip; judges nothing
  * Prints "not ok" lines for failures; exit status 0 = none. */
 #include "sim.h"
 #include <string.h>
@@ -18,7 +19,8 @@ struct app {
     int fin_sent, eof, closed, bad, err;
 };
 
-static uint8_t pattern(uint32_t key, uint32_t pos) { return (uint8_t)((pos * 2654435761u + key) >> 23); }
+/* Keys next to each other give unrelated bytes. */
+static uint8_t pattern(uint32_t key, uint32_t pos) { return (uint8_t)((pos * 2654435761u + key * 0x2545f491u) >> 23); }
 
 /* Move data; returns 1 if anything happened. */
 static int app_pump(struct sim *sim, struct app *a)
@@ -95,6 +97,10 @@ static int make_pair(struct sim *s, uint16_t port, struct n2net_sock **a, struct
     return 1;
 }
 
+static uint32_t took;           /* the last transfer(), from the SYN to both ends of file, ms */
+static uint64_t *trace;         /* for sim.trace of the next ones */
+static int silent;
+
 static int transfer(uint64_t seed, const struct link_cfg *l, const struct n2net_config *c,
                     uint32_t ab, uint32_t ba, unsigned alloc_fail, struct n2net_stats *st)
 {
@@ -104,6 +110,7 @@ static int transfer(uint64_t seed, const struct link_cfg *l, const struct n2net_
     int ok = 0, was, up;
 
     sim_two(&s, seed, l, c);
+    s.trace = trace;
     memset(&a, 0, sizeof a);
     memset(&b, 0, sizeof b);
     start = s.now;
@@ -126,6 +133,7 @@ static int transfer(uint64_t seed, const struct link_cfg *l, const struct n2net_
         do {
             while (app_pump(&s, &a) | app_pump(&s, &b)) {}
         } while (!(a.eof && b.eof) && !a.err && !b.err && sim_step(&s, end));
+        took = s.now - start;
         s.h[0].alloc_fail = s.h[1].alloc_fail = 0;
         ok = a.eof && b.eof && !a.err && !b.err && !a.bad && !b.bad && a.rx == ba && b.rx == ab;
         if (!ok)
@@ -141,7 +149,7 @@ static int transfer(uint64_t seed, const struct link_cfg *l, const struct n2net_
         printf("  seed %lu: no connection\n", (unsigned long)seed);
     }
     if (st) *st = *n2net_get_stats(s.h[0].n);
-    if (st && ok)
+    if (st && ok && !silent)
         printf("  loss %4.1f%% dup %4.1f%% reorder %4.1f%% corrupt %4.1f%%: %8u + %8u bytes in %7.1f s of simulated time,"
                " %u retransmits (%u fast), %u timeouts\n",
                l->loss / 10.0, l->dup / 10.0, l->reorder / 10.0, l->corrupt / 10.0, ab, ba, (s.now - start - 1500000) / 1000.0,
@@ -807,23 +815,47 @@ static void peer_tap(struct sim *s, const uint8_t *f, uint32_t len)
     }
 }
 
-static void raw_ip(struct sim *s, uint32_t src, uint32_t dst, uint32_t proto, const uint8_t *l4, uint32_t len)
+static uint32_t raw_opts;       /* bytes of IP options (NOPs) in what raw_frag sends */
+
+/* The len bytes at offset off of what the datagram carries; more = not the last ones. */
+static void raw_frag(struct sim *s, uint32_t src, uint32_t dst, uint32_t proto, uint32_t id, uint32_t off, int more,
+                     const uint8_t *l4, uint32_t len)
 {
     uint8_t f[1514];
+    uint32_t hl = 20 + raw_opts;
     memcpy(f, src == 0 ? "\377\377\377\377\377\377" : "\2\0\0\0\0\1", 6);
     memcpy(f, "\2\0\0\0\0\1", 6);
     memcpy(f + 6, "\2\0\0\0\0\2", 6);
     put16(f + 12, ETYPE_IP);
     memset(f + 14, 0, 20);
-    f[14] = 0x45;
-    put16(f + 16, 20 + len);
+    memset(f + 34, 1, raw_opts);
+    f[14] = (uint8_t)(0x40 | hl / 4);
+    put16(f + 16, hl + len);
+    put16(f + 18, id);
+    put16(f + 20, off / 8 | (more ? 0x2000u : 0));
     f[22] = 64;
     f[23] = (uint8_t)proto;
     put32(f + 26, src);
     put32(f + 30, dst);
-    put16(f + 24, n2n_fold(n2n_sum(0, f + 14, 20)));
-    memcpy(f + 34, l4, len);
-    sim_send(s, 1, f, 34 + len);
+    put16(f + 24, n2n_fold(n2n_sum(0, f + 14, hl)));
+    memcpy(f + 14 + hl, l4, len);
+    sim_send(s, 1, f, 14 + hl + len);
+}
+
+static void raw_ip(struct sim *s, uint32_t src, uint32_t dst, uint32_t proto, const uint8_t *l4, uint32_t len)
+{
+    raw_frag(s, src, dst, proto, 0, 0, 0, l4, len);
+}
+
+/* One IP datagram of len bytes after the header, from 10.0.0.2 in pieces of at most `piece`
+ * bytes (a multiple of 8), in order. */
+static void raw_pieces(struct sim *s, uint32_t proto, uint32_t id, const uint8_t *l4, uint32_t len, uint32_t piece)
+{
+    uint32_t off, c;
+    for (off = 0; off < len; off += c) {
+        c = min32(piece, len - off);
+        raw_frag(s, IP_B, IP_A, proto, id, off, off + c < len, l4 + off, c);
+    }
 }
 
 #define FIN 1u
@@ -834,11 +866,10 @@ static void raw_ip(struct sim *s, uint32_t src, uint32_t dst, uint32_t proto, co
 
 static uint32_t raw_sport = 80;
 
-/* From 10.0.0.2:raw_sport to 10.0.0.1:port */
-static void raw_tcp(struct sim *s, uint32_t port, uint32_t flags, uint32_t seq, uint32_t ack, uint32_t wnd,
-                    const void *data, uint32_t len)
+/* From 10.0.0.2:raw_sport to 10.0.0.1:port; returns its length. */
+static uint32_t tcp_bytes(uint8_t *t, uint32_t port, uint32_t flags, uint32_t seq, uint32_t ack, uint32_t wnd,
+                          const void *data, uint32_t len)
 {
-    uint8_t t[1480];
     memset(t, 0, 20);
     put16(t, raw_sport);
     put16(t + 2, port);
@@ -849,19 +880,32 @@ static void raw_tcp(struct sim *s, uint32_t port, uint32_t flags, uint32_t seq, 
     put16(t + 14, wnd);
     if (len) memcpy(t + 20, data, len);
     put16(t + 16, n2n_fold(n2n_sum(n2n_pseudo(IP_B, IP_A, PROTO_TCP, 20 + len), t, 20 + len)));
-    raw_ip(s, IP_B, IP_A, PROTO_TCP, t, 20 + len);
+    return 20 + len;
 }
 
-static void raw_udp(struct sim *s, uint32_t src, uint32_t sport, uint32_t dst, uint32_t dport, const uint8_t *d, uint32_t len)
+static void raw_tcp(struct sim *s, uint32_t port, uint32_t flags, uint32_t seq, uint32_t ack, uint32_t wnd,
+                    const void *data, uint32_t len)
 {
     uint8_t t[1480];
+    raw_ip(s, IP_B, IP_A, PROTO_TCP, t, tcp_bytes(t, port, flags, seq, ack, wnd, data, len));
+}
+
+static uint32_t udp_bytes(uint8_t *t, uint32_t src, uint32_t sport, uint32_t dst, uint32_t dport, const uint8_t *d,
+                          uint32_t len)
+{
     put16(t, sport);
     put16(t + 2, dport);
     put16(t + 4, 8 + len);
     put16(t + 6, 0);
     memcpy(t + 8, d, len);
     put16(t + 6, n2n_fold(n2n_sum(n2n_pseudo(src, dst, PROTO_UDP, 8 + len), t, 8 + len)));
-    raw_ip(s, src, dst, PROTO_UDP, t, 8 + len);
+    return 8 + len;
+}
+
+static void raw_udp(struct sim *s, uint32_t src, uint32_t sport, uint32_t dst, uint32_t dport, const uint8_t *d, uint32_t len)
+{
+    uint8_t t[1480];
+    raw_ip(s, src, dst, PROTO_UDP, t, udp_bytes(t, src, sport, dst, dport, d, len));
 }
 
 struct tseg { uint32_t flags, seq, ack, wnd, len, sport; const uint8_t *data; };
@@ -959,7 +1003,7 @@ static void t_fast_retransmit(void)
     struct tseg g;
     struct n2net_sock *a = peer_connect(&s, &g, 1000, 60000, NULL);
     static uint8_t b[14600];
-    uint32_t t = g.sport, una = g.seq, i, now;
+    uint32_t t = g.sport, una = g.seq, i, now, cwnd;
 
     EQ(n2net_send(a, b, sizeof b), sizeof b);
     for (i = 0; i < 3; i++) {                   /* initial window: the default MSS of 536, so 4 */
@@ -974,17 +1018,87 @@ static void t_fast_retransmit(void)
     for (i = 0; i < 5; i++) CHECK(next_seg(&s, &g, 1));         /* slow start: one more */
     CHECK(!next_seg(&s, &g, 1));
     now = s.now;
-    for (i = 0; i < 2; i++) raw_tcp(&s, t, ACKF, 1001, una, 60000, NULL, 0);
-    CHECK(!next_seg(&s, &g, 1));                /* two duplicates are not enough */
+    cwnd = a->cwnd;
+    EQ(cwnd, 5 * 536);
+    for (i = 0; i < 2; i++) {                   /* two duplicates repeat nothing: each lets a new one out (RFC 3042) */
+        raw_tcp(&s, t, ACKF, 1001, una, 60000, NULL, 0);
+        CHECK(next_seg(&s, &g, 1));
+        EQ(g.seq, una + (5 + i) * 536);
+        EQ(g.len, 536);
+        CHECK(!next_seg(&s, &g, 1));
+        EQ(a->cwnd, cwnd);
+    }
     raw_tcp(&s, t, ACKF, 1001, una, 60000, NULL, 0);
     CHECK(next_seg(&s, &g, 1));
     EQ(g.seq, una);
     EQ(g.len, 536);
+    EQ(a->ssthresh, 5 * 536 / 2);               /* the two extra ones do not count (RFC 5681 3.2) */
+    EQ(a->recover, una + 7 * 536);              /* but recovery lasts until they have arrived too */
+    CHECK(!next_seg(&s, &g, 1));
     CHECK(s.now - now < 10);                    /* long before the timer */
     /* partial ACK: the next hole at once (NewReno) */
     raw_tcp(&s, t, ACKF, 1001, una + 536, 60000, NULL, 0);
     do CHECK(next_seg(&s, &g, 1)); while (g.seq != una + 536 && g.len);
     EQ(g.seq, una + 536);
+    raw_tcp(&s, t, ACKF, 1001, una + 536, 60000, NULL, 0);      /* recovery has its own rule for duplicates */
+    CHECK(!next_seg(&s, &g, 1));
+    CHECK(a->snd_max - a->snd_una <= a->cwnd);
+    n2net_close(a);
+    sim_free(&s);
+}
+
+/* When a duplicate ACK must not let anything new out. */
+static void t_limited_transmit(void)
+{
+    struct sim s;
+    struct tseg g;
+    struct n2net_sock *a;
+    static uint8_t b[14600];
+    uint32_t t, una, i, k;
+
+    for (k = 0; k < 4; k++) {
+        /* k = 0: the peer's window is full; 1: half a segment is left of it; 2: nothing more to send;
+         * 3: the timer has gone back to the first byte */
+        static const uint32_t wnd[] = { 4 * 536, 4 * 536 + 268, 60000, 60000 };
+        a = peer_connect(&s, &g, 1000, wnd[k], NULL);
+        t = g.sport;
+        una = g.seq;
+        i = k == 2 ? 4 * 536 : sizeof b;
+        EQ(n2net_send(a, b, i), i);
+        for (i = 0; i < 4; i++) CHECK(next_seg(&s, &g, 1));
+        CHECK(!next_seg(&s, &g, 1));
+        if (k == 3) {
+            CHECK(next_seg(&s, &g, 5000));
+            EQ(g.seq, una);
+        }
+        for (i = 0; i < 2; i++) {
+            raw_tcp(&s, t, ACKF, 1001, una, wnd[k], NULL, 0);
+            CHECK(!next_seg(&s, &g, 1));
+        }
+        EQ(a->snd_max, una + 4 * 536);
+        n2net_close(a);
+        sim_free(&s);
+    }
+    /* After a timeout no recovery starts until everything sent before it has arrived: two
+     * duplicates let two new segments out, and those that follow, none. */
+    a = peer_connect(&s, &g, 1000, 60000, NULL);
+    t = g.sport;
+    una = g.seq;
+    EQ(n2net_send(a, b, sizeof b), sizeof b);
+    for (i = 0; i < 5; i++) CHECK(next_seg(&s, &g, 5000));
+    EQ(g.seq, una);
+    for (i = 1; i <= 2; i++) {
+        raw_tcp(&s, t, ACKF, 1001, una + i * 536, 60000, NULL, 0);
+        while (next_seg(&s, &g, 1)) {}
+    }
+    EQ(a->snd_nxt, una + 4 * 536);
+    EQ(a->snd_max, una + 4 * 536);
+    for (i = 1; i <= 6; i++) {
+        raw_tcp(&s, t, ACKF, 1001, una + 2 * 536, 60000, NULL, 0);
+        sim_run(&s, 1);
+        EQ(a->snd_max, una + (4 + min32(i, 2)) * 536);
+    }
+    EQ(a->in_recovery, 0);
     n2net_close(a);
     sim_free(&s);
 }
@@ -1025,6 +1139,28 @@ static void t_segments_in(void)
     raw_tcp(&s, t, ACKF, r + 27, me + 1, 60000, NULL, 0);
     sim_run(&s, 5);
     EQ(n2net_tcp_count(s.h[0].n), 0);
+    sim_free(&s);
+}
+
+/* Data beyond the FIN, from a broken peer: it is forgotten with the FIN. */
+static void t_data_after_fin(void)
+{
+    struct sim s;
+    struct tseg g;
+    struct n2net_sock *a = peer_connect(&s, &g, 1000, 60000, NULL);
+    uint32_t t = g.sport, me = g.seq;
+    char c;
+
+    raw_tcp(&s, t, ACKF, 1002, me, 60000, "beyond", 6);
+    sim_run(&s, 5);
+    EQ(a->nooo, 1);
+    raw_tcp(&s, t, ACKF | FIN, 1001, me, 60000, NULL, 0);
+    sim_run(&s, 5);
+    EQ(n2net_tcp_state(a), T_CLOSE_WAIT);
+    EQ(a->rcv_nxt, 1002);
+    EQ(a->nooo, 0);
+    EQ(n2net_recvfrom(a, &c, 1, NULL, NULL), 0);
+    n2net_close(a);
     sim_free(&s);
 }
 
@@ -1393,6 +1529,897 @@ static void t_icmp_and_garbage(void)
     sim_free(&s);
 }
 
+/* ================================================================ fragments */
+
+/* An echo request in d: len bytes of ICMP in all. */
+static void echo_request(uint8_t *d, uint32_t len)
+{
+    uint32_t i;
+    memset(d, 0, 8);
+    d[0] = 8;
+    put32(d + 4, 0x12340001u);
+    for (i = 8; i < len; i++) d[i] = pattern(1, i);
+    put16(d + 2, n2n_fold(n2n_sum(0, d, len)));
+}
+
+/* No frame carries this much: it is what reassembly will hand over. The answer is cut
+ * to what fits in a frame (RFC 1122 3.2.2.6). */
+static void t_big_echo(void)
+{
+    struct sim s;
+    struct n2net_sock *a = peer_setup(&s, NULL);
+    static uint8_t d[20 + 8 + 4000];
+    const uint8_t *f = peer.f[0];
+
+    n2net_close(a);
+    d[0] = 0x45;
+    put16(d + 2, sizeof d);
+    d[8] = 64;
+    d[9] = PROTO_ICMP;
+    put32(d + 12, IP_B);
+    put32(d + 16, IP_A);
+    put16(d + 10, n2n_fold(n2n_sum(0, d, 20)));
+    echo_request(d + 20, 4008);
+    n2n_enter(s.h[0].n);
+    n2n_ip_input(s.h[0].n, d, sizeof d, 0);
+    n2n_leave(s.h[0].n);
+    sim_run(&s, 10);
+    EQ(peer.n, 1);
+    EQ(peer.len[0], 1514);
+    EQ(f[34], 0);
+    EQ(n2n_fold(n2n_sum(0, f + 34, 1480)), 0);
+    CHECK(memcmp(f + 38, d + 24, 1476) == 0);
+    sim_free(&s);
+}
+
+/* A socket on port 7 of the stack, against the hand-made peer, after a first datagram in
+ * pieces: the table exists from here on, and frag_idle() knows what an idle stack holds. */
+static uint8_t whole[65535];            /* the transport datagram being sent */
+static size_t idle_bytes;
+
+static void frag_idle(struct sim *s)
+{
+    int i;
+    EQ(s->h[0].live, idle_bytes);
+    EQ(s->h[0].n->frag_cost, 0);
+    for (i = 0; i < FRAG_SLOTS; i++) EQ(s->h[0].n->frag[i].state, FRAG_FREE);
+}
+
+/* Fills `whole` with a UDP datagram of size bytes to port 7; returns its length, header included. */
+static uint32_t make_udp(uint32_t size, uint32_t key)
+{
+    static uint8_t d[65535];
+    uint32_t i;
+    for (i = 0; i < size; i++) d[i] = pattern(key, i);
+    return udp_bytes(whole, IP_B, 9, IP_A, 7, d, size);
+}
+
+/* Bytes [from, to) of the datagram in `whole`, which has len. */
+static void piece(struct sim *s, uint32_t id, uint32_t from, uint32_t to, uint32_t len)
+{
+    raw_frag(s, IP_B, IP_A, PROTO_UDP, id, from, to < len, whole + from, to - from);
+}
+
+/* Is the next datagram that one, and whole? */
+static int got_udp(struct n2net_sock *u, uint32_t size, uint32_t key)
+{
+    static uint8_t in[65535];
+    uint32_t i;
+    if (n2net_recvfrom(u, in, sizeof in, NULL, NULL) != (int)size) return 0;
+    for (i = 0; i < size; i++)
+        if (in[i] != pattern(key, i)) return 0;
+    return 1;
+}
+#define NOTHING(u) EQ(n2net_recvfrom(u, whole, 1, NULL, NULL), N2NET_EAGAIN)
+
+static struct n2net_sock *frag_setup(struct sim *s, const struct n2net_config *c)
+{
+    struct n2net_sock *u, *a = peer_setup(s, c);
+    n2net_close(a);
+    EQ(n2net_open(s->h[0].n, N2NET_DGRAM, &u), 0);
+    EQ(n2net_bind(u, 0, 7), 0);
+    raw_pieces(s, PROTO_UDP, 0xffff, whole, make_udp(1473, 0), 1480);
+    sim_run(s, 1);
+    CHECK(got_udp(u, 1473, 0));
+    idle_bytes = s->h[0].live;
+    frag_idle(s);
+    return u;
+}
+
+static void t_frag_orders(void)
+{
+    static const uint8_t order[6][3] = { { 0, 1, 2 }, { 0, 2, 1 }, { 1, 0, 2 }, { 1, 2, 0 }, { 2, 0, 1 }, { 2, 1, 0 } };
+    static const uint32_t at[] = { 0, 1480, 2960, 4008 }, sizes[] = { 1480, 552 };
+    struct sim s;
+    struct n2net_sock *u = frag_setup(&s, NULL);
+    const struct n2net_stats *st = n2net_get_stats(s.h[0].n);
+    uint32_t i, j, k, len, off;
+
+    for (i = 0; i < 6; i++) {
+        len = make_udp(4000, i);
+        for (j = 0; j < 3; j++) {
+            NOTHING(u);
+            piece(&s, i, at[order[i][j]], at[order[i][j] + 1], len);
+            sim_run(&s, 1);
+        }
+        CHECK(got_udp(u, 4000, i));
+        NOTHING(u);
+        frag_idle(&s);
+    }
+    /* the longest there is, in 45 and in 119 pieces: forwards, backwards, from the middle */
+    for (i = 0; i < 2; i++) {
+        for (j = 0; j < 3; j++) {
+            uint32_t n;
+            len = make_udp(65507, j);
+            n = (len + sizes[i] - 1) / sizes[i];
+            for (k = 0; k < n; k++) {
+                off = (j == 0 ? k : j == 1 ? n - 1 - k : (k + n / 2) % n) * sizes[i];
+                piece(&s, 100 + j, off, min32(off + sizes[i], len), len);
+                sim_run(&s, 1);
+            }
+            CHECK(got_udp(u, 65507, j));
+            NOTHING(u);
+            frag_idle(&s);
+        }
+    }
+    EQ(st->ip_reassembled, 1 + 6 + 6);
+    EQ(st->ip_frags, 2 + 18 + 3 * 45 + 3 * 119);
+    EQ(st->ip_frag_dropped + st->ip_frag_overlaps + st->ip_frag_timeouts + st->ip_frag_evicted, 0);
+    n2net_close(u);
+    sim_free(&s);
+}
+
+static void t_frag_mixed(void)
+{
+    struct sim s;
+    struct n2net_sock *u = frag_setup(&s, NULL);
+    const struct n2net_stats *st = n2net_get_stats(s.h[0].n);
+    static uint8_t other[5][2008], in[2000];
+    uint32_t i, len;
+
+    /* the same identification: only source, destination and protocol tell them apart */
+    for (i = 0; i < 5; i++) {
+        uint32_t src = i == 1 ? N2NET_IP(10, 0, 0, 3) : IP_B, dst = i == 2 ? IP_A | 255 : IP_A;
+        memset(whole, (int)('a' + i), 2000);
+        memcpy(in, whole, 2000);
+        if (i == 3) echo_request(other[i], 2008);
+        else udp_bytes(other[i], src, 9, dst, 7, in, 2000);
+    }
+    for (i = 0; i < 8; i++) {           /* first pieces of all, then the rest */
+        uint32_t k = i % 4, off = i < 4 ? 0 : 1000;
+        raw_frag(&s, k == 1 ? N2NET_IP(10, 0, 0, 3) : IP_B, k == 2 ? IP_A | 255 : IP_A, k == 3 ? PROTO_ICMP : PROTO_UDP,
+                 5, off, i < 4, other[k] + off, i < 4 ? 1000 : 1008);
+    }
+    raw_frag(&s, IP_B, IP_A, PROTO_UDP, 6, 1000, 0, other[4] + 1000, 1008);
+    raw_frag(&s, IP_B, IP_A, PROTO_UDP, 6, 0, 1, other[4], 1000);
+    peer.n = 0;
+    sim_run(&s, 2);
+    for (i = 0; i < 5; i++) {
+        if (i == 3) continue;
+        EQ(n2net_recvfrom(u, in, sizeof in, NULL, NULL), 2000);
+        EQ(in[0], 'a' + i);
+        EQ(memcmp(in, in + 1, 1999), 0);
+    }
+    NOTHING(u);
+    EQ(peer.n, 1);                      /* the answer to the ping */
+    EQ(peer.f[0][34], 0);
+    frag_idle(&s);
+
+    /* a whole datagram with the key of an incomplete one leaves it alone (RFC 6864 4) */
+    len = make_udp(4000, 1);
+    piece(&s, 7, 0, 1480, len);
+    raw_frag(&s, IP_B, IP_A, PROTO_UDP, 7, 0, 0, other[4], 0 + udp_bytes(other[4], IP_B, 9, IP_A, 7, in, 500));
+    piece(&s, 7, 1480, 2960, len);
+    piece(&s, 7, 2960, len, len);
+    sim_run(&s, 1);
+    EQ(n2net_recvfrom(u, in, sizeof in, NULL, NULL), 500);
+    CHECK(got_udp(u, 4000, 1));
+    frag_idle(&s);
+
+    /* every piece twice: once delivered. The last copy comes after that: it waits for a rest that will not come. */
+    for (i = 0; i < 6; i++) piece(&s, 8, i / 2 * 1480, min32((i / 2 + 1) * 1480, len), len);
+    sim_run(&s, 1);
+    CHECK(got_udp(u, 4000, 1));
+    NOTHING(u);
+    CHECK(s.h[0].n->frag_cost > 0);
+    sim_run(&s, 61000);
+    frag_idle(&s);
+    EQ(st->ip_frag_overlaps, 0);
+
+    /* options in every piece: only the data counts, and the header that remains is the first one's */
+    raw_opts = 8;
+    len = make_udp(3000, 2);
+    for (i = 0; i < 3; i++) piece(&s, 9, (2 - i) * 1448, min32((3 - i) * 1448, len), len);
+    sim_run(&s, 1);
+    CHECK(got_udp(u, 3000, 2));
+    /* with them a datagram of the longest data has too long a header: there is no such thing */
+    raw_pieces(&s, PROTO_UDP, 10, whole, make_udp(65507, 2), 1448);
+    sim_run(&s, 1);
+    NOTHING(u);
+    raw_opts = 0;
+    frag_idle(&s);
+    n2net_close(u);
+    sim_free(&s);
+}
+
+static void t_frag_timeout(void)
+{
+    struct sim s;
+    struct n2net_sock *u = frag_setup(&s, NULL);
+    struct n2net *n = s.h[0].n;
+    const struct n2net_stats *st = n2net_get_stats(n);
+    const uint8_t *f = peer.f[0];
+    uint32_t len = make_udp(4000, 1), i;
+
+    /* not the first piece: silence. (No ARP entry exists yet: the only timer is ours.) */
+    EQ(n2net_next_timeout(n), N2NET_NEVER);
+    piece(&s, 1, 1480, 2960, len);
+    sim_step(&s, s.now + 1);
+    EQ(n2net_next_timeout(n), FRAG_TIMEOUT_MS);
+    sim_run(&s, 59900);
+    CHECK(s.h[0].live > idle_bytes + 1480);
+    sim_run(&s, 200);
+    frag_idle(&s);
+    EQ(peer.n, 0);
+    EQ(st->ip_frag_timeouts, 1);
+    EQ(n2net_next_timeout(n), N2NET_NEVER);
+    /* the first piece: its sender hears about it, once */
+    piece(&s, 2, 0, 1480, len);
+    sim_run(&s, 59900);
+    EQ(peer.n, 0);
+    sim_run(&s, 200);
+    EQ(peer.n, 1);
+    EQ(peer.len[0], 34 + 8 + 28);
+    EQ(f[23], PROTO_ICMP);
+    EQ(f[34], 11);
+    EQ(f[35], 1);
+    EQ(n2n_fold(n2n_sum(0, f + 34, 36)), 0);
+    EQ(get16(f + 42 + 4), 2);                   /* it quotes the packet */
+    EQ(get16(f + 42 + 6), 0x2000);
+    EQ(get32(f + 42 + 12), IP_B);
+    CHECK(memcmp(f + 62, whole, 8) == 0);
+    frag_idle(&s);
+    peer.n = 0;
+    sim_run(&s, 600000);
+    EQ(peer.n, 0);
+    EQ(n2net_next_timeout(n), N2NET_NEVER);
+    /* more pieces do not buy more time */
+    for (i = 0; i < 3; i++) {
+        piece(&s, 3, i * 480, i * 480 + 480, len);
+        sim_run(&s, 20000);
+    }
+    sim_run(&s, 100);
+    frag_idle(&s);
+    piece(&s, 3, 1440, 2920, len);
+    piece(&s, 3, 2920, len, len);
+    sim_run(&s, 100);
+    NOTHING(u);
+    sim_run(&s, 61000);
+    /* never about an ICMP error, a broadcast */
+    peer.n = 0;
+    memset(whole, 0, 100);
+    whole[0] = 3;
+    raw_frag(&s, IP_B, IP_A, PROTO_ICMP, 4, 0, 1, whole, 80);
+    raw_frag(&s, IP_B, IP_A | 255, PROTO_UDP, 4, 0, 1, whole, 80);
+    sim_run(&s, 61000);
+    EQ(peer.n, 0);
+    EQ(st->ip_frag_timeouts, 6);
+    frag_idle(&s);
+    n2net_close(u);
+    sim_free(&s);
+}
+
+/* What is above IP, when a datagram exceeds a frame. */
+static void t_frag_consumers(void)
+{
+    struct sim s;
+    struct tseg g;
+    struct n2net_sock *a = peer_connect(&s, &g, 1000, 60000, NULL), *u;
+    struct n2net *n = s.h[0].n;
+    static uint8_t data[5000], in[5000];
+    const uint8_t *f = peer.f[0];
+    uint32_t i, len;
+
+    for (i = 0; i < sizeof data; i++) data[i] = pattern(3, i);
+    len = tcp_bytes(whole, g.sport, ACKF, 1001, g.seq, 60000, data, 5000);
+    raw_pieces(&s, PROTO_TCP, 1, whole, len, 1480);
+    CHECK(next_seg(&s, &g, 100));
+    EQ(g.ack, 1001 + 5000);
+    EQ(n2net_recvfrom(a, in, sizeof in, NULL, NULL), 5000);
+    CHECK(memcmp(data, in, 5000) == 0);
+    n2net_close(a);
+    sim_run(&s, 10);
+
+    peer.n = 0;                         /* ping -s 4000: what fits in a frame comes back */
+    echo_request(whole, 4008);
+    raw_pieces(&s, PROTO_ICMP, 2, whole, 4008, 1480);
+    sim_run(&s, 10);
+    EQ(peer.n, 1);
+    EQ(peer.len[0], 1514);
+    EQ(f[34], 0);
+    EQ(n2n_fold(n2n_sum(0, f + 34, 1480)), 0);
+    CHECK(memcmp(f + 38, whole + 4, 1476) == 0);
+
+    peer.n = 0;                         /* a closed port: the error quotes the header of the whole */
+    raw_pieces(&s, PROTO_UDP, 3, whole, make_udp(3000, 1), 1480);
+    sim_run(&s, 10);
+    EQ(peer.n, 1);
+    EQ(f[34], 3);
+    EQ(f[35], 3);
+    EQ(get16(f + 44), 3028);
+    EQ(get16(f + 48), 0);
+    EQ(n2n_fold(n2n_sum(0, f + 42, 20)), 0);
+    CHECK(memcmp(f + 62, whole, 8) == 0);
+    peer.n = 0;                         /* an unknown protocol: one error for all the pieces, and nothing kept */
+    raw_pieces(&s, 99, 4, whole, 4000, 1480);
+    sim_run(&s, 10);
+    EQ(peer.n, 1);
+    EQ(f[34], 3);
+    EQ(f[35], 2);
+    EQ(n->frag_cost, 0);
+
+    /* a datagram longer than the queue of a socket: whole if the queue is empty, else lost whole */
+    EQ(n2net_open(n, N2NET_DGRAM, &u), 0);
+    EQ(n2net_bind(u, 0, 7), 0);
+    for (i = 0; i < 4; i++) raw_pieces(&s, PROTO_UDP, 10 + i, whole, make_udp(65507, i), 1480);
+    sim_run(&s, 1);
+    CHECK(s.h[0].live < 80000);
+    CHECK(got_udp(u, 65507, 0));
+    NOTHING(u);
+    raw_udp(&s, IP_B, 9, IP_A, 7, data, 10);
+    raw_pieces(&s, PROTO_UDP, 20, whole, make_udp(65507, 1), 1480);
+    raw_pieces(&s, PROTO_UDP, 21, whole, make_udp(30000, 2), 1480);
+    sim_run(&s, 1);
+    EQ(n2net_recvfrom(u, in, 5000, NULL, NULL), 10);
+    EQ(n2net_recvfrom(u, in, 5000, NULL, NULL), 5000);  /* cut to the caller's buffer: the rest is gone */
+    for (i = 0; i < 5000; i++) CHECK(in[i] == pattern(2, i));
+    NOTHING(u);
+    EQ(n->frag_cost, 0);
+    n2net_close(u);
+    sim_free(&s);
+}
+
+static void t_frag_no_memory(void)
+{
+    struct n2net_config c;
+    struct sim s;
+    struct n2net_sock *u;
+    uint32_t k, len;
+
+    /* table, three pieces, the whole, the copy in the queue: at most that datagram is lost */
+    for (k = 1; k <= 7; k++) {
+        u = peer_setup(&s, NULL);
+        n2net_close(u);
+        EQ(n2net_open(s.h[0].n, N2NET_DGRAM, &u), 0);
+        EQ(n2net_bind(u, 0, 7), 0);
+        sim_run(&s, 1);
+        len = make_udp(4000, k);
+        s.h[0].fail_at = k;
+        raw_pieces(&s, PROTO_UDP, 1, whole, len, 1480);
+        sim_run(&s, 1);
+        if (k == 7) CHECK(got_udp(u, 4000, k));
+        NOTHING(u);
+        s.h[0].fail_at = 0;
+        raw_pieces(&s, PROTO_UDP, 2, whole, make_udp(4000, 9), 1480);
+        sim_run(&s, 1);
+        CHECK(got_udp(u, 4000, 9));
+        /* a piece lost for lack of memory is like one lost on the way: its copy completes the rest */
+        if (k >= 1 && k <= 4) {
+            uint32_t at = k <= 2 ? 0 : (k - 2) * 1480;
+            make_udp(4000, k);
+            piece(&s, 1, at, min32(at + 1480, len), len);
+            sim_run(&s, 1);
+            CHECK(got_udp(u, 4000, k));
+        }
+        EQ(s.h[0].n->frag_cost, 0);
+        n2net_close(u);
+        sim_free(&s);
+    }
+    /* incomplete ones when the address changes, and at the end */
+    u = frag_setup(&s, NULL);
+    len = make_udp(4000, 1);
+    piece(&s, 1, 0, 1480, len);
+    piece(&s, 2, 1480, 2960, len);
+    sim_run(&s, 1);
+    CHECK(s.h[0].n->frag_cost > 3000);
+    n2net_set_static(s.h[0].n, N2NET_IP(10, 0, 0, 7), 0xffffff00u, 0, 0);
+    frag_idle(&s);
+    n2net_set_static(s.h[0].n, IP_A, 0xffffff00u, 0, 0);
+    piece(&s, 1, 0, 1480, len);
+    sim_run(&s, 1);
+    n2net_close(u);
+    sim_free(&s);
+    /* switched off: as it always was */
+    n2net_default_config(&c);
+    c.ip_frag_bytes = 0;
+    u = peer_setup(&s, &c);
+    n2net_close(u);
+    raw_pieces(&s, PROTO_UDP, 1, whole, len, 1480);
+    sim_run(&s, 1);
+    EQ(n2net_get_stats(s.h[0].n)->rx_dropped, 3);
+    CHECK(s.h[0].n->frag == NULL);
+    sim_free(&s);
+}
+
+/* Overlaps and contradictions: the datagram is lost, late pieces included, in silence. */
+static void t_frag_overlap(void)
+{
+    /* what is there first, then what does not go with it: from, to, is it the last one? */
+    static const struct { uint32_t a, b; int last; uint32_t c, d; int last2; } cases[] = {
+        { 1600, 2400, 0, 1200, 1608, 0 },       /* 8 bytes at its front */
+        { 1600, 2400, 0, 2392, 3000, 0 },       /* and at its back */
+        { 1600, 2400, 0, 1800, 1808, 0 },       /* inside */
+        { 1600, 2400, 0, 1592, 2408, 0 },       /* around */
+        { 1600, 2400, 0, 1600, 2392, 0 }, { 1600, 2400, 0, 1600, 2408, 0 }, { 1600, 2400, 0, 1608, 2400, 0 },
+        { 1600, 2400, 0, 1600, 2400, 1 },       /* the same bytes, but now they are the last */
+        { 0, 800, 0, 0, 8, 0 },                 /* another transport header */
+        { 2960, 4008, 1, 2960, 3960, 1 },       /* two ends */
+        { 2960, 4008, 1, 1480, 2000, 1 }, { 1480, 2000, 1, 2960, 4008, 1 },
+        { 2960, 4008, 1, 4008, 4408, 0 },       /* data beyond the end, after it and before it */
+        { 4008, 4408, 0, 2960, 4008, 1 }, { 1480, 2000, 1, 2960, 3600, 0 },
+    };
+    struct sim s;
+    struct n2net_sock *u = frag_setup(&s, NULL);
+    const struct n2net_stats *st = n2net_get_stats(s.h[0].n);
+    enum { N = sizeof cases / sizeof *cases };
+    uint32_t i, len;
+
+    for (i = 0; i <= N; i++) {
+        make_udp(5000, i);
+        len = make_udp(4000, i);
+        if (i < N) {
+            raw_frag(&s, IP_B, IP_A, PROTO_UDP, i, cases[i].a, !cases[i].last, whole + cases[i].a, cases[i].b - cases[i].a);
+            raw_frag(&s, IP_B, IP_A, PROTO_UDP, i, cases[i].c, !cases[i].last2, whole + cases[i].c, cases[i].d - cases[i].c);
+        } else {                                /* the same place, one byte different */
+            piece(&s, i, 1480, 2960, len);
+            whole[2959] ^= 1;
+            piece(&s, i, 1480, 2960, len);
+            whole[2959] ^= 1;
+        }
+        sim_run(&s, 1);
+        EQ(st->ip_frag_overlaps, i + 1);
+        EQ(s.h[0].live, idle_bytes);            /* only the slot is taken */
+        raw_pieces(&s, PROTO_UDP, i, whole, len, 1480);         /* the honest one, too late */
+        sim_run(&s, 1);
+        NOTHING(u);
+        EQ(s.h[0].live, idle_bytes);
+        raw_pieces(&s, PROTO_UDP, 1000 + i, whole, len, 1480);  /* the next one is not affected */
+        sim_run(&s, 1);
+        CHECK(got_udp(u, 4000, i));
+    }
+    sim_run(&s, 61000);
+    EQ(peer.n, 0);
+    frag_idle(&s);
+    raw_pieces(&s, PROTO_UDP, 0, whole, make_udp(4000, 1), 1480);       /* the tombstones are gone */
+    sim_run(&s, 1);
+    CHECK(got_udp(u, 4000, 1));
+    n2net_close(u);
+    sim_free(&s);
+}
+
+/* What no correct sender sends takes no slot and gets no answer. */
+static void t_frag_malformed(void)
+{
+    static const struct { uint32_t proto, off, len; int more; } cases[] = {
+        { PROTO_UDP, 0, 0, 1 }, { PROTO_UDP, 80, 0, 1 }, { PROTO_UDP, 80, 0, 0 },       /* nothing in it */
+        { PROTO_UDP, 0, 12, 1 }, { PROTO_UDP, 80, 1, 1 }, { PROTO_UDP, 80, 1479, 1 },   /* not a multiple of 8 */
+        { PROTO_UDP, 65528, 8, 0 }, { PROTO_UDP, 65528, 7, 0 },                         /* past 65535 */
+        { PROTO_ICMP, 65528, 1480, 1 }, { PROTO_UDP, 65512, 4, 0 }, { PROTO_UDP, 64800, 720, 0 },
+        { PROTO_TCP, 0, 16, 1 }, { PROTO_TCP, 0, 8, 1 }, { PROTO_TCP, 8, 1000, 1 }, { PROTO_TCP, 8, 12, 0 },
+        { 99, 80, 80, 1 },
+    };
+    struct sim s;
+    struct n2net_sock *u = frag_setup(&s, NULL);
+    const struct n2net_stats *st = n2net_get_stats(s.h[0].n);
+    uint32_t i, d = st->rx_dropped;
+
+    tcp_bytes(whole, 99, SYN, 7, 0, 100, NULL, 0);
+    for (i = 0; i < sizeof cases / sizeof *cases; i++) {
+        raw_frag(&s, IP_B, IP_A, cases[i].proto, i, cases[i].off, cases[i].more, whole, cases[i].len);
+        sim_run(&s, 1);
+        frag_idle(&s);
+        EQ(st->ip_frag_dropped, i + 1);
+        EQ(st->rx_dropped, d + i + 1);
+    }
+    /* not for us, or before there is an address */
+    raw_frag(&s, IP_B, N2NET_IP(10, 0, 0, 77), PROTO_UDP, 1, 0, 1, whole, 80);
+    raw_frag(&s, N2NET_LOOPBACK, IP_A, PROTO_UDP, 1, 0, 1, whole, 80);
+    sim_run(&s, 1);
+    frag_idle(&s);
+    n2net_set_static(s.h[0].n, 0, 0, 0, 0);
+    raw_frag(&s, IP_B, BROADCAST, PROTO_UDP, 1, 0, 1, whole, 80);
+    sim_run(&s, 1);
+    frag_idle(&s);
+    n2net_dhcp_start(s.h[0].n);         /* now it listens, but not to pieces */
+    raw_frag(&s, IP_B, BROADCAST, PROTO_UDP, 1, 0, 1, whole, 80);
+    sim_run(&s, 1);
+    frag_idle(&s);
+    EQ(peer.n, 1);                      /* its own DISCOVER */
+    /* the last place there is */
+    n2net_set_static(s.h[0].n, IP_A, 0xffffff00u, 0, 0);
+    raw_frag(&s, IP_B, IP_A, PROTO_UDP, 1, 65504, 0, whole, 11);
+    sim_run(&s, 1);
+    EQ(s.h[0].n->frag_cost, 31 + PKT_COST);
+    n2net_close(u);
+    sim_free(&s);
+}
+
+static void t_frag_limits(void)
+{
+    struct sim s;
+    struct n2net_config c;
+    struct n2net_sock *u = frag_setup(&s, NULL), *l, *k;
+    const struct n2net_stats *st = n2net_get_stats(s.h[0].n);
+    const size_t table = FRAG_SLOTS * sizeof(struct frag);
+    size_t before;
+    uint32_t i, j, len;
+
+    /* one more datagram than there are slots: the oldest makes room (not that in the first slot,
+     * which has been used again) */
+    len = make_udp(2000, 1);
+    piece(&s, 99, 0, 1480, len);
+    piece(&s, 0, 0, 1480, len);
+    piece(&s, 99, 1480, len, len);
+    sim_run(&s, 5);
+    CHECK(got_udp(u, 2000, 1));
+    for (i = 1; i <= FRAG_SLOTS; i++) {
+        piece(&s, i, 0, 1480, len);
+        sim_run(&s, 5);
+    }
+    EQ(st->ip_frag_evicted, 1);
+    for (i = 1; i <= FRAG_SLOTS; i++) {
+        piece(&s, i, 1480, len, len);
+        sim_run(&s, 1);
+        CHECK(got_udp(u, 2000, 1));
+    }
+    frag_idle(&s);
+
+    /* 128 pieces and not one more */
+    for (i = 0; i < FRAG_PIECES + 1; i++) raw_frag(&s, IP_B, IP_A, PROTO_UDP, 50, 8 * i, 1, whole, 8);
+    sim_run(&s, 1);
+    EQ(st->ip_frag_overlaps, 1);
+    EQ(s.h[0].n->frag_cost, 0);
+    len = make_udp(FRAG_PIECES * 8 - 8, 2);
+    raw_pieces(&s, PROTO_UDP, 51, whole, len, 8);
+    sim_run(&s, 1);
+    CHECK(got_udp(u, FRAG_PIECES * 8 - 8, 2));
+
+    /* A flood from many sources: full first pieces, tiny ones, middles. The limit holds, as the
+     * allocator sees it (the header of each block is within PKT_COST), and the rest of the
+     * traffic goes on: a connection, whole datagrams, and one in pieces that arrive together. */
+    EQ(n2net_open(s.h[0].n, N2NET_STREAM, &l), 0);
+    EQ(n2net_bind(l, 0, 99), 0);
+    EQ(n2net_listen(l, 4), 0);
+    raw_tcp(&s, 99, SYN, 1000, 0, 60000, NULL, 0);
+    sim_run(&s, 1);
+    EQ(peer.n, 1);
+    raw_tcp(&s, 99, ACKF, 1001, get32(peer.f[0] + 38) + 1, 60000, NULL, 0);
+    sim_run(&s, 1);
+    EQ(n2net_accept(l, &k, NULL, NULL), 0);
+    peer.n = 0;
+    raw_tcp(&s, 99, ACKF, 1001, k->snd_una, 60000, "x", 1);     /* the ring appears before we count */
+    sim_run(&s, 100);
+    before = s.h[0].live;
+    s.h[0].peak = 0;
+    for (i = 0; i < 10000; i++) {
+        static const uint32_t lens[] = { 1480, 8, 1480, 720 };
+        memset(whole, (int)i, 1480);
+        raw_frag(&s, N2NET_IP(192, 168, i >> 8, i), IP_A, i % 5 ? PROTO_UDP : PROTO_ICMP, i * 7, i % 3 * 1480, 1, whole, lens[i % 4]);
+        if (i % 100 == 0) {
+            uint8_t b[4];
+            len = make_udp(4000, i);
+            raw_pieces(&s, PROTO_UDP, 1000 + i, whole, len, 1480);
+            raw_udp(&s, IP_B, 9, IP_A, 7, (const uint8_t *)"hello", 5);
+            raw_tcp(&s, 99, ACKF, 1002 + i / 100, k->snd_una, 60000, "y", 1);
+            sim_run(&s, 1);
+            CHECK(got_udp(u, 4000, i));
+            EQ(n2net_recvfrom(u, b, 4, NULL, NULL), 4);
+            EQ(n2net_recvfrom(k, b, 4, NULL, NULL), i ? 1 : 2);
+        }
+        if (s.h[0].n->frag_cost > s.h[0].n->cfg.ip_frag_bytes) break;
+    }
+    EQ(i, 10000);
+    CHECK(s.h[0].peak <= before + s.h[0].n->cfg.ip_frag_bytes + 2 * 4100);      /* + the whole one, twice */
+    CHECK(s.h[0].live > before);
+    sim_run(&s, 61000);
+    EQ(s.h[0].live, before);
+    EQ(s.h[0].n->frag_cost, 0);
+    n2net_close(k);
+    n2net_close(l);
+    n2net_close(u);
+    sim_free(&s);
+
+    /* Floods that fill the memory before the slots: long datagrams that never end */
+    n2net_default_config(&c);
+    for (j = 0; j < 2; j++) {
+        c.ip_frag_bytes = j ? 1 : 100000;       /* 1 is raised to 8192 */
+        u = frag_setup(&s, &c);
+        st = n2net_get_stats(s.h[0].n);
+        s.h[0].peak = 0;
+        make_udp(1473, 5);
+        piece(&s, 200, 0, 1000, 1481);          /* a tombstone: holds nothing, so making room spares it */
+        piece(&s, 200, 992, 1481, 1481);
+        for (i = 0; i < 3000; i++) {
+            raw_frag(&s, IP_B, IP_A, PROTO_UDP, i % 3, i / 3 % 40 * 1480, 1, whole, 1480);
+            sim_run(&s, 1);
+            CHECK(s.h[0].n->frag_cost <= s.h[0].n->cfg.ip_frag_bytes);
+        }
+        CHECK(s.h[0].peak <= idle_bytes + s.h[0].n->cfg.ip_frag_bytes);
+        CHECK(idle_bytes >= table);
+        CHECK(st->ip_frag_evicted > 0);
+        raw_pieces(&s, PROTO_UDP, 200, whole, make_udp(1473, 5), 1480);
+        sim_run(&s, 1);
+        NOTHING(u);
+        /* more than the limit all by itself: lost, alone */
+        sim_run(&s, 61000);
+        frag_idle(&s);
+        if (j) {
+            i = st->ip_frag_overlaps;
+            raw_pieces(&s, PROTO_UDP, 100, whole, make_udp(9000, 1), 1480);
+            raw_pieces(&s, PROTO_UDP, 101, whole, make_udp(7000, 2), 1480);
+            sim_run(&s, 1);
+            EQ(st->ip_frag_overlaps, i + 1);
+            CHECK(got_udp(u, 7000, 2));
+            NOTHING(u);
+        }
+        n2net_close(u);
+        sim_free(&s);
+    }
+}
+
+/* n2net_peek: any part of the first datagram, without taking it. */
+static void t_peek(void)
+{
+    struct sim s;
+    struct n2net_sock *u = frag_setup(&s, NULL);
+    static uint8_t in[65535];
+    uint32_t i;
+
+    EQ(n2net_peek(u, 0, in, 10), 0);
+    raw_pieces(&s, PROTO_UDP, 1, whole, make_udp(65507, 4), 1480);
+    sim_run(&s, 1);
+    raw_udp(&s, IP_B, 9, IP_A, 7, in, 0);
+    sim_run(&s, 1);
+    EQ(n2net_peek(u, 65507, in, 1), 0);
+    EQ(n2net_peek(u, 0xffffffffu, in, 1), 0);
+    EQ(n2net_peek(u, 65506, in, 4096), 1);
+    EQ(in[0], pattern(4, 65506));
+    EQ(n2net_peek(u, 4096, in, 4096), 4096);
+    for (i = 0; i < 4096; i++) CHECK(in[i] == pattern(4, 4096 + i));
+    CHECK(got_udp(u, 65507, 4));
+    n2net_close(u);
+    sim_free(&s);
+}
+
+/* A second opinion on what frag_input() decides: random pieces, most of them quarrelling over the same few
+ * bytes, against a model that works byte by byte and shares no code with it. */
+#define M_IDS 48
+#define M_MAX 66000
+struct mpiece { uint32_t off, len, more, key, hl; };     /* key: which of two contents */
+struct mslot { int used, dead; uint32_t began, serial, id, n, end, cost; struct mpiece p[FRAG_PIECES]; };
+static struct mslot model[FRAG_SLOTS];
+
+static struct mslot *m_oldest(const struct mslot *not, int with_pieces)
+{
+    struct mslot *m, *best = NULL;
+    for (m = model; m < model + FRAG_SLOTS; m++)
+        if (m->used && m != not && (!with_pieces || m->n) && (!best || m->serial < best->serial)) best = m;
+    return best;
+}
+
+/* 1 = it completed the datagram, which is in out[], *len bytes. */
+static int m_piece(uint32_t id, struct mpiece k, uint32_t now, uint32_t limit, uint8_t *out, uint32_t *len)
+{
+    static uint16_t owner[M_MAX];
+    static uint32_t serial;
+    struct mslot *m, *mine = NULL, *unused = NULL;
+    uint32_t i, j, all, hl = 0;
+
+    if (!k.len || (k.more && k.len % 8) || k.off + k.len > 65515) return 0;
+    for (m = model; m < model + FRAG_SLOTS; m++) {
+        if (m->used && m->id == id) mine = m;
+        if (!m->used) unused = m;
+    }
+    if (!mine) {
+        mine = unused ? unused : m_oldest(NULL, 0);
+        memset(mine, 0, sizeof *mine);
+        mine->used = 1;
+        mine->id = id;
+        mine->began = now;
+        mine->serial = ++serial;
+    }
+    if (mine->dead) return 0;
+    memset(owner, 0, sizeof owner);
+    for (i = 0; i < mine->n; i++)
+        for (j = 0; j < mine->p[i].len; j++) owner[mine->p[i].off + j] = (uint16_t)(i + 1);
+    for (i = 0; i < mine->n; i++) {
+        const struct mpiece *o = &mine->p[i];
+        if (o->off == k.off && o->len == k.len && o->more == k.more && o->key == k.key) return 0;
+    }
+    for (j = 0; j < k.len; j++) if (owner[k.off + j]) mine->dead = 1;
+    if (!k.more)
+        for (j = k.off + k.len; j < M_MAX; j++) if (owner[j]) mine->dead = 1;
+    if (mine->end && k.off + k.len > mine->end) mine->dead = 1;
+    if (mine->n == FRAG_PIECES) mine->dead = 1;
+    while (!mine->dead) {
+        for (all = 0, m = model; m < model + FRAG_SLOTS; m++) if (m->used) all += m->cost;
+        if (all + k.hl + k.len + PKT_COST <= limit) break;
+        m = m_oldest(mine, 1);
+        if (!m) mine->dead = 1;
+        else m->used = 0;
+    }
+    if (mine->dead) {
+        mine->n = mine->cost = mine->end = 0;
+        return 0;
+    }
+    mine->p[mine->n++] = k;
+    mine->cost += k.hl + k.len + PKT_COST;
+    if (!k.more) mine->end = k.off + k.len;
+    for (j = 0; j < k.len; j++) owner[k.off + j] = (uint16_t)mine->n;
+    if (!mine->end) return 0;
+    for (j = 0; j < mine->end; j++) {
+        if (!owner[j]) return 0;
+        out[j] = pattern(mine->p[owner[j] - 1].key, j);
+        if (!j) hl = mine->p[owner[j] - 1].hl;
+    }
+    out[0] = (uint8_t)mine->p[owner[0] - 1].key;        /* instead of the header, whose it is */
+    *len = mine->end;
+    mine->used = 0;
+    return hl + mine->end <= 65535;
+}
+
+static void m_expire(uint32_t now, uint32_t age)
+{
+    uint32_t j;
+    for (j = 0; j < FRAG_SLOTS; j++)
+        if (model[j].used && now - model[j].began >= age) model[j].used = 0;
+}
+
+static void t_frag_model(void)
+{
+    static uint8_t out[M_MAX], d[M_MAX], in[65535];
+    struct sim s;
+    struct n2net_config c;
+    struct n2net_sock *u;
+    struct n2net *n;
+    const struct n2net_stats *st;
+    uint32_t round, i, j, len = 0, whole_ones = 0, delivered = 0, longest = 0, turn = 0, open;
+
+    n2net_default_config(&c);
+    for (round = 0; round < 6; round++) {
+        uint32_t ids = round % 2 ? M_IDS : 6, span = round < 2 ? 5 : round < 4 ? 12 : 0x2000, rounds = quick ? 6000 : 40000;
+        c.ip_frag_bytes = round == 2 || round >= 4 ? 196608 : 8192;
+        u = frag_setup(&s, &c);
+        n = s.h[0].n;
+        st = n2net_get_stats(n);
+        memset(model, 0, sizeof model);
+        s.rng = 1000 + round;
+        for (i = 0; i < rounds && !failures; i++) {
+            struct mpiece k;
+            uint32_t id = rnd(&s) % ids, before = st->ip_reassembled, r, ulen;
+            k.key = rnd(&s) % 40 == 0;
+            k.off = rnd(&s) % span * 8;
+            k.len = rnd(&s) % 30 ? 8 * (1 + rnd(&s) % (span > 12 ? 180 : 3)) : rnd(&s) % 40;
+            k.more = rnd(&s) % 6 != 0;
+            if (span > 12 && rnd(&s) % 2) {     /* or nothing so long would ever be whole */
+                k.off = turn++ * 7 % 46 * 1440;
+                k.len = 1440;
+                k.more = k.off < 45 * 1440;
+                if (!k.more) k.len = 715;
+                id = M_IDS;
+            }
+            if (!k.off) k.more = 1;             /* or it is no piece, but a whole datagram */
+            raw_opts = rnd(&s) % 8 ? 0 : 4 * (rnd(&s) % 6);
+            for (j = 0; j < k.len; j++) d[j] = pattern(k.key, k.off + j);
+            ulen = k.key ? 40 : span > 12 ? 65515 : 24;
+            if (k.off == 0 && k.len >= 8) {     /* no checksum; what is beyond the length does not count */
+                put16(d, 9);
+                put16(d + 2, 7);
+                put16(d + 4, ulen);
+                put16(d + 6, 0);
+            }
+            k.hl = 20 + raw_opts;
+            /* at one and the same moment, sim_step gives frames before it runs the timers */
+            m_expire(s.now, FRAG_TIMEOUT_MS + 1);
+            r = (uint32_t)m_piece(id, k, s.now, n->cfg.ip_frag_bytes, out, &len);
+            m_expire(s.now, FRAG_TIMEOUT_MS);
+            raw_frag(&s, IP_B, IP_A, PROTO_UDP, id, k.off, (int)k.more, d, k.len);
+            sim_run(&s, 1);
+            whole_ones += r;
+            if (r) {                            /* the first piece says how long it is */
+                ulen = out[0] ? 40 : span > 12 ? 65515 : 24;
+                if (ulen <= len) {
+                    delivered++;
+                    longest = max32(longest, ulen);
+                    EQ(n2net_recvfrom(u, in, sizeof in, NULL, NULL), ulen - 8);
+                    EQ(memcmp(in, out + 8, ulen - 8), 0);
+                }
+            }
+            NOTHING(u);
+            EQ(st->ip_reassembled - before, r);
+            for (open = j = 0; j < FRAG_SLOTS; j++) {
+                const struct frag *f = &n->frag[j];
+                uint32_t m, found = 0;
+                if (f->state == FRAG_FREE) continue;
+                open++;
+                for (m = 0; m < FRAG_SLOTS; m++)
+                    if (model[m].used && model[m].id == f->id)
+                        found = model[m].dead == (f->state == FRAG_DEAD) && model[m].n == f->count &&
+                                model[m].cost == f->cost && model[m].end == f->end;
+                CHECK(found);
+            }
+            for (j = 0; j < FRAG_SLOTS; j++) open -= (uint32_t)model[j].used;
+            EQ(open, 0);
+            if (rnd(&s) % 500 == 0) sim_run(&s, rnd(&s) % 40000);
+        }
+        if (failures) printf("  round %u, piece %u\n", round, i);
+        raw_opts = 0;
+        n2net_close(u);
+        sim_free(&s);
+    }
+    CHECK(whole_ones > 100 && delivered > 100 && longest == 65515);
+    if (!quick) printf("  %u datagrams became whole\n", whole_ones);
+}
+
+/* Connections through a router with a small MTU: everything arrives in pieces. */
+static void t_frag_transfers(void)
+{
+    static const unsigned mtu[] = { 576, 68 }, loss[] = { 0, 10, 50, 100 };
+    static const unsigned pieces[][2] = { { 576, 1 }, { 576, 10 }, { 576, 30 }, { 68, 1 } };
+    struct n2net_stats st;
+    unsigned i, j;
+
+    for (i = 0; i < 2; i++) {
+        for (j = 0; j < 4; j++) {
+            struct link_cfg l = { 0 };
+            uint32_t size = quick ? 200000 : 1u << 20;
+            l.mtu = mtu[i];
+            l.loss = loss[j];
+            l.delay_ms = 5;
+            CHECK(transfer(400 + 10 * i + j, &l, NULL, size, size, 0, &st));
+            CHECK(st.ip_reassembled >= size / 1460);        /* every full segment came in pieces */
+            if (!loss[j]) EQ(st.tcp_retransmits + st.ip_frag_dropped, 0);
+            l.dup = 50;
+            l.reorder = 200;
+            l.jitter_ms = 30;
+            l.corrupt = loss[j] / 2;
+            CHECK(transfer(500 + 10 * i + j, &l, NULL, size / 2, size / 2, 0, &st));
+            CHECK(st.ip_reassembled >= size / 2 / 1460);
+            EQ(st.ip_frag_overlaps, 0);
+        }
+    }
+    for (i = 0; i < 4; i++) {           /* datagrams that never become whole */
+        struct link_cfg l = { 0 };
+        l.mtu = pieces[i][0];
+        l.piece_loss = pieces[i][1];
+        l.delay_ms = 5;
+        CHECK(transfer(600 + i, &l, NULL, 500000, 500000, 0, &st));
+        CHECK(st.ip_frag_timeouts > 0);
+    }
+}
+
+/* The same seed gives the same frames at the same times, whatever the link does. */
+static void t_deterministic(void)
+{
+    unsigned i, k;
+    for (i = 0; i < 4; i++) {
+        uint64_t h[2] = { 1, 1 };
+        struct link_cfg l = { 0 };
+        l.loss = l.dup = l.reorder = i ? 40 : 0;
+        l.jitter_ms = 30;
+        l.delay_ms = 5;
+        l.mtu = i == 2 ? 576 : i == 3 ? 68 : 0;
+        silent = 1;
+        for (k = 0; k < 2; k++) {
+            trace = &h[k];
+            CHECK(transfer(700 + i, &l, NULL, 200000, 100000, i == 3 ? 20 : 0, NULL));
+        }
+        trace = NULL;
+        silent = 0;
+        CHECK(h[0] != 1 && h[0] == h[1]);
+    }
+}
+
 /* ================================================================ DHCP and DNS */
 
 struct dhcpd { int offers, requests, nak_next, silent; uint32_t last_dst, lease; };
@@ -1580,6 +2607,59 @@ static void t_dns(void)
     sim_free(&s);
 }
 
+/* The resolver believes who knows its port and its identifier, 32 random bits. A piece needs only the 16 of the
+ * IP header, which are often a counter: whoever plants the end of an answer first would choose the address. An
+ * answer of the size we ask for (512 bytes) comes in pieces from no real network, so none is taken. */
+static void t_dns_pieces(void)
+{
+    struct sim s;
+    struct n2net_sock *a = peer_setup(&s, NULL), *u;
+    struct n2net *n = s.h[0].n;
+    uint8_t r[100], real[120], forged[120], in[100];
+    const uint8_t *m = peer.f[0] + 42;
+    uint32_t ip = 0, len, q, port, ttl;
+    int id;
+
+    n2net_close(a);
+    id = n2net_dns_start(n, "www.example");
+    sim_run(&s, 1);
+    EQ(peer.n, 1);
+    q = peer.len[0] - 42;                       /* 12 + 13 + 4 */
+    EQ(q, 29);
+    port = get16(peer.f[0] + 34);
+    memcpy(r, m, q);
+    r[2] = 0x81;
+    r[3] = 0x80;
+    put16(r + 6, 1);
+    memcpy(r + q, "\300\14\0\1\0\1\0\0\1\0\0\4\1\2\3\4", 16);
+    len = udp_bytes(real, IP_B, 53, IP_A, port, r, q + 16);
+    /* cut at 40: the alias, type and class stay in front; the time to live and the address are behind */
+    memcpy(forged, real, len);
+    memset(forged + len - 4, 6, 4);
+    for (ttl = 0; ttl < 65536; ttl++) {         /* what the forger can do without knowing anything secret */
+        put16(forged + 44, ttl);
+        if (n2n_fold(n2n_sum(n2n_pseudo(IP_B, IP_A, PROTO_UDP, len), forged, len)) == 0) break;
+    }
+    CHECK(ttl < 65536);
+    raw_frag(&s, IP_B, IP_A, PROTO_UDP, 77, 40, 0, forged + 40, len - 40);
+    raw_pieces(&s, PROTO_UDP, 77, real, len, 40);
+    sim_run(&s, 1);
+    EQ(n2net_dns_result(n, id, &ip), N2NET_EAGAIN);
+    raw_ip(&s, IP_B, IP_A, PROTO_UDP, real, len);
+    sim_run(&s, 1);
+    EQ(n2net_dns_result(n, id, &ip), 0);
+    EQ(ip, N2NET_IP(1, 2, 3, 4));
+    /* a program that asks by itself knows what it asked for */
+    EQ(n2net_open(n, N2NET_DGRAM, &u), 0);
+    EQ(n2net_bind(u, 0, 7), 0);
+    len = udp_bytes(real, IP_B, 53, IP_A, 7, r, 45);
+    raw_pieces(&s, PROTO_UDP, 78, real, len, 40);
+    sim_run(&s, 1);
+    EQ(n2net_recvfrom(u, in, sizeof in, NULL, NULL), 45);
+    n2net_close(u);
+    sim_free(&s);
+}
+
 static void t_arp(void)
 {
     struct sim s;
@@ -1621,12 +2701,114 @@ static void t_address_change(void)
     sim_free(&s);
 }
 
+/* ================================================================ bench */
+
+static int by_value(const void *a, const void *b)
+{
+    uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;
+    return x < y ? -1 : x > y;
+}
+
+static void bench_fragments(uint32_t size, uint32_t piece, unsigned loss)
+{
+    enum { COUNT = 200 };
+    static uint8_t d[65535], data[65535], in[65535];
+    struct link_cfg l = { 0 };
+    struct sim s;
+    struct n2net_sock *a = peer_setup(&s, NULL), *u;
+    uint32_t i, got = 0;
+
+    n2net_close(a);
+    EQ(n2net_open(s.h[0].n, N2NET_DGRAM, &u), 0);
+    EQ(n2net_bind(u, 0, 7), 0);
+    l.loss = loss;
+    l.delay_ms = 1;
+    s.link = l;
+    for (i = 0; i < size; i++) data[i] = pattern(size, i);
+    udp_bytes(d, IP_B, 9, IP_A, 7, data, size);
+    for (i = 0; i < COUNT; i++) {
+        raw_pieces(&s, PROTO_UDP, i, d, 8 + size, piece);
+        sim_run(&s, 10);
+        while (n2net_recvfrom(u, in, sizeof in, NULL, NULL) == (int)size) got += memcmp(in, data, size) == 0;
+    }
+    printf("  UDP %5u bytes in pieces of %4u, loss %4.1f%% of the pieces: %3u of %u datagrams delivered\n", size, piece,
+           loss / 10.0, got, COUNT);
+    n2net_close(u);
+    sim_free(&s);
+}
+
+static void bench(unsigned seeds)
+{
+    static const unsigned rtts[] = { 10, 40, 100 }, loss[] = { 0, 1, 10, 30, 50, 100 };
+    struct n2net_stats st;
+    uint64_t hash = 0xcbf29ce484222325u;
+    unsigned i, j, k;
+
+    test_name = "bench";
+    silent = 1;
+    printf("1 MiB one way, median of %u seeds (quartiles); counters: mean of the sender\n", seeds);
+    printf("  RTT ms  loss %%    time s                  KB/s  retransmits   fast  timeouts\n");
+    for (i = 0; i < sizeof rtts / sizeof *rtts; i++) {
+        for (j = 0; j < sizeof loss / sizeof *loss; j++) {
+            struct link_cfg l = { 0 };
+            uint32_t *ms = malloc(seeds * sizeof *ms), rx = 0, fast = 0, to = 0;
+            l.loss = loss[j];
+            l.delay_ms = rtts[i] / 2;
+            for (k = 0; k < seeds; k++) {
+                CHECK(transfer(9000 + k, &l, NULL, 1u << 20, 0, 0, &st));
+                ms[k] = took;
+                rx += st.tcp_retransmits;
+                fast += st.tcp_fast_retransmits;
+                to += st.tcp_timeouts;
+            }
+            qsort(ms, seeds, sizeof *ms, by_value);
+            printf("  %6u  %6.1f  %7.2f (%6.2f..%6.2f)  %6.0f  %11.1f  %5.1f  %8.1f\n", rtts[i], loss[j] / 10.0,
+                   (ms[(seeds - 1) / 2] + ms[seeds / 2]) / 2000.0, ms[seeds / 4] / 1000.0, ms[seeds * 3 / 4] / 1000.0,
+                   (1u << 20) / 1024.0 / ((ms[(seeds - 1) / 2] + ms[seeds / 2]) / 2000.0), rx / (double)seeds,
+                   fast / (double)seeds, to / (double)seeds);
+            free(ms);
+        }
+    }
+    trace = &hash;
+    for (i = 0; i < 2; i++) {
+        struct link_cfg l = { 0 };
+        l.delay_ms = 5 + 15 * i;
+        CHECK(transfer(1 + i, &l, NULL, 1u << 20, i << 20, 0, &st));
+    }
+    trace = NULL;
+    printf("every frame of two clean transfers, hashed: %016llx\n", (unsigned long long)hash);
+    bench_fragments(1000, 1480, 0);
+    bench_fragments(1473, 1480, 0);
+    bench_fragments(4000, 1480, 0);
+    bench_fragments(4000, 1480, 30);
+    bench_fragments(65507, 1480, 0);
+    bench_fragments(65507, 552, 0);
+}
+
 /* ================================================================ random */
+
+/* How often a segment may have to be sent through a router with a small MTU, so that a correct stack loses a
+ * connection of this many bytes less than once in 100000. One copy counts if the packet passes the link, every piece
+ * finds memory, so do the table and the whole datagram, and the ACK (never cut) comes back:
+ *     (1 - loss) (1 - corrupt) (1 - no_memory)^(pieces + 2)  x  (1 - loss) (1 - corrupt)
+ * With an MTU of 68 a full segment has 31 pieces, and for a receiver that takes a block for each, 2 % without memory
+ * alone makes that 1/0.98^33 = 1.9 copies on average. Thirteen, what tcp_retries allows by default, is then too few:
+ * with 19 % of loss besides, one connection in three ends (docs/reviews/net-reassembly.md). */
+static uint32_t copies_needed(const struct link_cfg *l, unsigned no_memory, uint32_t bytes)
+{
+    double pass = (1 - l->loss / 1000.0) * (1 - l->corrupt / 1000.0), good = pass * pass, lost;
+    uint32_t max = (l->mtu - 20) / 8 * 8, i, n;
+
+    for (i = 0; i < (1480 + max - 1) / max + 2; i++) good *= 1 - no_memory / 1000.0;
+    lost = bytes / 512.0 + 4;           /* segments, if they are small */
+    for (n = 0; lost > 1e-5; n++) lost *= 1 - good;
+    return n;
+}
 
 static void random_mode(uint64_t seed, unsigned count)
 {
     struct sim r;
-    unsigned i;
+    unsigned i, no_memory;
     test_name = "random";
     sim_init(&r, seed, NULL);
     for (i = 0; i < count; i++) {
@@ -1650,11 +2832,24 @@ static void random_mode(uint64_t seed, unsigned count)
         c.tcp_delack_ms = rnd(&r) % 200;
         ab = rnd(&r) % 300000;
         ba = rnd(&r) % 300000;
-        if (!transfer(sub, &l, &c, ab, ba, rnd(&r) % 4 ? 0 : 20, NULL)) {
+        no_memory = rnd(&r) % 4 ? 0 : 20;
+        if (!transfer(sub, &l, &c, ab, ba, no_memory, NULL)) {
             /* seven SYNs in a row, or thirteen copies of a segment, can get lost: not at these rates twice */
             printf("not ok random: case %u of seed %lu (loss %u reorder %u kbps %u)\n", i, (unsigned long)seed,
                    l.loss, l.reorder, l.kbps);
             failures++;
+        }
+        l.mtu = i % 4 == 1 ? 576 : i % 16 == 3 ? 68 : 0;
+        if (l.mtu) {            /* and the same once more, in pieces */
+            uint32_t copies = copies_needed(&l, no_memory, ab + ba);
+            CHECK(copies <= 61);                        /* tcp_retries goes up to 60 */
+            if (l.mtu == 68 && no_memory) c.tcp_retries = max32(c.tcp_retries, copies - 1);
+            if (!transfer(sub, &l, &c, ab, ba, no_memory, NULL)) {
+                printf("not ok random: case %u of seed %lu in pieces (loss %u reorder %u corrupt %u kbps %u mtu %u no_memory %u"
+                       " retries %u)\n", i, (unsigned long)seed, l.loss, l.reorder, l.corrupt, l.kbps, l.mtu, no_memory,
+                       c.tcp_retries);
+                failures++;
+            }
         }
         close_case(sub, l.loss, (int)(rnd(&r) % 2), (int)(rnd(&r) % 3), rnd(&r) % 400, rnd(&r) % 400, (int)(rnd(&r) % 2));
         if (i % 50 == 49) printf("  random: %u done, %d failures\n", i + 1, failures);
@@ -1669,9 +2864,12 @@ int main(int argc, char **argv)
     static const struct { const char *name; void (*fn)(void); } tests[] = {
 #define T(n) { #n, t_##n }
         T(refused_and_errors), T(listen_accept), T(eof_epipe_poll), T(loopback), T(udp_ping), T(arp),
-        T(rto_backoff), T(fast_retransmit), T(segments_in), T(blind_attacks), T(ack_war), T(blind_ack), T(syn_flood), T(simultaneous),
+        T(rto_backoff), T(fast_retransmit), T(limited_transmit), T(segments_in), T(data_after_fin), T(blind_attacks), T(ack_war), T(blind_ack), T(syn_flood), T(simultaneous),
         T(reset_every_state), T(nagle_sws), T(fin_and_window), T(icmp_and_garbage), T(zero_window), T(dead_peer),
-        T(time_wait_reuse), T(time_wait_limit), T(address_change), T(dhcp), T(dns), T(close_orders), T(bulk_configs),
+        T(big_echo), T(frag_orders), T(frag_mixed), T(frag_timeout),
+        T(frag_consumers), T(frag_no_memory), T(frag_overlap), T(frag_malformed), T(frag_limits), T(peek), T(frag_model),
+        T(frag_transfers),
+        T(deterministic), T(time_wait_reuse), T(time_wait_limit), T(address_change), T(dhcp), T(dns), T(dns_pieces), T(close_orders), T(bulk_configs),
         T(bulk_no_memory), T(bulk_one_way), T(bulk),
     };
     unsigned i;
@@ -1679,6 +2877,8 @@ int main(int argc, char **argv)
     setvbuf(stdout, NULL, _IOLBF, 0);
     if (argc == 4 && strcmp(argv[1], "random") == 0) {
         random_mode(strtoull(argv[2], NULL, 0), (unsigned)atoi(argv[3]));
+    } else if (argc >= 2 && strcmp(argv[1], "bench") == 0) {
+        bench(argc > 2 && atoi(argv[2]) > 0 ? (unsigned)atoi(argv[2]) : 20);
     } else {
         quick = argc > 1 && strcmp(argv[1], "quick") == 0;
         for (i = 0; i < sizeof tests / sizeof *tests; i++) {
