@@ -471,157 +471,123 @@ static void t_commit_files(void)
     EQ(st, 0);
 }
 
-/* The same for what needs no new file: more names for an old one, and the
- * table of a file's pages, which is large when one byte is written far out. */
-static u8 *take_everything(u32 *len)
+/* The same for what the kernel allocates without a new file or mapping: one
+ * more name for a file, a longer name, the table of a file's pages (large when
+ * one byte is written far out), the record of the second half of an area cut in
+ * two. Here everything is promised first, and then not a page may go. Using the
+ * promised memory afterwards, as commit_test does, would show the damage too,
+ * at the price of a pass over all of memory for every case. */
+static void take_everything(void)
 {
-    u8 *p;
-    *len = kstat("pages_available") * 4096;
-    while (IS_ERR(p = (u8 *)sys_mmap(0, *len, RW, ANON, -1, 0))) *len -= 4096;
-    return p;
+    u32 len = kstat("pages_available") * 4096;
+    while (IS_ERR(sys_mmap(0, len, RW, ANON, -1, 0))) len -= 4096;
 }
 
-static void commit_links(void)
+static void took_nothing(u32 free_before)
 {
-    char file[128], name[128];
-    u32 len, i, before;
-    u8 *p = take_everything(&len);
-    int d, k;
-    before = kstat("pages_free");
-    for (d = 0; d < 100; d++) {
-        snprint(file, sizeof file, CM_NAME, d, 0);
-        for (k = 1; k < 100; k++) {
-            snprint(name, sizeof name, CM_NAME, d, k);
-            if (SC6(SYS_linkat, N2D_AT_FDCWD, file, N2D_AT_FDCWD, name, 0, 0) < 0) break;
-        }
-    }
-    CHECK((int)(before - kstat("pages_free")) < 16);    /* nothing was to be had */
-    for (i = 0; i < len; i += 4096) p[i] = 1;
+    int taken = (int)(free_before - kstat("pages_free"));
+    if (taken >= 16) fail(__LINE__, "pages taken with none available", taken);
 }
 
-static void t_commit_links(void)
-{
-    char name[128];
-    int d, i, st;
-    for (d = 0; d < 100; d++) {
-        snprint(name, sizeof name, "/tmp/cm%d", d);
-        EQ(sys_mkdir(name), 0);
-        snprint(name, sizeof name, CM_NAME, d, 0);
-        i = sys_open(name, N2D_O_CREAT);
-        CHECK(i >= 0);
-        sys_close(i);
-    }
-    st = in_child(commit_links);
-    for (d = 0; d < 100; d++) {
-        for (i = 0; i < 100; i++) {
-            snprint(name, sizeof name, CM_NAME, d, i);
-            if (sys_unlink(name) < 0) break;
-        }
-        snprint(name, sizeof name, "/tmp/cm%d", d);
-        sys_rmdir(name);
-    }
-    EQ(st, 0);
-}
-
-#define CM_FAR "/tmp/cm-far%d"
-static void commit_far(void)
-{
-    char name[32];
-    int fd[4], k;
-    u32 len, i;
-    u8 *p;
-    for (k = 0; k < 4; k++) {
-        snprint(name, sizeof name, CM_FAR, k);
-        fd[k] = sys_open(name, N2D_O_CREAT | N2D_O_RDWR);
-        CHECK(fd[k] >= 0);
-    }
-    p = take_everything(&len);
-    for (k = 0; k < 4; k++) {
-        sys_lseek(fd[k], 0x7ff00000, 0);
-        sys_write(fd[k], "x", 1);
-    }
-    for (i = 0; i < len; i += 4096) p[i] = 1;
-}
-
-static void t_commit_far(void)
-{
-    char name[32];
-    int st = in_child(commit_far), k;
-    for (k = 0; k < 4; k++) {
-        snprint(name, sizeof name, CM_FAR, k);
-        sys_unlink(name);
-    }
-    EQ(st, 0);
-}
-
-/* A new name for a file is a new record of it, larger if the name is longer. */
-static void long_name(char *b, int d, int k)
+#define CM_DIR "/tmp/cm"
+#define CM_NAMES 400        /* 100 KiB of names: 25 pages, 50 as kmalloc rounds them */
+static void short_name(char *b, int k) { snprint(b, 32, CM_DIR "/%d", k); }
+static void long_name(char *b, int k)       /* as long as names get, different at the start */
 {
     u32 n;
-    snprint(b, 64, "/tmp/cm%d/%d-", d, k);
+    snprint(b, 32, CM_DIR "/%d-", k);
     n = str_len(b);
     memset(b + n, 'n', 240);
     b[n + 240] = 0;
 }
 
-static void commit_rename(void)
+static void commit_links(void)
 {
-    char from[128], to[320];
-    u32 len, i, before;
-    u8 *p = take_everything(&len);
-    int d, k;
+    char file[32], name[320];
+    u32 before;
+    int k;
+    short_name(file, 0);
+    take_everything();
     before = kstat("pages_free");
-    for (d = 0; d < 5; d++)
-        for (k = 0; k < 100; k++) {
-            snprint(from, sizeof from, CM_NAME, d, k);
-            long_name(to, d, k);
-            sys_rename(from, to);
-        }
-    CHECK((int)(before - kstat("pages_free")) < 16);
-    for (i = 0; i < len; i += 4096) p[i] = 1;
+    for (k = 0; k < CM_NAMES; k++) {
+        long_name(name, k);
+        if (SC6(SYS_linkat, N2D_AT_FDCWD, file, N2D_AT_FDCWD, name, 0, 0) < 0) break;
+    }
+    took_nothing(before);
 }
 
-static void t_commit_rename(void)
+static void commit_rename(void)
+{
+    char from[32], to[320];
+    u32 before;
+    int k;
+    take_everything();
+    before = kstat("pages_free");
+    for (k = 0; k < CM_NAMES; k++) {
+        short_name(from, k);
+        long_name(to, k);
+        if (sys_rename(from, to) < 0) break;
+    }
+    took_nothing(before);
+}
+
+/* nfiles short names in a new directory; fn in a child; then everything away again. */
+static void with_names(int nfiles, void (*fn)(void))
 {
     char name[320];
-    int d, k, fd = 0, st;
-    for (d = 0; d < 5 && fd >= 0; d++) {
-        snprint(name, sizeof name, "/tmp/cm%d", d);
-        if (sys_mkdir(name) < 0) break;
-        for (k = 0; k < 100; k++) {
-            snprint(name, sizeof name, CM_NAME, d, k);
-            fd = sys_open(name, N2D_O_CREAT);
-            if (fd < 0) break;                  /* a small disk is full */
-            sys_close(fd);
-        }
+    int k, fd, st;
+    EQ(sys_mkdir(CM_DIR), 0);
+    for (k = 0; k < nfiles; k++) {
+        short_name(name, k);
+        fd = sys_open(name, N2D_O_CREAT);
+        if (fd < 0) break;                      /* a small disk is full: fewer will do */
+        sys_close(fd);
     }
-    st = in_child(commit_rename);
-    for (d = 0; d < 5; d++) {
-        for (k = 0; k < 100; k++) {
-            snprint(name, sizeof name, CM_NAME, d, k);
-            if (sys_unlink(name) == 0) continue;
-            long_name(name, d, k);
-            sys_unlink(name);
-        }
-        snprint(name, sizeof name, "/tmp/cm%d", d);
-        sys_rmdir(name);
+    st = in_child(fn);
+    for (k = 0; k < CM_NAMES; k++) {
+        int gone = 0;
+        short_name(name, k);
+        gone += sys_unlink(name) == 0;
+        long_name(name, k);
+        gone += sys_unlink(name) == 0;
+        if (!gone) break;
     }
+    EQ(sys_rmdir(CM_DIR), 0);
     EQ(st, 0);
 }
 
-/* Unmapping the middle of an area leaves two: the second one needs a record,
- * and an area without access rights gives nothing back to pay for it. */
+static void t_commit_links(void) { with_names(1, commit_links); }
+static void t_commit_rename(void) { with_names(CM_NAMES, commit_rename); }
+
+static void commit_far(void)
+{
+    int fd = sys_open("/tmp/cm-far", N2D_O_CREAT | N2D_O_RDWR);
+    u32 before;
+    CHECK(fd >= 0);
+    take_everything();
+    before = kstat("pages_free");
+    sys_lseek(fd, 0x7ff00000, 0);
+    sys_write(fd, "x", 1);
+    took_nothing(before);
+}
+
+static void t_commit_far(void)
+{
+    int st = in_child(commit_far);
+    sys_unlink("/tmp/cm-far");
+    EQ(st, 0);
+}
+
 static void commit_holes(void)
 {
-    u32 n = 8000, len, i, before;
-    u32 q = sys_mmap(0, 2 * n * 4096, 0, ANON, -1, 0);
-    u8 *p;
+    u32 n = 4000, i, before;
+    u32 q = sys_mmap(0, 2 * n * 4096, 0, ANON, -1, 0);      /* no access: no pages, no promise */
     CHECK(!IS_ERR(q));
-    p = take_everything(&len);
+    take_everything();
     before = kstat("pages_free");
-    for (i = 0; i < n; i++) sys_munmap(q + (2 * i + 1) * 4096, 4096);
-    CHECK((int)(before - kstat("pages_free")) < 16);
-    for (i = 0; i < len; i += 4096) p[i] = 1;
+    for (i = 0; i < n; i++)
+        if (sys_munmap(q + (2 * i + 1) * 4096, 4096) < 0) break;
+    took_nothing(before);
 }
 
 static void t_commit_holes(void) { EQ(in_child(commit_holes), 0); }
