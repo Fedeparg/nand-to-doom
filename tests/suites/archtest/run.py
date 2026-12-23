@@ -82,16 +82,16 @@ def select(path):
 def sail_config():
     """The reference's default configuration, reduced to what MACHINE.md says the machine is."""
     text = subprocess.run(["docker", "run", "--rm", "--network", "none", "--memory", "1g", IMAGE,
-                           SAIL, "--print-default-config"], check=True, capture_output=True, text=True).stdout
+                           SAIL, "--rv32", "--print-default-config"], check=True, capture_output=True, text=True).stdout
     c = json.loads("\n".join(l for l in text.split("\n") if not l.lstrip().startswith("//")))
 
     def u64(v):
         return {"len": 64, "value": f"0x{v:016x}"}
     b = c["base"]
-    b["xlen"] = 32
     b["mcounteren_writable_bits"]["value"] = b["scounteren_writable_bits"]["value"] = "0x0000_0007"
     b["writable_hpm_counters"]["value"] = "0x0000_0000"
     b["mcountinhibit"]["supported"] = False
+    b["hpmevent_width_bits"] = 32
     b["medeleg"]["delegatable_bits"] = u64(0xB3FF)      # MACHINE.md section 8
     # mtval: faulting address for address/access/page faults, instruction bits for illegal
     # instruction, 0 otherwise (MACHINE.md section 1)
@@ -103,6 +103,12 @@ def sail_config():
     for name, e in c["extensions"].items():
         if isinstance(e, dict) and "supported" in e:
             e["supported"] = name in keep
+        if "mutable_misa" in e:                         # misa is read-only
+            e["mutable_misa"] = False
+    c["extensions"]["V"]["support_level"] = "Disabled"
+    for e in c["extensions"]["Stateen"].values():
+        if isinstance(e, dict) and "supported" in e:
+            e["supported"] = False
     m = c["memory"]
     m["physaddr_bits"] = 34
     m["asidlen"] = 0
@@ -167,8 +173,8 @@ def build(tests, suite):
     script = ["set -u"]
     for name, src, defs in tests:
         script.append(" ".join(
-            ["riscv64-unknown-elf-gcc", "-march=rv32ima_zicsr_zifencei", "-mabi=ilp32", "-static", "-nostdlib",
-             "-nostartfiles", "-mcmodel=medany", "-Wl,--no-warn-rwx-segments", "-DXLEN=32", "-DFLEN=32", *defs,
+            ["riscv64-unknown-elf-gcc", "-march=rv32ima_zicsr_zifencei", "-mabi=ilp32", "-mno-relax", "-static", "-nostdlib",
+             "-nostartfiles", "-mcmodel=medany", "-Wl,--no-relax", "-Wl,--no-warn-rwx-segments", "-DXLEN=32", "-DFLEN=32", *defs,
              "-I", env, "-I", HERE, "-T", os.path.join(HERE, "link.ld"), src, "-o", f"{OUT}/elf/{name}.elf",
              f"2>{OUT}/elf/{name}.log", f"|| echo FAILED {name}", "&"]))
         if len(script) % 4 == 0:
@@ -229,7 +235,7 @@ def main():
 
     tests, excluded = [], {}
     base = os.path.join(suite, "rv32i_m")
-    for group in sorted(os.listdir(base)):
+    for group in sorted(g for g in os.listdir(base) if os.path.isdir(os.path.join(base, g))):
         d = os.path.join(base, group, "src")
         if group == "pmp32":
             d = os.path.join(base, group)
