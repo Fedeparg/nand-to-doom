@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+"""The desktop on our kernel, end to end: run [-v]
+
+Boots the staging tree build/target/root (make -C desktop install, and user, fs, kernel) on the
+emulator with --deterministic, so that the same script of input events always gives the same
+run. Where a step needs to know what is on the screen, the machine is started again with the
+script so far and `wmctl dump` typed on the serial line; the script then grows. What is checked:
+the server's description of the screen, files seen by the shell on the serial line, and for a
+few stable parts of the screen the picture that the emulator shows (golden/target-*.png;
+UPDATE=1 rewrites them). The pictures of all steps are left in build/desktop-shots."""
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import img  # noqa: E402
+from desk import Dump, Failure, Input  # noqa: E402
+
+BUILD = os.path.join(HERE, "../../build")
+EMU = os.environ.get("N2D_EMU", os.path.join(HERE, "../../target/release/n2d-emu"))
+SHOTS = os.path.join(BUILD, "desktop-shots")
+HZ = 50_000_000
+SECOND = HZ
+LIMIT = 240             # seconds of the machine's time; no run may be longer
+CONF = "size 1024 768\nlayout us\nmenu Terminal = terminal\nmenu Text editor = editor\nmenu Web browser = browser\nmenu Files = files\n"
+
+
+class Machine(Input):
+    def __init__(self, work):
+        self.work, self.script, self.log, self.boots = work, [], "", 0
+        self.t = 0
+        self.commands = 0
+        tree = work + "/tree"
+        shutil.copytree(BUILD + "/target/root", tree, symlinks=True, ignore=shutil.ignore_patterns("doom*"))
+        open(tree + "/etc/desktop.conf", "w").write(CONF)
+        open(tree + "/etc/start-desktop", "w").close()
+        self.disk = work + "/disk.img"
+        subprocess.run([f"{BUILD}/host/bin/mkdisk", "-k", f"{BUILD}/target/kernel.elf", "-s", "24", "-o", self.disk], check=True)
+        subprocess.run([f"{BUILD}/fs/bin/mkfs.n2fs", "-d", tree, self.disk], check=True, stdout=subprocess.DEVNULL)
+
+    def line(self, text, gap):
+        self.t += gap
+        self.script.append(f"{self.t} {text}")
+
+    def events(self, *words):
+        for w in words:
+            self.line(f"input {w:#x}", SECOND // 100)
+
+    def later(self, seconds):
+        self.t += int(seconds * SECOND)
+
+    def boot(self):
+        """From the start to now"""
+        if self.t > LIMIT * SECOND:
+            raise Failure("the script is too long")
+        open(self.work + "/events", "w").write("\n".join(self.script) + "\n")
+        r = subprocess.run([EMU, "--deterministic", "--fast", "--net", "--snapshot", "--timebase", str(HZ), "--rom", BUILD + "/target/rom.bin",
+                            "--disk", self.disk, "--events", self.work + "/events", "--max-instr", str(self.t),
+                            "--screenshot", self.work + "/shot.ppm"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, timeout=300)
+        self.boots += 1
+        self.log = r.stdout.decode("utf-8", "replace").replace("\r", "")
+        if r.returncode != 124:
+            raise Failure(f"the machine stopped with status {r.returncode}\n{self.log[-3000:]}\n{r.stderr.decode()[-2000:]}")
+
+    def shell(self, command, seconds=2.0):
+        """On the serial line; returns what it prints. It stays a part of the script."""
+        self.commands += 1
+        n = self.commands
+        self.line(f"text echo '<<'{n}; {command}; echo '>>'{n}\\n", SECOND // 10)
+        self.later(seconds)
+        self.boot()
+        m = re.search(rf"^<<{n}\n(.*?)^>>{n}$", self.log, re.S | re.M)
+        if not m:
+            raise Failure(f"no answer to {command!r}:\n{self.log[-3000:]}")
+        return m.group(1)
+
+    def dump(self):
+        d = Dump(self.shell("wmctl dump"))
+        if not d.pointer:
+            raise Failure("no dump:\n" + d.text)
+        self.x, self.y = d.pointer
+        return d
+
+    def see(self, kind, text=None, seconds=1.0):
+        self.later(seconds)
+        return self.dump().find(kind, text)
+
+    def shot(self, name):
+        w, h, rgb = img.read_ppm(self.work + "/shot.ppm")
+        img.write_png(f"{SHOTS}/{name}.png", w, h, rgb)
+        return w, h, rgb
+
+
+def golden(name, screen, x, y, w, h):
+    sw, _, rgb = screen
+    part = img.crop(sw, rgb, x, y, w, h)
+    path = f"{HERE}/golden/target-{name}.png"
+    if os.environ.get("UPDATE"):
+        img.write_png(path, w, h, part)
+        return
+    if img.read_png(path) != (w, h, part):
+        out = f"{SHOTS}/bad-{name}.png"
+        img.write_png(out, w, h, part)
+        raise Failure(f"{name}: differs from {path} (got {out})")
+
+
+def equal(got, want, what):
+    if got != want:
+        raise Failure(f"{what}: got {got!r}, wanted {want!r}")
+
+
+def steps(m):
+    m.later(6)
+    d = m.dump()
+    equal(d.all("window"), [], "windows at the start")
+    screen = m.shot("1-desktop")
+    equal(screen[:2], (1024, 768), "size of the screen")
+    golden("desktop", screen, 0, 568, 600, 200)
+    yield "boot to the desktop"
+
+    m.click(d.find("button", "N2D"))
+    m.click(m.see("menu", "Terminal"))
+    m.see("line", re.compile(r"[$#]$"), 3)
+    m.type("echo Hello, $((6 * 7)) >/tmp/hello; cat /tmp/hello\n")
+    w = m.see("line", "Hello, 42", 2).window
+    m.shot("2-terminal")
+    equal(m.shell("cat /tmp/hello"), "Hello, 42\n", "the file as the console sees it")
+    yield "terminal: a command"
+
+    m.type("sleep 100\n")
+    m.later(1)
+    m.key("ctrl+c")
+    m.later(1)
+    m.type("stty size 2>/dev/null; echo back\n")
+    m.see("line", "back", 2)
+    m.type("exit\n")
+    m.later(2)
+    equal(m.dump().all("window"), [], "windows after exit")
+    yield "terminal: ^C and exit"
+
+    m.type("")
+    m.click(d.find("button", "N2D"))
+    m.click(m.see("menu", "Text editor"))
+    m.see("window", re.compile("Editor"), 3)
+    m.type("#include <stdio.h>\n\nint main(void)\n{\n    puts(\"Hello\"); /* written here */\n}\n")
+    m.key("ctrl+s")
+    m.see("question", None, 2)
+    m.type("/tmp/hello.c\n")
+    m.see("status", re.compile("Saved"), 2)
+    screen = m.shot("3-editor")
+    w = m.dump().find("window")
+    golden("editor", screen, w.x, w.y, 400, 200)
+    equal(m.shell("cat /tmp/hello.c"), "#include <stdio.h>\n\nint main(void)\n{\n    puts(\"Hello\"); /* written here */\n}\n", "the saved file")
+    m.key("alt+f4")
+    yield "editor: type and save"
+
+    m.later(1)
+    m.click(d.find("button", "N2D"))
+    m.click(m.see("menu", "Web browser"))
+    m.see("page", None, 5)
+    m.key("ctrl+l")
+    m.type("http://www.n2d/elements.html\n")
+    m.see("words", "Heading 1", 5)
+    screen = m.shot("4-browser")
+    p = m.dump().find("page")
+    golden("browser", screen, p.x, p.y, 600, 400)
+    m.click(m.dump().find("link", "a relative link"))
+    m.see("page", "http://www.n2d/machine.html", 5)
+    m.shot("5-browser-link")
+    m.key("alt+left")
+    m.see("page", "http://www.n2d/elements.html", 5)
+    yield "browser: a page, a link, back"
+
+    m.shell("wmctl run files /etc")
+    m.see("row", "motd", 3)
+    m.shot("6-files")
+    w = m.dump().find("window")
+    m.drag(w.x + 100, w.y - 10, w.x + 220, w.y + 60)
+    m.later(1)
+    moved = m.dump().find("window")
+    equal((moved.x, moved.y), (w.x + 120, w.y + 70), "place of the moved window")
+    m.shot("7-windows")
+    yield "file manager; moving a window"
+
+    print("     " + m.shell("wmctl stats").strip().replace("\n", "\n     "))
+    m.shell("wmctl quit", 3)
+    equal(m.shell("ls /dev/fb0; echo alive"), "/dev/fb0\nalive\n", "the console after the desktop")
+    yield "the end of the desktop"
+
+
+def main():
+    os.makedirs(SHOTS, exist_ok=True)
+    work = tempfile.mkdtemp(prefix="n2desk-run-")
+    m, begun, done, status = Machine(work), time.monotonic(), 0, 0
+    try:
+        for name in steps(m):
+            done += 1
+            print(f"ok   {name} (at {m.t / SECOND:.0f} s, boot {m.boots}, {time.monotonic() - begun:.0f} s)", flush=True)
+    except (Failure, subprocess.SubprocessError) as e:
+        status = 1
+        if os.path.exists(work + "/shot.ppm"):
+            m.shot("failed")
+        print(f"FAIL after {done} steps: {e}")
+    shutil.rmtree(work, ignore_errors=True)
+    print(f"desktop, emulator: {done} steps passed" + (", then a failure" if status else ""))
+    sys.exit(status)
+
+
+main()

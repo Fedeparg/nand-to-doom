@@ -77,7 +77,51 @@ class Dump:
         return found[0]
 
 
-class Desk:
+class Input:
+    """Keys and mouse, as raw event words for events(), which the drivers have"""
+    x = y = None
+
+    def key(self, name):
+        mods, usage = combo(name)
+        self.events(*[1 << 24 | m for m in mods], 1 << 24 | usage, 2 << 24 | usage, *[2 << 24 | m for m in reversed(mods)])
+
+    def type(self, text):
+        for c in text:
+            if c in PLAIN:
+                self.events(1 << 24 | PLAIN[c], 2 << 24 | PLAIN[c])
+            else:
+                self.events(1 << 24 | 0xe1, 1 << 24 | SHIFTED[c], 2 << 24 | SHIFTED[c], 2 << 24 | 0xe1)
+
+    def move(self, x, y):
+        while (self.x, self.y) != (x, y):
+            dx, dy = (max(-2000, min(2000, d)) for d in (x - self.x, y - self.y))
+            self.events(3 << 24 | (dx & 0xfff) << 12 | (dy & 0xfff))
+            self.x += dx
+            self.y += dy
+
+    def button(self, down, n=0):
+        self.events(4 << 24 | (0x100 if down else 0) | n)
+
+    def click(self, x, y=None, n=0):
+        """At a place, or on an item of a dump"""
+        if y is None:
+            x, y = x.centre()
+        self.move(x, y)
+        self.button(1, n)
+        self.button(0, n)
+
+    def drag(self, x0, y0, x1, y1):
+        self.move(x0, y0)
+        self.button(1)
+        self.move((x0 + x1) // 2, (y0 + y1) // 2)
+        self.move(x1, y1)
+        self.button(0)
+
+    def wheel(self, steps):
+        self.events(5 << 24 | (steps & 0xff))
+
+
+class Desk(Input):
     def __init__(self, hdir, conf, cwd=None, env=None):
         self.dir = tempfile.mkdtemp(prefix="n2desk-")
         self.bin = os.path.join(hdir, "bin")
@@ -94,7 +138,6 @@ class Desk:
         self.server = subprocess.Popen([self.bin + "/desktop", self.dir + "/conf"], cwd=self.home, env=self.env,
                                        stdout=self.log, stderr=self.log, start_new_session=True)
         self.input = os.open(self.dir + "/input", os.O_RDWR)
-        self.x = self.y = None
         self.wait(lambda: os.path.exists(self.dir + "/wm"), "the server")
         self.dump()
 
@@ -140,45 +183,6 @@ class Desk:
     # ---- input ----
     def events(self, *words):
         os.write(self.input, struct.pack(f"<{len(words)}I", *words))
-
-    def key(self, name):
-        mods, usage = combo(name)
-        self.events(*[1 << 24 | m for m in mods], 1 << 24 | usage, 2 << 24 | usage, *[2 << 24 | m for m in reversed(mods)])
-
-    def type(self, text):
-        for c in text:
-            if c in PLAIN:
-                self.events(1 << 24 | PLAIN[c], 2 << 24 | PLAIN[c])
-            else:
-                self.events(1 << 24 | 0xe1, 1 << 24 | SHIFTED[c], 2 << 24 | SHIFTED[c], 2 << 24 | 0xe1)
-
-    def move(self, x, y):
-        while (self.x, self.y) != (x, y):
-            dx, dy = (max(-2000, min(2000, d)) for d in (x - self.x, y - self.y))
-            self.events(3 << 24 | (dx & 0xfff) << 12 | (dy & 0xfff))
-            self.x += dx
-            self.y += dy
-
-    def button(self, down, n=0):
-        self.events(4 << 24 | (0x100 if down else 0) | n)
-
-    def click(self, x, y=None, n=0):
-        """At a place, or on an item of a dump"""
-        if y is None:
-            x, y = x.centre()
-        self.move(x, y)
-        self.button(1, n)
-        self.button(0, n)
-
-    def drag(self, x0, y0, x1, y1):
-        self.move(x0, y0)
-        self.button(1)
-        self.move((x0 + x1) // 2, (y0 + y1) // 2)
-        self.move(x1, y1)
-        self.button(0)
-
-    def wheel(self, steps):
-        self.events(5 << 24 | (steps & 0xff))
 
     def menu(self, title, item):
         self.click(self.see("menu", title))
