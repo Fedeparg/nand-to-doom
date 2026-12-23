@@ -5,8 +5,9 @@ with our own PyTorch script, checked against our own C trainer), run by an
 integer-only inference engine that `ncc -O2` compiles for the machine.
 
 ```
-$ llm -seed 3 Once upon a time
-Once upon a time ... (sample output: see §8)
+$ llm -seed 1 Once upon a time
+Once upon a time, there was a jolly hippo. He lived in a big pond with his friends.
+The friends liked to play games with the hippo. ...   (more in §8)
 ```
 
 Everything is ours: the tokenizer and its trainer, the architecture, the trainer
@@ -209,12 +210,83 @@ activation is loaded once for four rows: `ncc -O2` produces 55 instructions per
 
 ## 7. Results
 
-(filled in when the model is trained: model size, perplexities, instructions per
-token, tokens/s.)
+Three sizes, trained the same way on the GPU (§4b, 30,000 steps, 492 M tokens
+each), quantised by `tools/llm/quant.c`, measured on the machine with
+`n2d-emu --stats --user` (instructions per generated token = the difference
+between `-n 101` and `-n 1`, prompt "Once upon a time", i.e. the first 100
+tokens of a story; attention adds 2·d·t MACs per layer at position t, so late
+tokens of a 256-token context cost ~10-15 % more). Held-out perplexity: 100 stories
+of TinyStories-valid (19,610 positions), per token of our 2048-token vocabulary.
+
+| run | d / L / H / F | parameters | held-out loss (end) | perplexity float / integer | top-1 float = integer | instructions per token | tokens/s at 100 MIPS | `stories.f16` / `.q8` |
+|---|---|---|---|---|---|---|---|---|
+| m128 | 128 / 6 / 4 / 384 | 1,574,528 | 1.385 | 4.069 / 4.071 | 98.2 % | 7.55 M | 13.2 | 3.1 MB / 1.9 MB |
+| **m160** | 160 / 6 / 5 / 448 | 2,275,360 | 1.314 | 3.765 / 3.771 | 98.5 % | 10.4 M | **9.6** | 4.6 MB / 2.7 MB |
+| m192 | 192 / 8 / 6 / 512 | 3,984,576 | 1.215 | 3.436 / 3.438 | 98.8 % | 17.7 M | 5.7 | 8.0 MB / 4.5 MB |
+
+Held-out loss (256 sequences) during training, nats per token:
+
+| step | 5,000 | 10,000 | 15,000 | 20,000 | 25,000 | 30,000 |
+|---|---|---|---|---|---|---|
+| m128 | 1.659 | 1.574 | 1.525 | 1.477 | 1.426 | 1.405 |
+| m160 | 1.597 | 1.517 | 1.462 | 1.407 | 1.361 | 1.336 |
+| m192 | 1.506 | 1.422 | 1.370 | 1.310 | 1.263 | 1.236 |
+
+GPU time: 10.5, 13.8 and 20 minutes. None of the curves has flattened, so a
+longer run would still help each size.
+
+**The shipped model is m160**: about twice the 5 tokens/s target, and its
+`stories.f16` fits the 5 MB budget for committed weights. m192 is clearly better
+(0.1 nats per token), but at 5.7 tokens/s it meets the target with almost no margin, and its weights
+are 8 MB; `make -C user/llm weights-gpu-get GPU_RUN=m192` installs it locally.
+On the full `test` set (400 held-out stories) m160 scores perplexity 3.720
+float, 3.725 integer (ratio 1.0013), top-1 agreement 98.4 %. Loading the model
+and the prompt takes about 100 M instructions (1 s). On our kernel booted from a
+disk image, `llm` produces the same text as the host build (`make -C user/llm test`).
+
+For scale: the interim tiny model (246 K parameters, 600 CPU steps) had a held-out
+loss of 3.36; the C trainer's first CPU chunk of the planned 1.57 M model reached
+4.57 at step 160.
 
 ## 8. Samples
 
-(filled in when the model is trained.)
+m160, as installed, `llm` on the machine (the host build produces the same text):
+
+```
+$ llm -seed 1 -n 120 Once upon a time
+Once upon a time, there was a jolly hippo. He lived in a big pond with his friends.
+The friends liked to play games with the hippo. They would swim and laugh all day
+long. They would play games like hide and seek.
+One day, the incredible hippo said to his friends, "Let's play a race!" All the
+friends agreed, and they tried to win. The incredible hippo was very fast, and his
+friends were excited to have the race.
+The big race was very hard, but the friends were
+
+$ llm -seed 3 -n 120 Tom and Lily went to the park
+Tom and Lily went to the park with Mom and Dad. They saw a big slide and ran to the
+slide. Tom climbed up the ladder and slid down all the steps. Lily laughed and said,
+"That was fun, Tom!"
+"Be careful, Tom!" Lily said, and she looked down from the ladder. Tom felt the wind
+on his hair and the sun on his face. He shouted, "Come on, Lily!" and jumped off the
+ladder.
+Lily followed him, but she did not see the water. The water was cold and wet
+
+$ llm -seed 2 -n 120 The little dog
+The little dog was very excited, he was going to the park with his mom. He ran to
+the park and saw lots of pretty flowers. He ran back to his mom and said "What is
+this?"
+His mom smiled and said "That is a nice park, the park's very pretty, it was so nice
+of you. I made a bridge for us to use!"
+...
+
+$ llm -temp 0 -n 80 Once upon a time
+Once upon a time, there was a little girl named Lily. She had a big, red ball that
+she loved to play with. One day, she went to the park with her mom and dad.
+At the park, Lily saw a boy named Tim. Tim was playing with a ball. Lily wanted to
+play too, so she asked Tim if he wanted to play with her ball. Tim said yes, and
+```
+
+Grammatical and locally coherent; plots drift (a mother who "made a bridge").
 
 ## 9. Sources (specifications only)
 
@@ -245,5 +317,7 @@ downloads it into `third_party/tinystories` (never committed). The model weights
 are a "Result" of "Computational Use" of the data in the licence's own terms;
 the licence's share-alike obligations attach to the Data and its modifications,
 not to Results. The repository is private. `make -C user/llm weights`
-regenerates the weights from the corpus, so committing them is a convenience,
-not a necessity.
+(CPU, C trainer) or `make -C user/llm weights-gpu` (GPU, §4b) regenerates the
+weights from the corpus, so committing them is a convenience, not a necessity.
+The GPU runs also used the whole training file (2.23 GB, downloaded only inside
+the NAS container, deleted when training is over).
