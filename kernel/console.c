@@ -71,9 +71,12 @@ static void ring_put(u16 c)
     if (r_tail - r_head < TTY_RING) ring[r_tail++ % TTY_RING] = c;
 }
 
+/* All of the line or, if nobody has read for long, nothing: half of it would run
+ * into the next one. */
 static void commit_line(void)
 {
     u32 i;
+    if (TTY_RING - (r_tail - r_head) < line_len) line_len = 0;
     for (i = 0; i < line_len; i++) ring_put((u8)line[i]);
     line_len = 0;
     wakeup(ring);
@@ -190,6 +193,7 @@ static int tty_write(struct file *f, u32 ubuf, u32 n)
     (void)f;
     while (done < n) {
         u32 c = min_u32(n - done, sizeof b);
+        if (done && done % 1024 == 0 && breathe() < 0) break;
         if (copy_from_user(b, ubuf + done, c) < 0) return done ? (int)done : -N2D_EFAULT;
         kputs_raw(b, c);
         done += c;

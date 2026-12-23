@@ -23,8 +23,21 @@ fn whole_surface() {
     a.halt();
     unsafe {
         assert_eq!(n2d_run(10), 3); // no machine yet
+        let null = std::ptr::null_mut();
+        assert_eq!(n2d_disk_attach(null, 0), -1);
+        assert_eq!(n2d_load_rom(null, 4), -1);
         assert_eq!(n2d_init(8 << 20, 0, 0), 0);
         n2d_set_rtc(1, 2);
+        // Bad pointers from the host are refused; no pointer and no length is an empty buffer.
+        assert_eq!(n2d_load_rom(null, 4), -1);
+        assert_eq!(n2d_load_ram(RAM, null, 4), -1);
+        assert_eq!(n2d_load_elf(null, 100), -1);
+        assert_eq!(n2d_net_rx_write(null, 60), -1);
+        n2d_uart_write(null, 1);
+        assert_eq!(n2d_disk_attach(null, 512), -1);
+        assert_eq!((n2d_disk_attach(null, 0), n2d_disk_len()), (0, 0)); // no disk
+        assert_eq!(n2d_mem_read(RAM, null, 4), -1);
+        n2d_free(null, 5);
         let (p, n) = buffer(&elf(&a, RAM, 0));
         assert_eq!(n2d_load_elf(p, n), 0);
         assert_eq!(n2d_load_elf(p, 20), -1);

@@ -13,7 +13,7 @@ extern char __text_start[], _etext[], __data_start[], _end[];
 
 static u32 *kroot;
 static u32 *kstack_l0;
-static u32 committed;           /* pages promised to private writable mappings */
+static u32 committed;           /* pages promised to private mappings */
 #define COMMIT_RESERVE 128      /* pages kept back for the kernel itself */
 
 /* ---- kernel map ---- */
@@ -95,8 +95,9 @@ void kstack_free(u32 slot)
 }
 
 /* ---- commit accounting ----
- * Every private writable page of every address space is charged when it is
- * mapped, so a later demand-zero or copy-on-write fault finds memory. */
+ * Every accessible private page of every address space is charged when it is
+ * mapped, so a later demand-zero or copy-on-write fault finds memory. Read-only
+ * pages count too: the first read of one takes a page like a write does. */
 
 u32 vm_available(void)
 {
@@ -108,8 +109,15 @@ u32 vm_available(void)
 
 u32 vm_committed(void) { return committed; }
 
-static int charge(struct vm *vm, u32 n)
+static u32 *walk(struct vm *vm, u32 va, int create);
+
+/* Promise the pages of [start, end), and get the page tables they will need. */
+static int charge(struct vm *vm, u32 start, u32 end)
 {
+    u32 n = (end - start) >> PAGE_SHIFT, va;
+    if (n > vm_available()) return -N2D_ENOMEM;
+    for (va = start & ~0x3fffffu; va < end; va += 0x400000)
+        if (!(vm->root[L1(va)] & PTE_V) && (!vm_available() || !walk(vm, va, 1))) return -N2D_ENOMEM;
     if (n > vm_available()) return -N2D_ENOMEM;
     committed += n;
     vm->charged += n;
@@ -125,7 +133,7 @@ static void uncharge(struct vm *vm, u32 n)
 
 static int area_charged(const struct area *a)
 {
-    return (a->prot & N2D_PROT_WRITE) && !(a->flags & (AREA_SHARED | AREA_DEVICE));
+    return a->prot && !(a->flags & (AREA_SHARED | AREA_DEVICE));
 }
 
 /* ---- page tables ---- */
@@ -230,7 +238,7 @@ struct vm *vm_fork(struct vm *src)
         if (!n) goto fail;
         *n = *a;
         n->next = NULL;
-        if (area_charged(a) && charge(vm, (a->end - a->start) >> PAGE_SHIFT) < 0) {
+        if (area_charged(a) && charge(vm, a->start, a->end) < 0) {
             kfree(n);
             goto fail;
         }
@@ -292,7 +300,7 @@ int vm_map(struct vm *vm, u32 start, u32 len, u32 prot, u32 flags, u32 phys)
     KASSERT(!(start & PAGE_MASK) && !(len & PAGE_MASK));
     if (len == 0 || start < USER_BASE || end <= start || end > USER_TOP) return -N2D_EINVAL;
     if (!vm_range_free(vm, start, end)) return -N2D_EEXIST;
-    a = kzalloc(sizeof *a);
+    a = vm_available() ? kzalloc(sizeof *a) : NULL;
     if (!a) return -N2D_ENOMEM;
     a->start = start;
     a->end = end;
@@ -300,7 +308,7 @@ int vm_map(struct vm *vm, u32 start, u32 len, u32 prot, u32 flags, u32 phys)
     a->flags = (u16)flags;
     a->phys = phys;
     if (area_charged(a)) {
-        r = charge(vm, len >> PAGE_SHIFT);
+        r = charge(vm, start, end);
         if (r < 0) {
             kfree(a);
             return r;
@@ -312,7 +320,7 @@ int vm_map(struct vm *vm, u32 start, u32 len, u32 prot, u32 flags, u32 phys)
     while (*pp && (*pp)->start < start) pp = &(*pp)->next;
     a->next = *pp;
     *pp = a;
-    if (flags & (AREA_SHARED | AREA_DEVICE)) {
+    if (prot && (flags & (AREA_SHARED | AREA_DEVICE))) {
         for (va = start; va < end; va += PAGE_SIZE) {
             u32 *pte = walk(vm, va, 1);
             u32 pa = (flags & AREA_DEVICE) ? phys + (va - start) : pte ? (u32)page_zalloc(0) : 0;
@@ -390,7 +398,7 @@ u32 vm_brk(struct vm *vm, u32 addr)
         if (!vm_range_free(vm, old_end, new_end)) return vm->brk_end;
         a = old_end > vm->brk_start ? find_area(vm, old_end - 1) : NULL;
         if (a && a->end == old_end && a->flags == 0 && a->prot == (N2D_PROT_READ | N2D_PROT_WRITE)) {
-            if (charge(vm, (new_end - old_end) >> PAGE_SHIFT) < 0) return vm->brk_end;
+            if (charge(vm, old_end, new_end) < 0) return vm->brk_end;
             a->end = new_end;
         } else if (vm_map(vm, old_end, new_end - old_end, N2D_PROT_READ | N2D_PROT_WRITE, 0, 0) < 0) {
             return vm->brk_end;
@@ -419,7 +427,7 @@ int vm_fault(struct vm *vm, u32 va, u32 access)
         /* Stack growth: the nearest area above must be the stack. */
         for (a = vm->areas; a && a->start <= va; a = a->next) {}
         if (!a || !(a->flags & AREA_STACK) || page < USER_STACK_TOP - USER_STACK_MAX) return -N2D_EFAULT;
-        if (charge(vm, (a->start - page) >> PAGE_SHIFT) < 0) return -N2D_ENOMEM;
+        if (charge(vm, page, a->start) < 0) return -N2D_ENOMEM;
         a->start = page;
     }
     if (!(a->prot & access)) return -N2D_EFAULT;

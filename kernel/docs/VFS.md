@@ -65,6 +65,6 @@ background jobs with the signal ignored (ignored signals stay ignored).
 
 - `getcwd` returns the length including the NUL. `sigaction`/`sigprocmask` pass masks as pointers to `u32`.
 - `mmap` ignores the address hint without `MAP_FIXED`; private file mappings are read in full; shared ones need a device.
-- A signal with a handler interrupts blocking calls with `EINTR` (there is no restart).
+- A signal with a handler interrupts blocking calls with `EINTR` (there is no restart). Being stopped and continued does not. A handled signal can also cut short large reads and writes of `/dev/zero`, `/dev/random`, `/dev/console` and `/dev/disk0`, and `getrandom`: check the count.
 - `kill(-1, s)` reaches everything but pid 1 and the caller; `kill(0, s)` is `EINVAL`.
 - pid 1 receives only signals it has a handler for. When it exits, the machine halts with its status.
