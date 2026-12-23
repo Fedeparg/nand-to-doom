@@ -2,7 +2,7 @@
  *   test              everything, with fixed seeds
  *   test quick        the same with smaller transfers
  *   test random SEED COUNT    randomised transfers and closes over random links
- *   test bench        a table of transfer times against loss and round trip; judges nothing
+ *   test bench [SEEDS]        a table of transfer times against loss and round trip; judges nothing
  * Prints "not ok" lines for failures; exit status 0 = none. */
 #include "sim.h"
 #include <string.h>
@@ -2419,9 +2419,8 @@ static void bench_fragments(uint32_t size, uint32_t piece, unsigned loss)
     sim_free(&s);
 }
 
-static void bench(void)
+static void bench(unsigned seeds)
 {
-    enum { SEEDS = 20 };
     static const unsigned rtts[] = { 10, 40, 100 }, loss[] = { 0, 1, 10, 30, 50, 100 };
     struct n2net_stats st;
     uint64_t hash = 0xcbf29ce484222325u;
@@ -2429,26 +2428,27 @@ static void bench(void)
 
     test_name = "bench";
     silent = 1;
-    printf("1 MiB one way, median of %d seeds (quartiles); counters: mean of the sender\n", SEEDS);
+    printf("1 MiB one way, median of %u seeds (quartiles); counters: mean of the sender\n", seeds);
     printf("  RTT ms  loss %%    time s                  KB/s  retransmits   fast  timeouts\n");
     for (i = 0; i < sizeof rtts / sizeof *rtts; i++) {
         for (j = 0; j < sizeof loss / sizeof *loss; j++) {
             struct link_cfg l = { 0 };
-            uint32_t ms[SEEDS], rx = 0, fast = 0, to = 0;
+            uint32_t *ms = malloc(seeds * sizeof *ms), rx = 0, fast = 0, to = 0;
             l.loss = loss[j];
             l.delay_ms = rtts[i] / 2;
-            for (k = 0; k < SEEDS; k++) {
+            for (k = 0; k < seeds; k++) {
                 CHECK(transfer(9000 + k, &l, NULL, 1u << 20, 0, 0, &st));
                 ms[k] = took;
                 rx += st.tcp_retransmits;
                 fast += st.tcp_fast_retransmits;
                 to += st.tcp_timeouts;
             }
-            qsort(ms, SEEDS, sizeof *ms, by_value);
+            qsort(ms, seeds, sizeof *ms, by_value);
             printf("  %6u  %6.1f  %7.2f (%6.2f..%6.2f)  %6.0f  %11.1f  %5.1f  %8.1f\n", rtts[i], loss[j] / 10.0,
-                   (ms[SEEDS / 2 - 1] + ms[SEEDS / 2]) / 2000.0, ms[SEEDS / 4] / 1000.0, ms[SEEDS * 3 / 4] / 1000.0,
-                   (1u << 20) / 1024.0 / ((ms[SEEDS / 2 - 1] + ms[SEEDS / 2]) / 2000.0), rx / (double)SEEDS,
-                   fast / (double)SEEDS, to / (double)SEEDS);
+                   (ms[(seeds - 1) / 2] + ms[seeds / 2]) / 2000.0, ms[seeds / 4] / 1000.0, ms[seeds * 3 / 4] / 1000.0,
+                   (1u << 20) / 1024.0 / ((ms[(seeds - 1) / 2] + ms[seeds / 2]) / 2000.0), rx / (double)seeds,
+                   fast / (double)seeds, to / (double)seeds);
+            free(ms);
         }
     }
     trace = &hash;
@@ -2528,8 +2528,8 @@ int main(int argc, char **argv)
     setvbuf(stdout, NULL, _IOLBF, 0);
     if (argc == 4 && strcmp(argv[1], "random") == 0) {
         random_mode(strtoull(argv[2], NULL, 0), (unsigned)atoi(argv[3]));
-    } else if (argc == 2 && strcmp(argv[1], "bench") == 0) {
-        bench();
+    } else if (argc >= 2 && strcmp(argv[1], "bench") == 0) {
+        bench(argc > 2 && atoi(argv[2]) > 0 ? (unsigned)atoi(argv[2]) : 20);
     } else {
         quick = argc > 1 && strcmp(argv[1], "quick") == 0;
         for (i = 0; i < sizeof tests / sizeof *tests; i++) {
