@@ -1,43 +1,95 @@
-# Review of the HDL and its simulators (`crates/hdl`) — WORK IN PROGRESS
+# Review of the HDL and its simulators (`crates/hdl`)
 
-State: the source was read completely; **nothing has been built, run or fixed yet**. Everything below comes
-from reading and still needs a failing test.
+Independent, adversarial. The question: is the circuit faithful? That needs (a) a correct elaboration to gates,
+(b) `fast` ≡ `gate`, (c) an `equiv` that cannot say "equal" when it is not.
 
-## Candidate findings (unconfirmed)
+**Result.** No wrong gate, no wrong value and no difference between the simulators was found, in the examples, the chip or random
+programs. What was wrong is the evidence: `equiv` was random testing that the documentation called a proof, and it misses
+real single-gate faults of the chip. It now proves equality, and the whole chip passes.
+**The chip's behaviour and gate count did not change**: the text of its netlist (`nhdl elab`, 117,652 lines) is identical before and after, and `make -C rtl check` passes.
 
-1. `equiv` is random simulation, not a proof, but `docs/hdl/TOOLS.md` says it "proves the lowering" and the CLI prints "ok".
-   Plan: say "no mismatch found", and report the gates that never toggled in any lane as unexercised.
-2. `equiv --cycles 0` compares nothing during simulation and still reports ok. Plan: refuse it.
-3. `equiv` never compares assertions: a wrong `any_fail` in `fast` would go unnoticed. Plan: compare them per lane.
-4. Both simulators start from the same simplified word-level graph (`Graph::*` in `ir.rs`), so a wrong rewrite there is
-   invisible to `equiv`, for the chip too. Plan: source-level fuzz with its own oracle; maybe an elaboration mode
-   without the algebraic rewrites, compared with the normal one on the chip's modules.
-5. Stimulus is weak for comparisons with wide constants (`x == 0xdeadbeef`). Plan: take values from the design's constants
-   and from other signals.
-6. Power-up state is all zeros on both simulators, so a design can silently depend on it (registers without a reset value,
-   memories). Plan: list those of `rtl/`, and randomise them before reset.
-7. Two generate loops that declare the same name give two signals called `a[0]`; the name table keeps the first silently.
-8. A part write `x[base +: W] <- v` that is partly out of range writes the bits that fit; LANGUAGE.md does not say so.
+## Findings
 
-## Read and found no error (by reading only)
+| # | Severity | What | Status |
+|---|---|---|---|
+| 1 | high (claim) | `equiv` was random simulation; `TOOLS.md` said it "proves the lowering" | fixed: it proves it now |
+| 2 | medium | `equiv --cycles 0` compared nothing and said ok | fixed |
+| 3 | medium | `equiv` never compared assertions | fixed |
+| 4 | low | `equiv` did not say how much of the circuit its stimulus reached | fixed |
+| 5 | low | Two scopes that declare the same name gave two signals or macros of one name | fixed |
+| 6 | low (doc) | Effect of a part write that is partly out of range was not specified | documented |
+| 7 | note | Both simulators share the front end and the word-level simplifications | tested, not proven |
+| 8 | note | Power-up state is all zeros in both simulators | see below |
 
-Gate lowering (adders, comparators, shifters, Baugh-Wooley products, decoders, selects, reset, small memories), `narrow`,
-`tabulate`, the tape scheduler and wake lists, JIT encodings, call alignment and W^X mapping, `match` cube algebra,
-statement merging, driver and loop checks. Counts come from the netlist (`gates.len()` minus probe gates); all
-flip-flops are counted. Primitives are NAND, DFF and macros (memories of 4096 bits or more).
-What a macro abstracts: any number of asynchronous read ports, any number of write ports in textual order with separately
-enabled parts, range checks, and power-up contents.
+1. **`equiv` is not a proof.** One gate of a chip module was changed at random, 58 times (Alu, MulDiv, CsrFile, Tlb, Cache, Uart, Net, Core).
+   56 of the changes are real faults. With the setting of `make -C rtl check` (2000 cycles x 8 stimuli) random simulation **missed 10 of
+   the 56**: 3 of 8 in CsrFile, 2 of 8 in Cache, 2 of 7 in Uart, 2 of 7 in Net, 1 of 2 in Core.
+   Now `nhdl equiv` proves, for every state and input, that the NAND netlist and the program of the fast simulator compute the same next registers,
+   memory writes, outputs, named signals and assertions (`src/prove.rs`, with its own graph `aig.rs` and SAT solver `sat.rs`). If it cannot, it says
+   `UNKNOWN` and fails. All 24 entries of `MODULES` in `rtl/Makefile` are proven without an unknown bit; `Machine` has 16,084 bits and takes
+   12 s and 53 MB. All 56 faults are refuted, each with a state and input on which the two simulators really differ.
+   Tests: `tests/prove.rs`.
+2. **`--cycles 0`** is refused, in the library too; `--no-sim` asks for the proof alone. Test: `comparing_nothing_is_not_a_success`.
+3. **Assertions**: a netlist whose assertion never fires was accepted. Now compared like named signals, and proven.
+   Test: `a_wrong_assertion_is_noticed`.
+4. **Coverage**: the report counts the gates that were seen at both 0 and 1. Test: `unexercised_gates_are_counted`.
+5. **Equal names.** Two generate loops with a `reg r` gave two signals `r[0]`; scripts, waveforms and `peek` silently used the first. With two
+   macros, the text of `nhdl elab` was ambiguous: ports of both had the same name. Now the second is `r[0]'2`. No simulated value was wrong.
+   Test: `equal_names_in_different_scopes_stay_apart`.
+6. `x[base +: W] <- v` partly out of range writes the bits that are inside. `LANGUAGE.md` now says so.
+7. **What `equiv` cannot see.** Both simulators run the same elaborated graph, after its simplifications, so an error there is on both
+   sides. Shown with four bugs planted in a copy (three wrong rewrites in `ir.rs`, one wrong operator precedence): `equiv` on `Core` accepts all four,
+   and rightly so by its own definition. The defence is testing against evaluators that share no code with the compiler: `tests/fuzz.rs`
+   (existed; finds three of the four) and the new `tests/fuzz_programs.rs` (finds all four). In the real compiler they found no error.
+8. **Power-up.** Everything starts at 0; real flip-flops and RAM would not. By reading only: every register of `rtl/core` and `rtl/soc` that is state has a reset value; `rdata`
+   registers are not reset but are read only after a request. Of the memories, the register file is cleared by the `Init` state, the TLB, cache data and tags are
+   guarded by reset `valid` bits, and queues by their counters. RAM and the block and network buffers are visible to software before it writes them, and read 0.
 
-## Gaps in the existing tests
+## "Built from NAND": what the count means
 
-`tests/fuzz.rs` has an independent evaluator, but one operator per `let`: no nested expressions or precedence, no
-`logic` blocks with nested `if`/`match`/`for`/`var`, no variable-index writes, structs, arrays, instances or partial memory writes.
+`tests/netlist.rs` reads the text that `nhdl elab` writes with a separate evaluator of about 100 lines that knows `nand`, `dff`, macro `read` and macro
+`write`, and nothing else. For seven examples it behaves like both simulators, and `nhdl stats` equals the number of `nand` and `dff` lines. An unknown primitive
+would be an error. So the count comes from the netlist, and macros are the only thing that is not a NAND or a flip-flop.
 
-## Remaining steps
+Not counted: gates that only make named signals observable (probes) and assertions; `stats` counts circuit gates only.
+A macro (a memory of 4096 bits or more) stands for: its bit cells, address decoders and read multiplexers; any number of asynchronous read
+ports; any number of write ports in a fixed order, each with separately enabled parts; the range check of addresses; and its power-up contents. None of that is in the gate count.
 
-1. Baseline: `tools/heavy timeout 600 cargo test --release -p n2d-hdl`.
-2. New fuzz covering the gaps above, against gate, JIT and interpreter; every operator exhaustively at widths 1 to 4.
-3. Mutation test: let `equiv` take a prepared `GateSim` (its `net` is public), change single gates, study the survivors.
-4. Evaluate the text of `nhdl elab` with a separate small netlist evaluator; compare values and counts with `stats`.
-5. Confirm 1 to 8: failing test first, one commit per fix. Then `tools/heavy timeout 900 make -C rtl check`.
-6. Finish this document.
+## How the proof was attacked
+
+- **Truth by enumeration.** Five small designs (arithmetic, shifts, products, registers with an assertion, a memory with two write ports), 750 netlists with one
+  damaged gate. Each verdict was compared with the result of trying every state and input: 674 harmful ones all refuted, 76 harmless ones all accepted.
+- **Everything but gates**: 273 netlists with a wrong flip-flop input, power-up value, macro address, enable or data, or assertion: none accepted that simulation can tell apart; 205 refuted, 68 unknown
+  (mostly nets that are read before they are computed).
+- **No effort allowed** (0 conflicts): 62 of 200 become unknown, none wrongly equal.
+- **Meaning of tape instructions**: each of the 26 kinds without memory on 600 random operands against the interpreter; macro reads and writes beyond the end on all engines (`macro_addresses_beyond_the_end`).
+- **Skipped blocks**: the fast simulator does not run a block whose inputs did not change. The proof checks that everything a block reads is announced to it.
+- **Machine code** is outside the proof. `nhdl equiv` runs every block on 200 random inputs and compares results and wake flags with the interpreter.
+
+Trusted without proof: `aig.rs`, `sat.rs`, `prove.rs`, and that the main loops of both simulators clock registers, write memories and handle wake flags as `prove.rs` assumes.
+Simulation in lock-step tests those.
+
+## Random programs against an oracle
+
+`tests/fuzz_programs.rs` writes random source programs and runs them on the netlist, the machine code, the interpreter and a naive interpreter of `LANGUAGE.md` that keeps
+every value as a list of bits. It covers what `fuzz.rs` does not: nested expressions with as few parentheses as the precedence table allows, context-given widths,
+`logic` blocks with `if`, `match`, `for`, `let` and `var`, run-time indices on both sides of an assignment, structs, arrays, enums, functions, partial memory writes,
+parameterised instances, items in any order. Names, outputs, registers and memories are compared, `equiv` runs on every program, and the proof on a sample.
+Result: 6,000 single modules and 2,600 four-level hierarchies, none rejected, no difference. Of 180 programs given to the proof, 173 were proven completely and none refuted; the 7
+others have products in different forms, on which the solver gives up (0.4 % of all bits).
+More: `N2D_FUZZ_SEEDS=FIRST..LAST cargo test --release -p n2d-hdl --test fuzz_programs single_modules`.
+The first versions of the generator produced invalid programs; every rejection that was looked at was the generator's mistake, not the compiler's.
+
+`tests/exhaustive.rs`: 24 operators and combinations on all pairs of values of 1 to 4 bits. No difference.
+
+## Read, no error found
+
+Gate lowering, `narrow`, `tabulate`, scheduler, `match` cubes, driver and loop checks, JIT encodings, calls and W^X mapping. Tape indices are validated once
+(`Tape::validate`); indexed selects and memory addresses are checked at run time by value in the interpreter and the machine code. No nondeterminism was found.
+
+## Not reviewed
+
+- `bench`, the VCD writer beyond its existing test, quality of error messages, the JIT on anything but x86-64 Linux.
+- Whether the chip does what RISC-V says: that is `rtl/`'s lock-step with the emulator.
+- The proof covers each module with the parameters given to `equiv`; `Machine` with its defaults. Other RAM sizes or latencies are other designs.
+- A machine-checked link from the source to the netlist: elaboration rests on testing (finding 7).
