@@ -1,0 +1,5 @@
+# Read by login shells.
+PATH=/bin:/usr/bin
+export PATH
+PS1='$PWD \$ '
+alias ll='ls -l'

@@ -1,0 +1,2 @@
+# Run by init before the first shell.
+cat /etc/motd
