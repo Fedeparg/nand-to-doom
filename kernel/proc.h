@@ -65,6 +65,7 @@ u32 proc_count(void);
 /* sched part of proc.c */
 void schedule(void);            /* give up the CPU; the caller has set cur->state */
 void yield(void);
+int breathe(void);                      /* for long loops that hold nothing: interrupts, other processes; -EINTR to stop */
 void sched_tick(void);
 int sched_slice_end(u64 *when); /* is a slice limit in force, and when */
 int sched_need_resched(void);
@@ -82,6 +83,7 @@ void wakeup(const void *chan);
 int sig_send(struct proc *p, int sig);
 int sig_kill(int pid, int sig);         /* kill(2) semantics */
 int sig_deliverable(struct proc *p);    /* anything that must be acted on now */
+int sig_stop_only(void);                 /* stops the current process if that is all there is */
 void sig_handle(struct trapframe *tf);  /* on the way back to user mode */
 void sig_exec_reset(struct proc *p);
 void sig_force(int sig);                /* synchronous fault in cur */

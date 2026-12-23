@@ -71,6 +71,10 @@ static int disk_io(struct file *f, u32 ubuf, u32 n, int write)
     while (done < n) {
         u32 s = f->pos / N2D_SECTOR_SIZE, so = f->pos % N2D_SECTOR_SIZE;
         u32 c = min_u32(n - done, N2D_SECTOR_SIZE - so);
+        if (done >= 32768 && so == 0 && s % 64 == 0) {
+            if (breathe() < 0) break;
+            if (f->pos / N2D_SECTOR_SIZE != s) break;       /* somebody else moved it */
+        }
         if (s >= total) {
             r = write ? -N2D_ENOSPC : 0;
             break;

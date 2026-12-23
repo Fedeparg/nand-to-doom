@@ -314,6 +314,27 @@ static void t_cow(void)
     for (i = 0; i < n; i++) CHECK(p[i] == (i % 8192 == 4096 ? 2 : pattern(i, 10)));
 }
 
+/* The parent writes right after fork, with no switch of address space between:
+ * the TLB must have forgotten that the pages were writable. */
+static void t_cow_parent_first(void)
+{
+    u32 n = 8 * 4096, i;
+    volatile u8 *p = map_anon(n);
+    int round, pid, st;
+    for (round = 0; round < 10; round++) {
+        for (i = 0; i < n; i += 4096) p[i] = 1;
+        pid = sys_fork();
+        if (pid != 0)
+            for (i = 0; i < n; i += 4096) p[i] = 2;
+        else {
+            for (i = 0; i < n; i += 4096) CHECK(p[i] == 1);
+            sys_exit(0);
+        }
+        EQ(sys_wait4(pid, &st, 0), pid);
+        EQ(st, 0);
+    }
+}
+
 /* The kernel writes into a shared page on behalf of the process. */
 static void t_cow_kernel_write(void)
 {
@@ -348,6 +369,213 @@ static void t_overcommit(void)
     EQ(sys_mmap(0, len, RW, ANON, -1, 0), -N2D_ENOMEM);
     EQ(sys_munmap((u32)p, len), 0);
     EQ(in_child(t_uname), 0);
+}
+
+/* Memory that was granted stays usable whatever else is taken afterwards:
+ * no mapping of any kind may eat into what others were promised. */
+static void t_commit_readonly(void)
+{
+    u32 len = kstat("pages_available") / 2 * 4096, i, all, q;
+    u8 *p = map_anon(len);
+    all = kstat("pages_free") * 4096;
+    q = sys_mmap(0, all, N2D_PROT_READ, ANON, -1, 0);
+    if (!IS_ERR(q))
+        for (i = 0; i < all; i += 4096) CHECK(((volatile u8 *)q)[i] == 0);
+    for (i = 0; i < len; i += 4096) p[i] = 1;
+}
+
+/* Take everything there is, let the kernel allocate for itself through some
+ * system call in a few processes, then use what was granted. */
+static void commit_test(void (*grab)(void))
+{
+    int go[2], ready[2], hold[2], w;
+    char c;
+    u32 len, i;
+    u8 *p;
+    EQ(sys_pipe2(go, 0), 0);
+    EQ(sys_pipe2(ready, 0), 0);
+    EQ(sys_pipe2(hold, 0), 0);
+    for (w = 0; w < 3; w++)
+        if (sys_fork() == 0) {
+            sys_close(hold[1]);
+            sys_read(go[0], &c, 1);
+            grab();
+            sys_write(ready[1], &c, 1);
+            sys_read(hold[0], &c, 1);       /* keep it all until the end */
+            sys_exit(0);
+        }
+    len = kstat("pages_available") * 4096;
+    while (IS_ERR(p = (u8 *)sys_mmap(0, len, RW, ANON, -1, 0))) len -= 4096;
+    EQ(sys_write(go[1], "123", 3), 3);
+    for (w = 0; w < 3; w++) EQ(sys_read(ready[0], &c, 1), 1);
+    for (i = 0; i < len; i += 4096) p[i] = 1;
+}
+
+static void grab_pipes(void)
+{
+    int p[2];
+    while (sys_pipe2(p, 0) == 0) {}
+}
+
+#define CM_NAME "/tmp/cm%d/a-name-that-makes-the-directory-entry-longer-than-sixty-four-bytes-%d"
+static void grab_files(void)
+{
+    char name[128];
+    int d, i, fd;
+    for (d = 0; d < 100; d++) {
+        snprint(name, sizeof name, "/tmp/cm%d", d);
+        if (sys_mkdir(name) < 0) continue;      /* another process has it */
+        for (i = 0; i < 100; i++) {
+            snprint(name, sizeof name, CM_NAME, d, i);
+            fd = sys_open(name, N2D_O_CREAT);
+            if (fd < 0) return;
+            sys_close(fd);
+        }
+    }
+}
+
+static void grab_datagrams(void)
+{
+    static u8 b[1400];
+    struct n2d_sockaddr_in a;
+    int i, k, fd;
+    memset(&a, 0, sizeof a);
+    a.sin_family = N2D_AF_INET;
+    a.sin_addr.s_addr = 0x0100007f;
+    for (i = 0; i < 40; i++) {
+        a.sin_port = (u16)(1000 + i);
+        fd = SC3(SYS_socket, N2D_AF_INET, N2D_SOCK_DGRAM, 0);
+        if (fd < 0) return;
+        SC3(SYS_bind, fd, &a, sizeof a);
+        for (k = 0; k < 40; k++) SC6(SYS_sendto, fd, b, sizeof b, 0, &a, sizeof a);
+    }
+}
+
+static void commit_pipes(void) { commit_test(grab_pipes); }
+static void commit_files(void) { commit_test(grab_files); }
+static void commit_datagrams(void) { commit_test(grab_datagrams); }
+static void t_commit_pipes(void) { EQ(in_child(commit_pipes), 0); }
+static void t_commit_datagrams(void) { EQ(in_child(commit_datagrams), 0); }
+static void t_commit_files(void)
+{
+    int st = in_child(commit_files), d, i;
+    char name[128];
+    for (d = 0; d < 100; d++) {
+        for (i = 0; i < 100; i++) {
+            snprint(name, sizeof name, CM_NAME, d, i);
+            if (sys_unlink(name) < 0) break;
+        }
+        snprint(name, sizeof name, "/tmp/cm%d", d);
+        sys_rmdir(name);
+    }
+    EQ(st, 0);
+}
+
+/* Page tables are memory too: one page in each of many 4 MiB regions. */
+static void t_commit_tables(void)
+{
+    int go[2], ready[2], hold[2], w, st;
+    u32 len, i;
+    u8 *p;
+    char c;
+    EQ(sys_pipe2(go, 0), 0);
+    EQ(sys_pipe2(ready, 0), 0);
+    EQ(sys_pipe2(hold, 0), 0);
+    for (w = 0; w < 3; w++)
+        if (sys_fork() == 0) {
+            u32 n = 0;
+            sys_close(hold[1]);
+            for (i = 0x10000000; i < 0x70000000; i += 0x400000, n++)
+                if (IS_ERR(sys_mmap(i, 4096, RW, ANON | N2D_MAP_FIXED, -1, 0))) break;
+            sys_write(ready[1], &c, 1);
+            sys_read(go[0], &c, 1);
+            for (i = 0x10000000; n > 0; i += 0x400000, n--) *(volatile u32 *)i = 1;
+            sys_write(ready[1], &c, 1);
+            sys_read(hold[0], &c, 1);
+            sys_exit(0);
+        }
+    for (w = 0; w < 3; w++) EQ(sys_read(ready[0], &c, 1), 1);
+    len = kstat("pages_available") * 4096;
+    while (IS_ERR(p = (u8 *)sys_mmap(0, len, RW, ANON, -1, 0))) len -= 4096;
+    EQ(sys_write(go[1], "123", 3), 3);
+    for (i = 0; i < len; i += 4096) p[i] = 1;
+    sys_close(ready[1]);
+    for (w = 0; w < 3; w++) EQ(sys_read(ready[0], &c, 1), 1);
+    sys_close(hold[1]);
+    for (w = 0; w < 3; w++) {
+        CHECK(sys_wait4(-1, &st, 0) > 0);
+        EQ(st, 0);
+    }
+}
+
+/* Stopping and continuing a process is not a signal it handles: a call it was
+ * blocked in goes on. */
+static void t_stop_blocked(void)
+{
+    int p[2], pid, way, r;
+    struct n2d_timespec ts;
+    for (way = 0; way < 6; way++) {         /* 3..5: continued before it could stop */
+        u32 t = now_ms();
+        char c = 'x';
+        EQ(sys_pipe2(p, 0), 0);
+        pid = sys_fork();
+        if (pid == 0) {
+            struct n2d_pollfd pf;
+            ts.tv_sec = 0;
+            ts.tv_nsec = 60000000;
+            pf.fd = p[0];
+            pf.events = N2D_POLLIN;
+            pf.revents = 0;
+            if (way % 3 == 0) r = sys_read(p[0], &c, 1) == 1;
+            else if (way % 3 == 1) r = SC3(SYS_poll, &pf, 1, 2000) == 1;
+            else r = SC2(SYS_nanosleep, &ts, 0) == 0 && now_ms() - t >= 60;
+            sys_exit(r ? 0 : 1);
+        }
+        msleep(10);
+        sys_kill(pid, N2D_SIGSTOP);
+        if (way < 3) msleep(10);
+        sys_kill(pid, N2D_SIGCONT);
+        msleep(10);
+        EQ(sys_write(p[1], "y", 1), 1);
+        EQ(sys_wait4(pid, &r, 0), pid);
+        EQ(r, 0);
+        sys_close(p[0]);
+        sys_close(p[1]);
+    }
+}
+
+/* A huge request must not take the machine away: others run, signals arrive. */
+static void t_long_calls(void)
+{
+    u32 len = 16 << 20, way, t;
+    int fd = sys_open("/dev/zero", 0), st, pid;
+    u8 *p = map_anon(len);
+    for (way = 0; way < 2; way++) {
+        pid = sys_fork();
+        if (pid == 0) {
+            t = 0;
+            if (way == 0) SC3(SYS_getrandom, p, len, 0);
+            else while (sys_read(fd, p, len) == (int)len) t++;
+            sys_exit(0);
+        }
+        t = now_ms();
+        msleep(30);
+        sys_kill(pid, N2D_SIGKILL);
+        EQ(sys_wait4(pid, &st, 0), pid);
+        EQ(st, N2D_SIGKILL);
+        CHECK(now_ms() - t < 500);
+    }
+    sys_close(fd);
+    sys_munmap((u32)p, len);
+}
+
+static void t_prot_none(void)
+{
+    fault_addr = sys_mmap(0, 4096, 0, N2D_MAP_SHARED | N2D_MAP_ANONYMOUS, -1, 0);
+    CHECK(!IS_ERR(fault_addr));
+    EQ(in_child(do_read), N2D_SIGSEGV);
+    EQ(in_child(do_write), N2D_SIGSEGV);
+    EQ(sys_munmap(fault_addr, 4096), 0);
 }
 
 /* ---- processes ---- */
@@ -1789,7 +2017,8 @@ struct test { const char *name; void (*fn)(void); };
 static const struct test tests[] = {
     T(ids), T(uname), T(unknown_syscall), T(sockets_absent), T(syscall_regs),
     T(bss_data), T(brk), T(faults), T(misaligned), T(mmap), T(mmap_file), T(mmap_shared),
-    T(stack_growth), T(cow), T(cow_kernel_write), T(overcommit),
+    T(stack_growth), T(cow), T(cow_parent_first), T(cow_kernel_write), T(overcommit),
+    T(commit_readonly), T(commit_pipes), T(commit_files), T(commit_datagrams), T(commit_tables), T(prot_none), T(stop_blocked), T(long_calls),
     T(exit_status), T(wait), T(orphan), T(fork_storm), T(fork_exit_loop),
     T(exec_args), T(exec_errors), T(exec_mutated), T(shebang), T(exec_fds), T(exec_storm),
     T(file_io), T(big_file), T(open_errors), T(dirs), T(getdents), T(unlink_open), T(rename), T(fds), T(dev),

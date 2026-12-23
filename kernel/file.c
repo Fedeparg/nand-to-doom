@@ -302,7 +302,7 @@ int sys_pipe2_k(u32 ufds, u32 flags)
     if (flags & ~(u32)(N2D_O_CLOEXEC | N2D_O_NONBLOCK)) return -N2D_EINVAL;
     p = kzalloc(sizeof *p);
     if (!p) return -N2D_ENOMEM;
-    p->buf = kmalloc(PIPE_SIZE);
+    p->buf = vm_available() >= PIPE_SIZE / PAGE_SIZE ? kmalloc(PIPE_SIZE) : NULL;
     if (!p->buf) {
         kfree(p);
         return -N2D_ENOMEM;
