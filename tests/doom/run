@@ -13,13 +13,13 @@ the keyboard (new game, walk, fire, save, load, quit), and the speed is
 measured without logging.
 
 --user runs only the demos, in the emulator's user mode (no kernel, no devices).
-N2D_TDIR=dir is the target build under test (default build/target-n2d).
+N2D_TDIR=dir is the target build under test (default build/target).
 Logs and pictures go to build/doom-test. Exit status 0 = everything passed."""
 import argparse, os, re, shutil, struct, subprocess, sys, zlib
 
 ROOT = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../.."))
 OUT = f"{ROOT}/build/doom-test"
-T = os.environ.get("N2D_TDIR") or f"{ROOT}/build/target-n2d"
+T = os.environ.get("N2D_TDIR") or f"{ROOT}/build/target"
 HOSTBIN = f"{ROOT}/build/host/bin"
 FSBIN = f"{ROOT}/build/fs/bin"
 REF = f"{ROOT}/build/host/ports/doom/doom-ref"

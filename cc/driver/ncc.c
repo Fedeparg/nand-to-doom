@@ -298,7 +298,7 @@ int main(int argc, char **argv)
     if (out && mode != 'l' && nsrc > 1)
         die("-o with several files needs linking", NULL);
     if (!sysroot)
-        sysroot = strcmp(bindir, "/bin/") == 0 ? "/usr" : join(bindir, "../../target-n2d");
+        sysroot = strcmp(bindir, "/bin/") == 0 ? "/usr" : join(bindir, "../../target");
     inc = join(sysroot, "/include");
     lib = join(sysroot, "/lib");
 
