@@ -75,6 +75,14 @@ class Page:
         self.mouse("mouseReleased", x, y, button="left", clickCount=1)
         return x, y
 
+    def capture(self):
+        """Click the screen; return where, once the page itself knows that it has the mouse.
+        document.pointerLockElement changes earlier: a lock lost before the page is told of it is no loss to it."""
+        at = self.click_on("screen")
+        self.expect("the page to have the mouse", 'document.pointerLockElement?.id === "screen" && '
+                    'document.getElementById("focus").textContent.startsWith("mouse captured")', 5)
+        return at
+
 
 def step(name):
     print(f"ok {name}", flush=True)
@@ -102,12 +110,6 @@ def escapes(page):
             "m.input = (w) => { words.push(w.toString(16).padStart(8, '0')); input.call(m, w); }; }")
     keys = lambda: page.js("words.splice(0).filter((w) => /^0[12]/.test(w)).join(' ')")
 
-    def capture():
-        if not page.js("!!document.pointerLockElement"):
-            page.click_on("screen")
-        # Not pointerLockElement, which changes before the page is told.
-        page.expect("the page to know that it has the mouse", 'document.getElementById("focus").textContent.startsWith("mouse captured")', 5)
-
     def lose(how):
         page.js(how)
         page.expect(f"the mouse to be released by {how}", "!document.pointerLockElement", 5)
@@ -120,25 +122,25 @@ def escapes(page):
     page.type("intest\n")
     page.expect("intest to start", f"{CONSOLE}.slice({mark}).includes('intest\\n')", 5)
     time.sleep(0.5)
-    capture()
+    page.capture()
     keys()
     lose("n2d.runner.releaseMouse()")
     if keys():
         raise Failure("an Esc was sent although the page itself released the mouse")
-    capture()
+    page.capture()
     lose("window.dispatchEvent(new Event('blur')); document.exitPointerLock()")
     if keys():
         raise Failure("an Esc was sent although the window lost the focus")
     page.js("window.dispatchEvent(new Event('focus'))")
     time.sleep(0.2)
-    capture()
+    page.capture()
     lose("document.exitPointerLock()")
     got = keys()
     if got != "01000029 02000029":
         raise Failure(f"the Esc that releases the mouse: the machine got {got!r}, not one press and release "
                       f"(page has the focus: {page.js('document.hasFocus()')})")
     page.expect("intest to end", f"{CONSOLE}.slice({mark}).includes('intest: done') && {CONSOLE}.endsWith({json.dumps(PROMPT)})", 10)
-    capture()
+    page.capture()
     page.key("Escape", "Escape", 27)    # a browser that delivers the key as well
     lose("document.exitPointerLock()")
     got = keys()

@@ -90,8 +90,7 @@ class Hand:
 
     # ---- mouse ----
     def capture(self):
-        self.hx, self.hy = self.page.click_on("screen")     # where the hand is, in the browser
-        self.page.expect("pointer lock on the canvas", 'document.pointerLockElement?.id === "screen"', 5)
+        self.hx, self.hy = self.page.capture()      # where the hand is, in the browser
 
     def by(self, dx, dy, steps=1):
         """Move the hand by so many pixels."""
