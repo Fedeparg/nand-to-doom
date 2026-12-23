@@ -122,9 +122,14 @@ fn run<S: Sim>(sim: S, o: &Options, image: &str, profile: impl Fn(&S) -> String)
     let script = o.events.as_ref().map_or(vec![], |p| {
         events::parse(&String::from_utf8_lossy(&read(p))).unwrap_or_else(|e| die(format!("{p}:{e}")))
     });
-    if o.lockstep {
+    let fresh = || {
         let mut g = Golden::new(o.config.ram_bytes, o.config.timebase_hz);
         g.load(rom.as_deref(), bytes.as_deref(), disk.clone()).unwrap_or_else(|e| die(e));
+        g
+    };
+    let script = if o.lockstep { fresh().settle(script) } else { script };
+    if o.lockstep {
+        let mut g = fresh();
         g.schedule(&script);
         tb.follow(g);
     }
@@ -137,8 +142,8 @@ fn run<S: Sim>(sim: S, o: &Options, image: &str, profile: impl Fn(&S) -> String)
             die(format!("{image}: no symbol `tohost`"));
         }
     }
-    if let Some(d) = disk {
-        tb.attach_disk(d);
+    if let Some(d) = &disk {
+        tb.attach_disk(d.clone());
     }
     let script_copy = script.clone();
     tb.schedule(script);
@@ -216,8 +221,7 @@ fn run<S: Sim>(sim: S, o: &Options, image: &str, profile: impl Fn(&S) -> String)
     let mut frame_differs = false;
     if let (Some(_), Some(f), n, Some(g)) = (&o.screenshot, &shot, tb.frames, tb.golden_mut()) {
         // The model is a little ahead of the circuit, so a second one runs up to the same frame.
-        let mut again = Golden::new(o.config.ram_bytes, o.config.timebase_hz);
-        again.load(rom.as_deref(), bytes.as_deref(), o.disk.as_deref().map(read)).unwrap_or_else(|e| die(e));
+        let mut again = fresh();
         again.schedule(&script_copy);
         let same = again.frame(n).is_some_and(|e| e == (&f.pixels[..], f.width, f.height));
         eprintln!("frame {n}, {}x{}: {} the emulator's ({} records compared)", f.width, f.height,

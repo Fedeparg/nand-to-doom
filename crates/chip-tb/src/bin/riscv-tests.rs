@@ -1,7 +1,7 @@
 //! Runs directories of self-checking or random programs on the circuit, in lock-step with the emulator.
 //!
 //!   riscv-tests DIR [--exclude FILE] [--gate] [--latency N] [--timebase HZ] [--every N] [--max-cycles N]
-//!               [--halt] [--tally] [-v]
+//!               [--halt] [--tally] [--unsettled] [-v]
 //!
 //! DIR/list names the ELF files (tests/riscv-tests/build.mk writes it); without a list, every *.elf in DIR
 //! is run for the whole budget and only the comparison counts. FILE has lines `NAME REASON`; excluded tests
@@ -10,6 +10,9 @@
 //! NAME.events next to NAME.elf is a script of external events. `--halt`: without a list, a program must also
 //! run to its end and halt the machine with success. `--tally` prints which traps were compared, and how often
 //! each PLIC source was claimed (at the symbols `claim_*`).
+//!
+//! A NET frame due in the instant of an interrupt is moved by a tick or so, see `Golden::settle`; how many is
+//! printed. `--unsettled` leaves them where the script has them.
 use chip_tb::elf::Elf;
 use chip_tb::{compile_machine, events, Config, Event, Golden, Status, Tb};
 use n2d_hdl::{Design, FastSim, GateSim, Sim};
@@ -26,6 +29,8 @@ struct Outcome {
     cycles: u64,
     records: u64,
     idle: u64,
+    /// NET frames moved by `Golden::settle`: from, to.
+    moved: Vec<(u64, u64)>,
     /// Traps by cause and mode entered; PLIC claims by symbol and source.
     traps: BTreeMap<(u32, u8), u64>,
     claims: BTreeMap<(String, u32), u64>,
@@ -37,6 +42,7 @@ struct Job<'a> {
     tohost: bool,
     timebase: u32,
     cycles: u64,
+    settle: bool,
 }
 
 fn die(m: impl std::fmt::Display) -> ! {
@@ -51,15 +57,22 @@ fn run<S: Sim>(sim: S, j: &Job) -> Result<Outcome, String> {
     if j.tohost && !tb.watch_tohost(image) {
         return Err("no symbol `tohost`".into());
     }
-    let mut g = Golden::new(RAM, j.timebase);
-    g.load(None, Some(image), None)?;
-    g.schedule(&j.events);
+    let fresh = || -> Result<Golden, String> {
+        let mut g = Golden::new(RAM, j.timebase);
+        g.load(None, Some(image), None)?;
+        Ok(g)
+    };
+    let script = if j.settle { fresh()?.settle(j.events.clone()) } else { j.events.clone() };
+    let arrivals = |s: &[Event]| -> Vec<u64> { s.iter().filter(|e| e.kind == events::NET_LEN).map(|e| e.time).collect() };
+    let moved = arrivals(&j.events).into_iter().zip(arrivals(&script)).filter(|(a, b)| a != b).collect();
+    let mut g = fresh()?;
+    g.schedule(&script);
     let claims: BTreeMap<u32, String> = Elf::parse(image).map_or(BTreeMap::new(), |e| {
         e.symbols.iter().filter(|s| s.0.starts_with("claim_")).map(|s| (s.1, s.0.to_string())).collect()
     });
     g.watch = claims.keys().copied().collect();
     tb.follow(g);
-    tb.schedule(j.events.iter().copied());
+    tb.schedule(script);
     let status = tb.run(j.cycles);
     let mut detail = std::mem::take(&mut tb.mismatch);
     if let Some((c, m)) = tb.sim.failures().first() {
@@ -68,7 +81,7 @@ fn run<S: Sim>(sim: S, j: &Job) -> Result<Outcome, String> {
     let cycles = tb.sim.cycle();
     let g = tb.golden().ok_or("no model")?;
     Ok(Outcome {
-        status, detail, cycles, records: g.compared, idle: g.idle_ticks(), traps: g.traps.clone(),
+        status, detail, cycles, moved, records: g.compared, idle: g.idle_ticks(), traps: g.traps.clone(),
         claims: g.watched.iter().map(|(&(pc, src), n)| ((claims[&pc].clone(), src), *n)).collect(),
     })
 }
@@ -76,7 +89,7 @@ fn run<S: Sim>(sim: S, j: &Job) -> Result<Outcome, String> {
 fn main() {
     let (mut dir, mut exclude, mut gate, mut every, mut budget, mut verbose, mut latency) =
         (None, None, false, 1, 2_000_000, false, 0);
-    let (mut timebase, mut halt, mut tally) = (100_000_000, false, false);
+    let (mut timebase, mut halt, mut tally, mut settle) = (100_000_000, false, false, true);
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut value = || args.next().unwrap_or_else(|| die(format!("{a} needs a value")));
@@ -89,6 +102,7 @@ fn main() {
             "--timebase" => timebase = value().parse().unwrap_or_else(|_| die("bad number")),
             "--halt" => halt = true,
             "--tally" => tally = true,
+            "--unsettled" => settle = false,
             "-v" => verbose = true,
             _ if dir.is_none() && !a.starts_with('-') => dir = Some(a),
             _ => die(format!("unexpected argument `{a}`")),
@@ -121,7 +135,7 @@ fn main() {
         .unwrap_or_else(|e| die(e));
     let mut table: BTreeMap<String, [u32; 3]> = BTreeMap::new();
     let (mut notes, mut failures) = (vec![], vec![]);
-    let (mut cycles, mut records, mut cut, mut idle) = (0, 0, 0, 0);
+    let (mut cycles, mut records, mut cut, mut idle, mut moved) = (0, 0, 0, 0, 0);
     let mut traps: BTreeMap<(u32, u8), u64> = BTreeMap::new();
     let mut claims: BTreeMap<(String, u32), u64> = BTreeMap::new();
     for name in names.iter().step_by(every) {
@@ -132,7 +146,7 @@ fn main() {
         } else {
             vec![]
         };
-        let job = Job { image: &image, events, tohost: checked, timebase, cycles: budget };
+        let job = Job { image: &image, events, tohost: checked, timebase, cycles: budget, settle };
         let out = if gate {
             run(GateSim::new(design.clone()), &job)
         } else {
@@ -142,6 +156,7 @@ fn main() {
         cycles += out.cycles;
         records += out.records;
         idle += out.idle;
+        moved += out.moved.len();
         out.traps.iter().for_each(|(k, n)| *traps.entry(*k).or_default() += n);
         out.claims.iter().for_each(|(k, n)| *claims.entry(k.clone()).or_default() += n);
         cut += (!checked && out.cycles >= budget) as u32;
@@ -177,7 +192,7 @@ fn main() {
             }
         };
         if verbose {
-            println!("{name}  {verdict}  {} cycles, {} records", out.cycles, out.records);
+            println!("{name}  {verdict}  {} cycles, {} records, frames moved {:?}", out.cycles, out.records, out.moved);
         }
     }
 
@@ -198,6 +213,9 @@ fn main() {
         println!("traps, cause>mode: {}", t.join(", "));
         let c: Vec<String> = claims.iter().map(|((name, src), n)| format!("{name}:{src} {n}")).collect();
         println!("PLIC claims, by place and source: {}", c.join(", "));
+    }
+    if moved > 0 {
+        println!("{moved} NET frames moved off the instant of another interrupt, which the emulator cannot reproduce");
     }
     if cut > 0 {
         println!("{cut} programs were still running at the end of the budget: compared only up to there");

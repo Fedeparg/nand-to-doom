@@ -72,6 +72,54 @@ impl Golden {
         }
     }
 
+    /// Moves network frames to where the emulator can receive them, on a model loaded like the one for the run.
+    ///
+    /// The emulator takes key and UART events with their stamps, but a frame only from the host, between two calls
+    /// of `run`; and `run` returns after having taken an interrupt that is pending then. A frame that arrives in
+    /// the very instant in which another interrupt is taken would come too late to win against it, unlike in the
+    /// circuit. Such frames get the next free instant, for both sides.
+    pub fn settle(mut self, script: Vec<Event>) -> Vec<Event> {
+        if !script.iter().any(|e| e.kind == events::NET_LEN) {
+            return script;
+        }
+        self.schedule(&script);
+        let mut times: Vec<u64> = vec![];
+        let mut interrupted = false;
+        while let Some(f) = self.frames.front_mut() {
+            let now = self.m.mtime();
+            if f.0 <= now {
+                if interrupted {
+                    f.0 = now + 1;
+                    continue;
+                }
+                let f = self.frames.pop_front().expect("checked");
+                times.push(f.0.max(times.last().copied().unwrap_or(0)));
+                self.m.net_receive(f.1);
+                continue;
+            }
+            let wait = f.0 - now;
+            let status = self.m.run(wait.min(1 << 16) as u32);
+            if let Some(r) = self.m.take_trace(usize::MAX).last() {
+                interrupted = r.kind == n2d_cosim::KIND_TRAP && r.cause >> 31 != 0;
+            }
+            match status {
+                Status::Budget => {}
+                Status::Idle => self.m.advance(wait.min(1 << 30) as u32),
+                _ => break, // the program has ended
+            }
+        }
+        let mut n = 0;
+        let mut out = script;
+        for e in out.iter_mut().filter(|e| e.kind == events::NET_LEN || e.kind == events::NET_DATA) {
+            n += (e.kind == events::NET_LEN) as usize;
+            if let Some(&t) = times.get(n - 1) {
+                e.time = t;
+            }
+        }
+        out.sort_by_key(|e| e.time);
+        out
+    }
+
     /// Ticks spent idle in WFI so far (the emulator may be some records ahead).
     pub fn idle_ticks(&self) -> u64 {
         self.m.mtime() - self.m.retired()
@@ -179,6 +227,6 @@ impl Golden {
         }
         let context: String = self.recent.iter().map(|r| format!("          {r}\n")).collect();
         let emu = emu.map_or("(nothing: halted or idle)".into(), |r| r.to_string());
-        Err(format!("lock-step mismatch at record {}\n{context}    chip  {chip}\n    emu   {emu}", self.compared))
+        Err(format!("lock-step mismatch at record {}\n{context}    chip  {chip}\n    emu   {emu}\n    the emulator has run to mtime {}", self.compared, self.m.mtime()))
     }
 }

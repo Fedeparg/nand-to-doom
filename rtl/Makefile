@@ -63,7 +63,7 @@ define emu_diff
 	$(SUITE) $(1) --halt --tally --max-cycles 20000000
 endef
 # Programs that a chip following page-table pointers with D, A or U set gets wrong.
-EMU_DIFF_QUICK := 1 2 3 4 5 6 7 8
+EMU_DIFF_QUICK := 1 2 5 6 9 11 12 13
 emu-diff-quick: tools
 	$(call emu_diff,$(B)/emu-diff-quick,$(EMU_DIFF_QUICK))
 emu-diff: tools
