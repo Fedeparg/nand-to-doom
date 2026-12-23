@@ -7,8 +7,9 @@
 // WINDOW instructions are counted. TEXT is typed at the first shell prompt. FRAMES=N in the environment also waits
 // for the Nth frame before the window; ECHO=1 shows the console.
 //
-// It knows the chip as of commit 3f9617c: 16 + 16 TLB entries, the costs in the tables of the design document. It
-// is a model, so check "today" against `n2d-chip --stats` (cycles without idle ticks) before believing the rest.
+// "Today" is the chip as of commit 3f9617c: 16 + 16 TLB entries, the costs in the tables of the design document. The
+// chip has 64 + 64 now: that is "L0 TLB 64" and "L10 TLB 64". It is a model, so check it against `n2d-chip --stats`
+// (cycles without idle ticks) before believing the rest.
 #define _POSIX_C_SOURCE 200809L
 #include <stdio.h>
 #include <stdlib.h>
@@ -36,6 +37,7 @@ typedef struct {
   int merge;                      // 1: coalesce into a waiting entry of the same word
   int burst;                      // 1: entries are lines, written in a burst of L + words
   int store1, load1, mul1;        // two ports: 1-cycle store / load; 1-cycle multiplication
+  int tlb64;                      // 64 + 64 TLB entries, not 16 + 16
   int buf0;                       // L = 0, one port: store buffer in the core of this depth, drained in free bus cycles
   u64 t, ram_free, c[NC], im, dm, ir, dr;
   u32 itag[4096], dtag[4096]; u8 dirty[4096]; int wback; u64 evict;
@@ -44,11 +46,13 @@ typedef struct {
 } Cfg;
 static Cfg cfgs[] = {
   {.name="today L=0"},
+  {.name="L0 TLB 64", .tlb64=1},
   {.name="L0 core buffer 4", .buf0=4},
   {.name="L0 write port", .store1=1},
   {.name="L0 write port, load 1", .store1=1, .load1=1},
   {.name="L0 same, mul 1", .store1=1, .load1=1, .mul1=1},
   {.name="today L=10", .L=10, .lines=128},
+  {.name="L10 TLB 64", .L=10, .lines=128, .tlb64=1},
   {.name="L10 buffer 2", .L=10, .lines=128, .wb=1, .conflict=1},
   {.name="L10 buffer 4", .L=10, .lines=128, .wb=3, .conflict=1},
   {.name="L10 buffer 8", .L=10, .lines=128, .wb=7, .conflict=1},
@@ -75,7 +79,11 @@ static Cfg cfgs[] = {
 #define N ((int)(sizeof cfgs / sizeof *cfgs))
 
 static u32 x[32], satp;
-static struct { int v; u32 tag, ppn; } tlb[2][16];
+static struct { int v; u32 vpn, ppn; } tlb[2][2][64];     // [64 + 64 entries][fetch][index]
+static int hits(int size, int fetch, u32 va) {
+  u32 vpn = va >> 12, i = vpn & (size ? 63 : 15);
+  return tlb[size][fetch][i].v && tlb[size][fetch][i].vpn == vpn;
+}
 
 static int isram(u32 pa) { return pa >> 31; }
 static void drain(Cfg *g, u64 now) {            // start every write that can start before `now`
@@ -155,11 +163,10 @@ static void sizes(u32 va, int f) {
 static u32 translate(u32 va, int fetch, int paging) {
   if (!paging) return va;
   sizes(va, fetch);
-  int i = va >> 12 & 15; 
-  if (!tlb[fetch][i].v || tlb[fetch][i].tag != va >> 16) {
-    u32 ppn, pa[2]; int lv = walk(va, &ppn, pa);
-    tlb[fetch][i].v = 1; tlb[fetch][i].tag = va >> 16; tlb[fetch][i].ppn = ppn;
-    for (int k = 0; k < N; k++) {
+  for (int size = 0; size < 2; size++) if (!hits(size, fetch, va)) {
+    u32 i = va >> 12 & (size ? 63 : 15), ppn, pa[2]; int lv = walk(va, &ppn, pa);
+    tlb[size][fetch][i].v = 1; tlb[size][fetch][i].vpn = va >> 12; tlb[size][fetch][i].ppn = ppn;
+    for (int k = 0; k < N; k++) if (cfgs[k].tlb64 == size) {
       Cfg *g = &cfgs[k]; u64 t0 = g->t, t = t0 + (fetch ? 2 : 1);   // WalkReq (after a failed chain and Fetch, or after Exec)
       if (fetch) t = t0 + 1;                                         // t: Fetch state in t0, WalkReq next
       for (int j = 0; j < lv; j++) t = rd(g, t, pa[j], 0) + 1;
@@ -167,7 +174,7 @@ static u32 translate(u32 va, int fetch, int paging) {
       g->c[fetch ? C_ITLB : C_DTLB] += t - t0; g->t = t; if (g->pend) g->pend = g->pend > lv ? g->pend - lv : 0;
     }
   }
-  return tlb[fetch][i].ppn << 12 | (va & 4095);
+  return tlb[0][fetch][va >> 12 & 15].ppn << 12 | (va & 4095);
 }
 static int cls(u32 i) {
   u32 f3 = i >> 12 & 7;
@@ -190,11 +197,8 @@ static void one(const Rec *r) {
     return;
   }
   // ---- fetch. g->t = cycle of the request
-  if (paging) {
-    int i = r->pc >> 12 & 15;
-    if (!serial_before && !(tlb[1][i].v && tlb[1][i].tag == r->pc >> 16))   // the chained fetch fails; Fetch follows
-      for (int k = 0; k < N; k++) { cfgs[k].t++; cfgs[k].c[C_ITLB]++; }
-  }
+  if (paging && !serial_before)                // the chained fetch fails; Fetch follows
+    for (int k = 0; k < N; k++) if (!hits(cfgs[k].tlb64, 1, r->pc)) { cfgs[k].t++; cfgs[k].c[C_ITLB]++; }
   u32 pc = translate(r->pc, 1, paging);
   if (!isram(pc)) rom_f++;
   for (int k = 0; k < N; k++) { Cfg *g = &cfgs[k]; u64 e = rd(g, g->t, pc, 1); g->c[C_IMISS] += e - g->t - 1; g->c[C_BASE]++; g->t = e; }

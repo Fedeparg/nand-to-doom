@@ -10,6 +10,7 @@ the call that reaches the end says so. Boot is from the ROM and the disk, whose 
   doom     the game as a user starts it: title screen, then demos; ends only with its budget. After each run
            the last frame presented by the circuit is in build/rtl/long/doom.png, compared with the emulator's
 
+LONG_OUT=DIR in the environment keeps everything in DIR instead, for example to run two designs (N2D_RTL).
 Needs `make -C kernel all`, `make -C fs all` and, for doom, `make -C ports/doom target`.
 Delete build/rtl/long after changing the chip: a checkpoint of another design is refused, but one with the same
 registers and other logic is not. Exit status: 0 = the end was reached and all is well, 124 = to be continued,
@@ -17,7 +18,8 @@ anything else = failure."""
 import os, re, shutil, struct, subprocess, sys, zlib
 
 ROOT = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../.."))
-OUT, T = f"{ROOT}/build/rtl/long", os.environ.get("N2D_TDIR") or f"{ROOT}/build/target-n2d"
+OUT = os.environ.get("LONG_OUT") or f"{ROOT}/build/rtl/long"
+T = os.environ.get("N2D_TDIR") or f"{ROOT}/build/target-n2d"
 
 
 def third_party():

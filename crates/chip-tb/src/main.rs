@@ -22,6 +22,8 @@ usage: n2d-chip [options] IMAGE       run an ELF file (or a flat image, loaded a
   --events SCRIPT   stamped external events (format: crates/chip-tb/src/events.rs)
   --max-cycles N    clock cycle budget (default 20000000)
   --max-seconds N   stop after this long, as if the budget were exhausted
+  --max-time N      stop when mtime reaches N, as if the budget were exhausted: time does not depend on the design,
+                    so two designs can be measured over the same stretch of a program
   --save FILE       when the budget is exhausted, write a checkpoint
   --resume FILE     continue from a checkpoint; all other options as in the run that wrote it
   --trace FILE      write the execution trace
@@ -58,6 +60,7 @@ struct Options {
     events: Option<String>,
     max_cycles: Option<u64>,
     max_seconds: Option<u64>,
+    max_time: Option<u64>,
     save: Option<String>,
     resume: Option<String>,
     activity: u64,
@@ -88,6 +91,7 @@ fn main() {
             "--events" => o.events = text(),
             "--max-cycles" => o.max_cycles = Some(num(text())),
             "--max-seconds" => o.max_seconds = Some(num(text())),
+            "--max-time" => o.max_time = Some(num(text())),
             "--save" => o.save = text(),
             "--resume" => o.resume = text(),
             "--activity" => o.activity = num(text()),
@@ -168,7 +172,9 @@ fn run<S: Memories>(sim: S, o: &Options, image: &str, profile: impl Fn(&S) -> St
     let mut left = o.max_cycles.unwrap_or(20_000_000);
     let mut cycles = 0;
     let mut status = loop {
-        let n = left.min(100_000);
+        // A clock cycle is at most one tick, so this never runs past the time asked for.
+        let ticks = o.max_time.map_or(u64::MAX, |t| t.saturating_sub(tb.mtime()));
+        let n = left.min(100_000).min(ticks);
         let before = tb.sim.cycle();
         let s = tb.run(n);
         cycles += tb.sim.cycle() - before;
@@ -177,7 +183,7 @@ fn run<S: Memories>(sim: S, o: &Options, image: &str, profile: impl Fn(&S) -> St
         let _ = std::io::stdout().flush();
         write_trace(&mut trace, &mut tb.records);
         let late = o.max_seconds.is_some_and(|m| start.elapsed().as_secs() >= m);
-        if s != Status::Budget || left == 0 || late {
+        if s != Status::Budget || left == 0 || ticks == 0 || late {
             break s;
         }
     };
