@@ -2,7 +2,7 @@
 """Differential runs of self-contained C programs (each prints a transcript).
 usage: run-diff [--ref] [--host] file.c...
 Every program is compiled by ncc1 with each flag set below; all transcripts must be
-equal and the exit status 0. --ref also compiles with the reference GCC (container) and
+equal and the exit status 0 (a program that fails the same way everywhere fails too). --ref also compiles with the reference GCC (container) and
 compares with it; --host compares with the transcript in file.c.hostout where there is one
 (what the program printed on the host, for programs that do not depend on the data
 model: run-gen --validate writes it). Used by the review generators in cc/tests/gen/."""
@@ -30,10 +30,10 @@ for t in tests:
     if host and os.path.exists(t["srcs"][0] + ".hostout"):
         want = {"stage": "run", "rc": 0, "out": open(t["srcs"][0] + ".hostout", encoding="latin-1").read()}
         wname = "host"
-    if want["stage"] != "run" or want["rc"]:
-        print(f"SKIP {n}: {wname}: {harness.describe(want)}")
-        if wname == "gcc":
-            continue
+    if want["stage"] != "run" or want["rc"]:        # nothing to compare with: not a pass
+        bad += 1
+        print(f"FAIL {n}: no transcript to compare with: {wname}: {harness.describe(want)}")
+        continue
     for fl in FLAGSETS:
         r = outs[fl][n]
         if r["stage"] != "run" or r["rc"] != want["rc"] or r["out"] != want["out"]:

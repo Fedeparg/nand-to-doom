@@ -2,8 +2,9 @@
 """Generated differential tests: programs from cc/tests/gen/*.py, each compiled by ncc1
 at every option set of run-diff; all transcripts must agree.
 usage: run-gen [--validate] [--ref] [count [first-seed]] [generator...]
---validate first runs every program on the host under ASan/UBSan (host gcc) and drops
-the ones that are not clean: a generator bug, to be fixed, never a compiler failure.
+--validate first runs every program on the host under ASan/UBSan (host gcc): one that is
+not clean is a generator bug, to be fixed, never a compiler failure. What the program
+printed there is then compared too (the programs do not depend on the data model).
 --ref also compares with the reference GCC (container)."""
 import glob
 import os
@@ -37,17 +38,21 @@ for gen in sorted(glob.glob(os.path.join(HERE, "gen/*.py"))):
 
 def clean(path):
     exe = path[:-2] + ".host"
-    cc = subprocess.run(["gcc", "-w", "-O1", "-fsanitize=undefined,address", "-fno-sanitize-recover=all",
+    cc = subprocess.run(["gcc", "-w", "-O1", "-fsanitize=undefined,address,float-cast-overflow", "-fno-sanitize-recover=all",
                          "-o", exe, path], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     if cc.returncode:
         return "host compiler: " + cc.stdout.decode(errors="replace")[:300]
     try:
-        r = subprocess.run([exe], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=30)
+        r = subprocess.run([exe], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
     except subprocess.TimeoutExpired:
         return "timeout on the host"
     finally:
         os.remove(exe)
-    return r.stderr.decode(errors="replace")[:300] if r.returncode else None
+    if r.returncode:
+        return (r.stderr + r.stdout[-200:]).decode(errors="replace")[:300]
+    with open(path + ".hostout", "wb") as f:
+        f.write(r.stdout)
+    return None
 
 
 dropped = 0
@@ -57,7 +62,6 @@ if validate:
             if why:
                 print(f"INVALID {os.path.basename(path)}: {why.strip()}")
                 dropped += 1
-    progs = [p for p in progs if not os.path.exists(p[:-2] + ".bad")]
     if dropped:
         sys.exit(f"run-gen: {dropped} generated programs are not clean: fix the generator")
-sys.exit(subprocess.call([os.path.join(HERE, "run-diff"), *(["--ref"] if ref else []), *progs]))
+sys.exit(subprocess.call([os.path.join(HERE, "run-diff"), *(["--ref"] if ref else []), *(["--host"] if validate else []), *progs]))
