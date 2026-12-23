@@ -163,6 +163,10 @@ static void read_file(struct fetch *f, char *path)
         list_directory(f, path);
         return;
     }
+    if (!S_ISREG(st.st_mode)) {         /* a device or a pipe: reading may take for ever, or take something away */
+        fetch_fail(f, "This is not a file.");
+        return;
+    }
     fd = open(path, O_RDONLY);
     if (fd < 0) {
         fetch_fail(f, strerror(errno));
@@ -346,6 +350,10 @@ static void look(struct fetch *f, int closed)
         snprintf(to, sizeof to, "%.*s", (int)strcspn(h, "\r\n"), h);
         if (++f->redirects > 8 || url_resolve(f->url, to, next) < 0) {
             fetch_fail(f, "The server sends us round in circles.");
+            return;
+        }
+        if (strncmp(next, "http:", 5)) {
+            fetch_fail(f, "The server sends us to a place that this browser does not follow it to.");
             return;
         }
         close(f->fd);

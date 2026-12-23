@@ -394,6 +394,13 @@ static void load_ready(int fd, int revents, void *data)
     next_load();
 }
 
+/* Only pages that are files themselves can show other files. */
+static int forbidden(const char *url)
+{
+    struct url u;
+    return !strncmp(url, "file:", 5) && url_parse(now.url, &u) == 0 && strcmp(u.scheme, "file");
+}
+
 /* Keeps a few requests under way: style sheets first, then pictures. */
 static void next_load(void)
 {
@@ -411,7 +418,7 @@ static void next_load(void)
                 if (!is_sheet(n) || n->extra) continue;
                 for (k = 0; k < MAX_LOADS; k++) busy |= loads[k].f && loads[k].link == n;
                 if (busy) continue;
-                if (url_resolve(base_url(), node_attr(n, "href"), url) == 0) break;
+                if (url_resolve(base_url(), node_attr(n, "href"), url) == 0 && !forbidden(url)) break;
                 n->extra = (void *)"";
             }
             if (n) {
@@ -422,6 +429,10 @@ static void next_load(void)
                 l->pic = p;
                 p->state = PIC_LOADING;
                 snprintf(url, sizeof url, "%s", p->url);
+                if (forbidden(url)) {
+                    p->state = PIC_FAILED;
+                    continue;
+                }
             }
             l->f = fetch_start(url);
             if (!l->f) exit(1);

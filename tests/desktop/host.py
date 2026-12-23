@@ -40,8 +40,11 @@ def test(f):
     return f
 
 
-def unit(*args, status=0):
-    r = subprocess.run([UNIT, *map(str, args)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=100)
+def unit(*args, status=0, timeout=100):
+    try:
+        r = subprocess.run([UNIT, *map(str, args)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise Failure(f"unit {args}: not done after {timeout} s") from None
     if r.returncode != status:
         raise Failure(f"unit {args}: status {r.returncode}\n{r.stdout.decode(errors='replace')[-3000:]}")
     return r.stdout.decode()
@@ -314,6 +317,17 @@ def odd_answers(tmp):
         raw.answer = answer
         equal(unit("fetch", raw.url, tmp + "/out").strip(), line + raw.url, answer[:60])
         equal(open(tmp + "/out", "rb").read(), body, answer[:60])
+    # the web has no business with our files
+    open(tmp + "/secret", "w").write("secret")
+    raw.answer = f"HTTP/1.1 302 Found\r\nLocation: file://{tmp}/secret\r\n\r\n".encode()
+    assert "|The server sends us to" in unit("fetch", raw.url, tmp + "/out")
+    equal(open(tmp + "/out", "rb").read(), b"", "a file by way of the web")
+    os.mkfifo(tmp + "/pipe")                                # devices and pipes might never end
+    for name in "pipe", "socket":
+        if name == "socket":
+            socket.socket(socket.AF_UNIX).bind(tmp + "/socket")
+        assert "This is not a file" in unit("fetch", f"file://{tmp}/{name}", tmp + "/out", timeout=10)
+    assert "This is not a file" in unit("fetch", "file:///dev/zero", tmp + "/out")
     raw.close()
 
 
@@ -544,6 +558,29 @@ def browser(d, tmp):
         d.see("words", re.compile("does not know"))
         d.key("backspace")
         d.see("words", re.compile("404"))
+    finally:
+        site.close()
+
+
+@desktop()
+def web_and_files(d, tmp):
+    """A page from the web cannot show files of this computer; a page that is a file can."""
+    os.mkdir(tmp + "/www")
+    img.write_png(tmp + "/www/a.png", 12, 6, bytes(216))
+    open(tmp + "/www/hide.css", "w").write("i { display: none }")
+    page = f"<link rel=stylesheet href='file://{tmp}/www/hide.css'><p>words <i>hidden</i><p><img width=12 src='file://{tmp}/www/a.png'>"
+    open(tmp + "/www/web.html", "w").write(page + "<img width=13 src=a.png>")
+    open(tmp + "/www/file.html", "w").write(page)
+    site = Site(tmp + "/www")
+    try:
+        d.ctl("run", "browser", site.url + "web.html")
+        d.wait(lambda: any(i.w == 13 and "ready" in i.flags for i in d.dump().all("image")), "the picture from the web")
+        equal([i.flags for i in d.dump().all("image") if i.w == 12], [[]], "the picture from the disk")
+        d.see("words", "hidden")
+        d.key("ctrl+l")
+        d.type(tmp + "/www/file.html\n")
+        d.wait(lambda: "ready" in d.dump().find("image").flags, "the picture from the disk")
+        d.gone("words", "hidden")
     finally:
         site.close()
 
