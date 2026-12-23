@@ -1937,7 +1937,11 @@ static void t_frag_malformed(void)
     raw_frag(&s, IP_B, BROADCAST, PROTO_UDP, 1, 0, 1, whole, 80);
     sim_run(&s, 1);
     frag_idle(&s);
-    EQ(peer.n, 0);
+    n2net_dhcp_start(s.h[0].n);         /* now it listens, but not to pieces */
+    raw_frag(&s, IP_B, BROADCAST, PROTO_UDP, 1, 0, 1, whole, 80);
+    sim_run(&s, 1);
+    frag_idle(&s);
+    EQ(peer.n, 1);                      /* its own DISCOVER */
     /* the last place there is */
     n2net_set_static(s.h[0].n, IP_A, 0xffffff00u, 0, 0);
     raw_frag(&s, IP_B, IP_A, PROTO_UDP, 1, 65504, 0, whole, 11);
@@ -1957,9 +1961,15 @@ static void t_frag_limits(void)
     size_t before;
     uint32_t i, j, len;
 
-    /* one more datagram than there are slots: the first one makes room */
+    /* one more datagram than there are slots: the oldest makes room (not that in the first slot,
+     * which has been used again) */
     len = make_udp(2000, 1);
-    for (i = 0; i <= FRAG_SLOTS; i++) {
+    piece(&s, 99, 0, 1480, len);
+    piece(&s, 0, 0, 1480, len);
+    piece(&s, 99, 1480, len, len);
+    sim_run(&s, 5);
+    CHECK(got_udp(u, 2000, 1));
+    for (i = 1; i <= FRAG_SLOTS; i++) {
         piece(&s, i, 0, 1480, len);
         sim_run(&s, 5);
     }
@@ -2033,6 +2043,9 @@ static void t_frag_limits(void)
         u = frag_setup(&s, &c);
         st = n2net_get_stats(s.h[0].n);
         s.h[0].peak = 0;
+        make_udp(1473, 5);
+        piece(&s, 200, 0, 1000, 1481);          /* a tombstone: holds nothing, so making room spares it */
+        piece(&s, 200, 992, 1481, 1481);
         for (i = 0; i < 3000; i++) {
             raw_frag(&s, IP_B, IP_A, PROTO_UDP, i % 3, i / 3 % 40 * 1480, 1, whole, 1480);
             sim_run(&s, 1);
@@ -2041,6 +2054,9 @@ static void t_frag_limits(void)
         CHECK(s.h[0].peak <= idle_bytes + s.h[0].n->cfg.ip_frag_bytes);
         CHECK(idle_bytes >= table);
         CHECK(st->ip_frag_evicted > 0);
+        raw_pieces(&s, PROTO_UDP, 200, whole, make_udp(1473, 5), 1480);
+        sim_run(&s, 1);
+        NOTHING(u);
         /* more than the limit all by itself: lost, alone */
         sim_run(&s, 61000);
         frag_idle(&s);
