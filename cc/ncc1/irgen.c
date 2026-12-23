@@ -1158,6 +1158,8 @@ static int gen_expr(struct node *n)
         v = gen_expr(n->a);
         v = unop(IR_ALLOCA, IT_I32, v);
         fn->has_alloca = 1;
+        if (has_vla)                    /* the level that blocks, labels and jumps go back to keeps this */
+            temp_store(sp_slot, emit_dst(IR_STACKSAVE, IT_I32)->dst);
         break;
     case N_BUILTIN:
         v = gen_builtin(n);
