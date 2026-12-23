@@ -205,6 +205,31 @@ def elf(segments, entry=0x80000000):
     return (head + table).ljust(1024, b"\0")
 
 
+def hostile_disk(path):
+    """Damage a file system made from hostile_tree as only a malicious image would be."""
+    with open(path, "rb") as f:
+        disk = bytearray(f.read())
+    start = struct.unpack_from("<I", disk, 16)[0] * 512
+    data = start + struct.unpack_from("<I", disk, start + 56)[0] * 4096     # not the copies in the journal
+
+    def slot(name):
+        """The directory entry (offset of its slot, inode) with this unique name."""
+        for page in range(data, len(disk) - 4095, 4096):
+            if disk[page:page + 4] != b"N2DB":
+                continue
+            for i in range(struct.unpack_from("<H", disk, page + 4)[0]):
+                at = page + 16 + 12 * i
+                ino, _, off, n, _ = struct.unpack_from("<IIHBB", disk, at)
+                if ino and disk[page + off:page + off + n] == name:
+                    return at, ino
+        raise KeyError(name)
+
+    struct.pack_into("<I", disk, slot(b"self")[0], slot(b"a")[1])
+    struct.pack_into("<I", disk, slot(b"up")[0], 1)
+    with open(path, "wb") as f:
+        f.write(disk)
+
+
 def n2d(out_dir):
     build = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../build")
     emu, host = os.environ["N2D_EMU"], os.environ.get("HOSTBIN", f"{build}/host/bin")
@@ -287,6 +312,19 @@ def n2d(out_dir):
         fuzz("n2d-fs-fuzz", Machine("", 120, cmd), 1, 40, "/mnt")
         r = subprocess.run([f"{fsbin}/fsck.n2fs", disk], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         check("n2d-fs-fuzz-fsck", r.returncode == 0, None, r.stdout.decode()[-300:] if r.returncode else "")
+        # A malicious file system: errors, but no hang and no panic
+        tree = os.path.join(tmp, "hostile")
+        for d in ("a/self", "a/up", "a/d"):
+            os.makedirs(os.path.join(tree, "hostile", d))
+        disk = image("hostile.img", "-k", kernel)
+        subprocess.run([f"{fsbin}/mkfs.n2fs", "-d", tree, disk], check=True, stdout=subprocess.DEVNULL)
+        hostile_disk(disk)
+        m = Machine("", 60, base + ["--rom", rom, "--disk", disk])
+        up = m.expect("disk on /mnt") and m.expect("$ ")
+        m.send("ktest hostile; poweroff\n")
+        code = m.finish()
+        check("n2d-fs-hostile", up and code == 0 and "ok 1 - hostile" in m.text() and "# 0 failed" in m.text(),
+              m, f"(exit {code})")
         # Everything on disk: root = n2fs, the whole suite on it
         tree = os.path.join(tmp, "tree")
         for d in ("bin", "etc", "home", "tmp"):

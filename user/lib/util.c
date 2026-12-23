@@ -209,6 +209,17 @@ const char *path_base(const char *path)
     return s && s[1] ? s + 1 : path;
 }
 
+char *path_last(const char *path)
+{
+    size_t end = strlen(path), start;
+
+    while (end > 1 && path[end - 1] == '/')
+        end--;
+    for (start = end; start && path[start - 1] != '/'; start--)
+        ;
+    return start == end ? xstrndup(path, end) : xstrndup(path + start, end - start);
+}
+
 FILE *open_input(const char *path)
 {
     FILE *f;

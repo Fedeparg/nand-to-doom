@@ -1,11 +1,23 @@
 /* rm [-dfRr] file... */
 #include <errno.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include "fsutil.h"
 #include "util.h"
+
+/* "." and "..", with or without slashes after them, and the root by any name. */
+static int untouchable(const char *path)
+{
+    struct stat st, root;
+    char *last = path_last(path);
+    int r = !strcmp(last, ".") || !strcmp(last, "..");
+
+    free(last);
+    return r || (!stat(path, &st) && !stat("/", &root) && st.st_dev == root.st_dev && st.st_ino == root.st_ino);
+}
 
 int main(int argc, char **argv)
 {
@@ -33,8 +45,7 @@ int main(int argc, char **argv)
         usage("[-dfRr] file...");
     for (; i < argc; i++) {
         struct stat st;
-        const char *base = path_base(argv[i]);
-        if (!strcmp(base, ".") || !strcmp(base, "..") || !strcmp(argv[i], "/")) {
+        if (untouchable(argv[i])) {
             warn("%s: refusing to remove", argv[i]);
             status = 1;
             continue;
