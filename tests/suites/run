@@ -97,6 +97,14 @@ def run_part(suite, part):
             stop(child)
             rc = "timeout"
     child = None
+    r = classify(part, log, rc)
+    r.update(rc=rc, commit=commit, dirty=dirty, definition=definition(part),
+             duration=round(time.time() - start, 1), log=os.path.relpath(log, ROOT))
+    return r
+
+
+def classify(part, log, rc):
+    """The counts and status of one finished run, from its log and exit status."""
     out = open(log, encoding="utf-8", errors="replace").read().replace("\r", "")
     try:
         r = part["parse"](out)
@@ -110,9 +118,23 @@ def run_part(suite, part):
         status = "error"
         why = "timeout" if rc == "timeout" else f"exit status {rc}" if rc else "no tests counted"
         r["failures"].append([f"(part {part['name']})", f"{why}; {out.strip().split(chr(10))[-1][:160]}"])
-    r.update(status=status, commit=commit, dirty=dirty, definition=definition(part),
-             duration=round(time.time() - start, 1), log=os.path.relpath(log, ROOT))
+    r["status"] = status
     return r
+
+
+def reparse(suite):
+    """Apply the current parsers to the logs of earlier runs (not to summary files, which later parts
+    overwrite)."""
+    rec = load(suite["id"])
+    if not rec:
+        return
+    for p in suite["parts"]:
+        old = rec["parts"].get(p["name"])
+        if old and not hasattr(p["parse"], "summary") and os.path.exists(os.path.join(ROOT, old["log"])):
+            old.update(classify(p, os.path.join(ROOT, old["log"]), old.get("rc", 0)))
+            print(f"{suite['id']}:{p['name']}: {old['status'].upper()} passed {old['passed']} failed {old['failed']}")
+    with open(f"{OUT}/{suite['id']}.json", "w") as f:
+        json.dump(record(suite, rec["parts"]), f, indent=1)
 
 
 def record(suite, parts):
@@ -141,6 +163,7 @@ def main():
     size = ap.add_mutually_exclusive_group()
     size.add_argument("--quick", action="store_true")
     size.add_argument("--full", action="store_true")
+    ap.add_argument("--reparse", action="store_true", help="re-read the logs with the current parsers")
     ap.add_argument("--part")
     ap.add_argument("--budget", type=int)
     ap.add_argument("--force", action="store_true")
@@ -159,6 +182,10 @@ def main():
                 state = "not run" if not o else o["status"] if reusable(s, p, o) else "stale"
                 parts.append(f"{p['name']}[{p['timeout']}s {state}]")
             print(f"{s['id']:<20} {'quick' if s['quick'] else 'full ':<5} {' '.join(parts)}")
+        return 0
+    if a.reparse:
+        for s in [by_id[x] for x in a.suites] or SUITES:
+            reparse(s)
         return 0
     if a.part and len(a.suites) != 1:
         ap.error("--part needs exactly one suite")

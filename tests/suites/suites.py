@@ -163,6 +163,12 @@ def checks(*patterns, names=r"^\s*FAIL (.*)$"):
     return parse
 
 
+def rtl_modules():
+    """How many modules `make -C rtl equiv` checks: the MODULES list of its Makefile."""
+    with open(os.path.join(ROOT, "rtl/Makefile")) as f:
+        return len(re.search(r"^MODULES := (.*(?:\\\n.*)*)", f.read(), re.M)[1].replace("\\", " ").split())
+
+
 def chip_kernel(out):
     r = lines(r"^ok \d+ - ", r"^not ok \d+ - (.*)$")(out)
     plan = re.search(r"^1\.\.(\d+)", out, re.M)
@@ -202,7 +208,7 @@ suite("hdl-tests", L_HW, "HDL language, elaboration, both simulators; chip modul
       "own tests (gate vs fast simulator, models)", ["crates"],
       [("cargo", "cargo test --release -p n2d-hdl -p chip-tb", 600, cargo)], quick=True)
 suite("chip-equiv", L_HW, "every chip module, random stimulus", "gate simulator vs fast simulator", ["rtl", "crates"],
-      [("equiv", BUILD_CHIP + "make -C rtl equiv", 600, counted(25, r"^equiv: \S+ ok:"))],
+      [("equiv", BUILD_CHIP + "make -C rtl equiv", 600, counted(rtl_modules(), r"^equiv: \S+ ok:"))],
       quick=True, unit="modules")
 suite("chip-programs", L_HW, "bare-metal programs on the circuit (gate and fast)", "our emulator, in lock-step",
       HW, [("programs", BUILD_CHIP + "make -C rtl programs", 600, counted(5, r"^lock-step: \d+ records compared"))],
