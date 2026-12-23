@@ -177,6 +177,17 @@ def steps(m):
     m.see("page", "http://www.n2d/elements.html", 5)
     yield "browser: a page, a link, back"
 
+    m.key("ctrl+l")
+    m.type("www.n2d/pictures.html\n")
+    if "ready" not in m.see("image", None, 6).flags:
+        raise Failure("the picture did not arrive")
+    m.shot("5b-browser-pictures")
+    m.click(m.dump().find("input", "gate"))
+    m.type("s and more")
+    m.click(m.dump().find("submit", "Send"))
+    m.see("page", "http://www.n2d/pictures.html?name=gates+and+more", 5)
+    yield "browser: a picture and a form"
+
     m.shell("wmctl run files /etc")
     m.see("row", "motd", 3)
     m.shot("6-files")
