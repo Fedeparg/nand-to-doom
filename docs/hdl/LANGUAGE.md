@@ -320,6 +320,8 @@ so `if i > 0 { x = y[i - 1]; }` is fine in a loop. The same holds for a `match` 
 | `!` `~` `-` (prefix) | `!`: `bit`; `~`, `-`: `bits` | same |
 | `x[i]` `x[hi:lo]` `x[b +: W]` `x.f` `f(...)` | | |
 
+A comparison of two `nat` values is a compile-time condition. It can stand for a `bit` value, but not be an index or a shift operand, not even after `!`, `&&` or `||` (error).
+
 All binary operators associate to the left. Note that comparisons bind *looser* than `& | ^` (unlike C): `a & m == v` means `(a & m) == v`.
 
 ### 10.2 Width rules
@@ -458,6 +460,7 @@ Used by testbenches, `nhdl sim` scripts and waveforms. Names are relative to the
 | ports of an instance | `core.alu.a` |
 | bundle field | `core.bus.valid`; of a bundle array: `arb.c[1].valid` |
 | declared inside a module-level `for` | `name[i]`, nested loops `name[i][j]`: `way[2].tag_ram`, `fa[7].s` |
+| a name already taken by another scope of the same module (§9) | `name'2`, `name'3` |
 | part of a signal | `core.d.rd` (field), `regs[3]` (element or bit), `pc[31:12]` |
 | memory / memory word | `core.rf` / `core.rf[5]` |
 | the reset input | `rst` |
