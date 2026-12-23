@@ -149,7 +149,7 @@ status: move them to a separate file.
 
 ## 5. Second pass: the documented path, executed
 
-2026-12-23, one step per job under `tools/heavy` (two CPUs, 1.8 GB), Docker image and game data already present. Before each `make image`
+2026-12-23, one step per job under `tools/heavy` (two CPUs and 1.8 GB on the host; what runs in the container has its own limit, three CPUs and 2 GB), Docker image and game data already present. Before each `make image`
 there was no build output in the tree. "Queue" is the wait for a slot: a property of this shared machine, not of the project.
 
 | Command | Commit | Result | Time | Queue |
@@ -163,6 +163,7 @@ there was no build output in the tree. "Queue" is the wait for a slot: a propert
 | `tools/heavy timeout 300 tests/e2e/run` | `11765d2` | PASS, 13 checks | 4.1 s | 17 s |
 | `tools/heavy timeout 900 make -C ports/doom all` | `11765d2` | ok | 6.3 s | 46 s |
 | `tools/heavy timeout 400 tests/e2e/doom` | `11765d2` | PASS, 7 checks | 36 s | 0 |
+| `make image` with `N2D_THIRD_PARTY=/nonexistent` (no game data) | `d381a68` | ok, exit 0, 21 MB; `SKIP doom` is line 384 of 611, the last line is now "Doom: NOT included; run …" (B1) | 29 s | 28 s |
 
 `11765d2` is this branch with `main` merged. In the last run the title page, ten frames of a new game and tic 700 of demo 1 were equal, pixel by pixel, to the reference;
 play ran at 47.4 frames per second and 99 % of real time, the demo at 38.9 and 100 %; the browser played 143,607 sound frames, 143,594 of them not silent. Headless Chrome

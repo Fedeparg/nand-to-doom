@@ -65,7 +65,7 @@ gcc, make, patch, git, Python 3; curl, unzip and xz for the downloads; `dash` an
 `google-chrome`) for the tests. Without Chrome `tools/setup` ends with an error while printing versions, after
 its work is done. Versions: [`docs/INFRA.md`](docs/INFRA.md). Disk: 1.4 GB for the image, about 100 MB for all
 third-party downloads, some hundreds of MB for `build/` and `target/`. Time: the first `make image` took 39 s on the
-development machine under `tools/heavy` (two CPUs), with the Docker image already built.
+development machine (at most three CPUs at a time), with the Docker image already built.
 
 ```sh
 tools/setup                 # once: toolchain image and wasm target
