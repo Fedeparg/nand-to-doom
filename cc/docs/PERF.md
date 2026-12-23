@@ -56,17 +56,24 @@ the runtime library (`libc/rt`). GCC gets the flags Doom is built with. The prog
 
 ## What compiling costs
 
-`ncc1` compiled by itself at -O2, compiling four of its own files (`expr.c` of ba407d6, `lex.c`, `regalloc.c`,
-`optval.c`; 6891 lines after preprocessing), in instructions of our machine:
+`ncc1` compiled by itself at -O2 with our libc, compiling all of its own source (29 files, 18 300 lines; 35 600 after
+preprocessing), in instructions of our machine. Preprocessing, assembling and linking are not included.
 
-| Level | M instructions | per line | / -O0 |
-|---|---|---|---|
-| -O0 | 125.0 | 18 100 | 1.00 |
-| -O1 | 201.0 | 29 200 | 1.61 |
-| -O2 | 457.7 | 66 400 | 3.66 |
+| Level | M instructions | per line after preprocessing | / -O0 | seconds at 100 MIPS |
+|---|---|---|---|---|
+| -O0 | 362 | 10 200 | 1.00 | 3.6 |
+| -O1 | 529 | 14 900 | 1.46 | 5.3 |
+| -O2 | 965 | 27 100 | 2.67 | 9.7 |
 
-A file of 2000 lines takes 0.7, 1.2 and 2.7 seconds at 50 MIPS. `cc/tests/profile.c` shows where the
-instructions of any user program go.
+`cc/tests/profile.c` shows where the instructions of any user program go; with `-i NAME,NAME` it gives the cost of
+functions with all they call, which for the passes of the compiler is the table one wants. What helped, in order:
+not repeating analyses and passes when nothing changed since, printing each function once, less code from inlining
+(it is compiled too), and clearing memory eight words at a time.
+
+## Tried and left out
+
+- Shrink-wrapping (the frame set up only behind the early returns): 194 functions of the compiler and Doom, -0.1% on Doom
+  and -0.5% on `ncc1`, for 300 lines after register allocation.
 
 ## Before the optimiser
 
