@@ -373,11 +373,13 @@ int vm_unmap(struct vm *vm, u32 start, u32 len)
     u32 end = start + len;
     struct area **pp = &vm->areas, *a;
 
-    /* A hole in the middle needs a second area: get it before changing anything. */
+    /* A hole in the middle needs a second area: get it before changing anything.
+     * What a charged area gives back pays for it; any other must find memory
+     * that nobody was promised, as in vm_map. */
     struct area *spare = NULL;
     for (a = vm->areas; a; a = a->next) {
         if (a->start < start && a->end > end) {
-            spare = kmalloc(sizeof *spare);
+            spare = area_charged(a) || vm_available() ? kmalloc(sizeof *spare) : NULL;
             if (!spare) return -N2D_ENOMEM;
         }
     }

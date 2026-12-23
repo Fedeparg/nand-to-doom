@@ -222,3 +222,28 @@ fn a_checkpoint_continues_the_same_run() {
         assert_eq!([first.uart, second.uart].concat(), whole.uart);
     }
 }
+
+/// Wherever a run is cut the memories can be compared with the model's, and one wrong byte is noticed.
+#[test]
+fn memories_are_compared_at_any_cut() {
+    use chip_tb::{Compared, Status};
+    // lui x1,0x80010; L: sw x1,0(x1); addi x1,x1,4; jal x0,L. Three instructions, so that the model, which runs
+    // a power of two of them at a time, stops at each in turn.
+    let program: [u32; 4] = [0x8001_00b7, 0x0010_a023, 0x0040_8093, 0xff9f_f06f];
+    let image: Vec<u8> = program.iter().flat_map(|w| w.to_le_bytes()).collect();
+    for ram_latency in [0, 3] {
+        let config = chip_tb::Config { ram_bytes: 1 << 20, ram_latency, cache_lines: 16, ..Default::default() };
+        let mut tb = chip_tb::Tb::new(FastSim::new(chip_tb::compile_machine(config).unwrap_or_else(|e| panic!("{e}"))));
+        tb.load_image(&image).unwrap();
+        let mut g = chip_tb::Golden::new(config.ram_bytes, config.timebase_hz);
+        g.load(None, Some(&image), None).unwrap();
+        tb.follow(g);
+        for cut in 0..200 {
+            assert_eq!(tb.run(cut % 5), Status::Budget, "{}", tb.mismatch);
+            assert_eq!(tb.compare_memories(), Compared::Equal, "latency {ram_latency}, cut {cut}: {}", tb.mismatch);
+        }
+        tb.sim.mem_load("ram.words", 0xf_fffd, &[1]);
+        assert_eq!(tb.compare_memories(), Compared::Different);
+        assert!(tb.mismatch.contains("800ffffc: chip 00000100, emu 00000000"), "{}", tb.mismatch);
+    }
+}

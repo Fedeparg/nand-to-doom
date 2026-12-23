@@ -4,7 +4,9 @@ use crate::elf::Elf;
 use crate::events::Event;
 use crate::lockstep::Golden;
 use n2d_cosim::TraceRecord;
-use n2d_hdl::{Design, Handle, Sim, Vcd};
+use n2d_hdl::design::Target;
+use n2d_hdl::sim::SparseMem;
+use n2d_hdl::{Design, FastSim, GateSim, Handle, Sim, Vcd};
 use std::collections::VecDeque;
 use std::io::{self, Read, Write};
 use std::sync::Arc;
@@ -57,6 +59,31 @@ pub enum Status {
     ToHost(u32),
     /// The trace departed from the golden model's; see `Tb::mismatch`.
     Mismatch,
+}
+
+/// Simulators that show whole memories; reading 128 MiB through `Sim` would take seconds.
+pub trait Memories: Sim {
+    /// None if the simulator does not keep this one (index as in `Design::mems`) as a memory.
+    fn memory(&self, mem: u32) -> Option<&SparseMem>;
+}
+impl Memories for FastSim {
+    fn memory(&self, mem: u32) -> Option<&SparseMem> {
+        Some(self.mem(mem))
+    }
+}
+impl Memories for GateSim {
+    fn memory(&self, mem: u32) -> Option<&SparseMem> {
+        self.macro_mem(mem, 0)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Compared {
+    Equal,
+    /// See `Tb::mismatch`.
+    Different,
+    /// The circuit did not catch up with the emulator in reasonable time (it sleeps in WFI, for example).
+    NotReached,
 }
 
 macro_rules! pins {
@@ -147,7 +174,7 @@ impl<S: Sim> Tb<S> {
         }
         let off = (addr - base) as u64;
         let words = self.sim.design().lookup(mem).map(|t| match t {
-            n2d_hdl::design::Target::Mem(m) => self.sim.design().mems[m as usize].depth,
+            Target::Mem(m) => self.sim.design().mems[m as usize].depth,
             _ => 0,
         });
         if off + data.len() as u64 > words.unwrap_or(0) * 4 {
@@ -393,5 +420,72 @@ impl<S: Sim> Tb<S> {
     }
     pub fn golden_mut(&mut self) -> Option<&mut Golden> {
         self.golden.as_mut()
+    }
+}
+
+impl<S: Memories> Tb<S> {
+    /// Compares all of RAM and the framebuffer with the golden model's. Lock-step sees a store only as the core
+    /// asked for it; this sees where it went. Call it when a run has ended, for whatever reason but a mismatch.
+    ///
+    /// The model is a little ahead, so the circuit first runs on, in lock-step, until it has caught up.
+    pub fn compare_memories(&mut self) -> Compared {
+        // A design with a write buffer shows here that accepted stores are still to be made (rtl/design).
+        let pending = self.sim.design().lookup("ram.pending").map(|_| self.sim.handle("ram.pending"));
+        let mut silence = 0;
+        for _ in 0..5_000_000 {
+            let halted = self.sim.get(self.p.halted) != 0;
+            // The record on the trace port now is of an instruction that is complete, but `run` has not compared it
+            // yet, except the last one before a halt. What the core does in this cycle has not reached the memories.
+            let seen = !halted && self.sim.get(self.p.t_valid) != 0;
+            let Some(ahead) = self.golden.as_ref().map(Golden::ahead) else { return Compared::NotReached };
+            // With no record on either side the next store may be in RAM before its instruction retires, and the
+            // model has not run it. Only if that lasts does it mean that the core sleeps in WFI.
+            silence = if ahead == 0 && !seen { silence + 1 } else { 0 };
+            let in_step = if seen { ahead == 1 } else { ahead == 0 && (halted || silence > 10_000) };
+            if in_step && pending.is_none_or(|p| self.sim.get(p) == 0) {
+                return self.same_memories();
+            }
+            if !halted {
+                if self.run(1) == Status::Mismatch {
+                    return Compared::Different;
+                }
+            } else if ahead != 0 {
+                self.mismatch = "the circuit has halted, the emulator goes on".into();
+                return Compared::Different;
+            } else {
+                self.sim.step();
+            }
+        }
+        Compared::NotReached
+    }
+
+    fn same_memories(&mut self) -> Compared {
+        let Some(golden) = &self.golden else { return Compared::NotReached };
+        let design = self.sim.design();
+        let mut wrong = vec![];
+        for (name, base) in [("ram.words", RAM_BASE), ("fbmem.words", FB_BASE)] {
+            let Some(Target::Mem(m)) = design.lookup(name) else { return Compared::NotReached };
+            let Some(chip) = self.sim.memory(m) else { return Compared::NotReached };
+            let Some(emu) = golden.memory(base, chip.depth() as usize * 4) else { return Compared::NotReached };
+            let word = |i: u64| u32::from_le_bytes([0, 1, 2, 3].map(|k| emu[i as usize * 4 + k]));
+            let mut next = 0;
+            // Pages the circuit never wrote are zero.
+            for (first, words) in chip.touched().chain([(chip.depth(), 0)]) {
+                if emu[next as usize * 4..first as usize * 4].iter().any(|&b| b != 0) {
+                    wrong.extend((next..first).filter(|&i| word(i) != 0).map(|i| (base + i as u32 * 4, 0, word(i))));
+                }
+                let differs = |&i: &u64| chip.read_limb(i, 0) as u32 != word(i);
+                let here = (first..first + words).filter(differs);
+                wrong.extend(here.map(|i| (base + i as u32 * 4, chip.read_limb(i, 0) as u32, word(i))));
+                next = first + words;
+            }
+        }
+        if wrong.is_empty() {
+            return Compared::Equal;
+        }
+        let line = |(a, c, e): &(u32, u32, u32)| format!("\n    {a:08x}: chip {c:08x}, emu {e:08x}");
+        let list: String = wrong.iter().take(8).map(line).collect();
+        self.mismatch = format!("{} words of memory differ after {} equal records{list}", wrong.len(), golden.compared);
+        Compared::Different
     }
 }
