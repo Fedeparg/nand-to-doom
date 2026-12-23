@@ -46,14 +46,14 @@ operating system, with other process numbers, paths, times and directory order.
 
 ## Results
 
-Measured at commit 91db8bf (sources identical to this one except where `git log` says otherwise), -O2, `n2d-emu --fast`,
+Measured at commit 91db8bf, -O2, `n2d-emu --fast`,
 128 MiB of RAM, on a shared machine:
 
 | | |
 |---|---|
-| Sources | 663 files in `/usr/src`, of which 190 are the Doom game |
+| Sources | 663 files in `/usr/src`, 177 of them the Doom game |
 | Compiled or assembled | 396 files per generation |
-| Produced | 160 files, 7 657 152 bytes (programs, libraries, kernel, ROM, fonts, headers, configuration) |
+| Produced | 160 files, 7 657 152 bytes: 105 built (85 programs, 4 libraries, kernel, ROM, 14 fonts) and 55 copied (headers, configuration) |
 | Generation 1 | 42.3 G instructions, 187 s on the host at 227 MIPS |
 | Generation 2 | 42.2 G instructions, 187 s on the host at 226 MIPS |
 | Generation 1 against 2 | 160 identical, 0 differ |
