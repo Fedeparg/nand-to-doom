@@ -301,7 +301,7 @@ suite("libc-host", L_CC, "libc host differential tests (SCALE=20) under ASan/UBS
         checks(r"^\S+\s+(?P<all>\d+) checks, (?P<failed>\d+) failed$"))], unit="checks")
 suite("libc-qemu", L_CC, "libc programs on rv32", "recorded output, QEMU user mode", ["libc"],
       [("qemu", "make -C libc qemu-test", 600,
-        totals(r"^qemu: (?P<passed>\d+) passed, (?P<failed>\d+) failed", names=r"^FAIL (.*)$"))], unit="programs")
+        totals(r"^(?:qemu|user mode): (?P<passed>\d+) passed, (?P<failed>\d+) failed", names=r"^FAIL (.*)$"))], unit="programs")
 suite("libc-kernel", L_CC, "POSIX layer on our kernel", "QEMU system mode", ["libc", "kernel", "fs", "net"],
       [("kernel", "make -C libc kernel-test", 600, lines(r"^kernel: posix test passed", r"^kernel: FAIL(.*)$"))],
       unit="programs")
