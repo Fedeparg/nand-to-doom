@@ -11,7 +11,7 @@ check:
 	@python3 -I -c 'import sys; [compile(open(f).read(), f, "exec") for f in sys.argv[1:]]' \
 		$(ROOT)/tests/e2e/run $(ROOT)/tests/e2e/doom $(ROOT)/web/test/chrome.py \
 		$(ROOT)/tests/suites/run $(ROOT)/tests/suites/report $(ROOT)/tests/suites/suites.py \
-		$(ROOT)/tests/suites/archtest/run.py
+		$(ROOT)/tests/suites/archtest/run.py $(ROOT)/tests/selfhost/run
 	@for f in $(ROOT)/tools/demo/*; do bash -n $$f || exit 1; done
 	@echo "tests: scripts parse"
 

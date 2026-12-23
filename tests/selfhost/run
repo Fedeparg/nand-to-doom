@@ -14,7 +14,7 @@
 Each stage is one turn of the heavy queue and leaves its result in build/selfhost
 (SELFHOST_DIR); it runs again only when asked for:
   tools/heavy timeout 1500 tests/selfhost/run gen1
-`compare` ends with a line for the suite table:
+`compare` ends with the line that the suite table reads (tests/suites, suite "selfhost"):
   selfhost: N files identical (B bytes) in generations 1 and 2, F differ
 Environment: N2D_EMU (the emulator), OPT (-O2), LIMIT (host seconds per boot, 1400)."""
 import filecmp
@@ -209,6 +209,7 @@ def gen1():
             fail(f"gen1: /{d} is not what was built: {bad}")
     shutil.rmtree(at("installed"))
     os.replace(image, at("gen1.img"))
+    print(f"gen1: {len(files(at('gen1')))} files built inside the machine and installed")
 
 
 def gen2():
@@ -217,6 +218,7 @@ def gen2():
     # Another output directory: nothing of the first build is reused, and its name must not matter.
     world("gen2", image, at("gen1/boot/rom.bin"), WORLD + "-2", "true")
     os.replace(image, at("gen2.img"))
+    print(f"gen2: {len(files(at('gen2')))} files built inside generation 1")
 
 
 def files(tree):

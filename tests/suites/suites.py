@@ -346,6 +346,16 @@ def user(out):
 suite("user", L_OS, "shell and utilities: host differential, then inside the system", "dash/coreutils, n2d-emu", SW,
       [("test", BUILD_EMU + f"make -C user test EMU={EMU}", 900, user)], unit="cases")
 
+_sh = lines(r"^(?:gen0: \d+ files built|hello: \d+ lines as expected|gen[12]: \d+ files built inside)", r"^FAIL (.*)$")
+suite("selfhost", L_OS, "the system rebuilds itself inside itself, installs the result, boots it and rebuilds again",
+      "fixed point (cmp of every file of generations 1 and 2)", SW + ["rom", "desktop", "ports", "mk", "tests/selfhost"],
+      [("gen0", BUILD_EMU + f"N2D_EMU={EMU} tests/selfhost/run gen0 hello", 600, _sh),
+       ("gen1", f"N2D_EMU={EMU} tests/selfhost/run gen1", 1450, _sh),
+       ("gen2", f"N2D_EMU={EMU} tests/selfhost/run gen2", 1450, _sh),
+       ("compare", "tests/selfhost/run compare", 60,
+        totals(r"^selfhost: (?P<passed>\d+) files identical .*, (?P<failed>\d+) differ", names=r"^FAIL (.*)$"))],
+      unit="files")
+
 # -- Doom and browser
 suite("doom", L_DOOM, "four Freedoom demos: frame, palette, state hash every tic; play and screenshots",
       "x86-64 reference build of the same game", SW + ["ports", "tests/doom"],
