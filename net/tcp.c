@@ -681,6 +681,10 @@ static void conn_input(struct n2net_sock *s, struct seg *g)
     if (seq_lt(g->seq, s->rcv_nxt)) {
         old = s->rcv_nxt - g->seq;
         if (!empty || answer_empty(s)) s->ack_now = 1;
+        if (old > 65535) {      /* older than any window: not even the ACK field counts (RFC 5961 5) */
+            output(s);
+            return;
+        }
         if (old >= g->len + fin) {
             g->len = fin = 0;   /* nothing new, but the ACK field may be */
         } else {

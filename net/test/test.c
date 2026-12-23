@@ -1069,6 +1069,26 @@ static void t_ack_war(void)
     sim_free(&s);
 }
 
+/* RFC 5961 5: the ACK field of a segment far in the past says nothing. */
+static void t_blind_ack(void)
+{
+    struct sim s;
+    struct tseg g;
+    struct n2net_sock *a = peer_connect(&s, &g, 1000, 60000, NULL);
+    uint32_t t = g.sport, me = g.seq;
+
+    EQ(n2net_send(a, "data", 4), 4);
+    CHECK(next_seg(&s, &g, 1));
+    raw_tcp(&s, t, ACKF, 1001 - 0x40000000u, me + 4, 60000, NULL, 0);
+    sim_run(&s, 5);
+    EQ(a->snd_una, me);                 /* still waiting for a real one */
+    raw_tcp(&s, t, ACKF, 1000, me + 4, 60000, NULL, 0);
+    sim_run(&s, 5);
+    EQ(a->snd_una, me + 4);             /* a keep-alive or a late one is fine */
+    n2net_close(a);
+    sim_free(&s);
+}
+
 static void t_simultaneous(void)
 {
     struct sim s;
@@ -1580,7 +1600,7 @@ int main(int argc, char **argv)
     static const struct { const char *name; void (*fn)(void); } tests[] = {
 #define T(n) { #n, t_##n }
         T(refused_and_errors), T(listen_accept), T(eof_epipe_poll), T(loopback), T(udp_ping), T(arp),
-        T(rto_backoff), T(fast_retransmit), T(segments_in), T(blind_attacks), T(ack_war), T(simultaneous),
+        T(rto_backoff), T(fast_retransmit), T(segments_in), T(blind_attacks), T(ack_war), T(blind_ack), T(simultaneous),
         T(reset_every_state), T(nagle_sws), T(fin_and_window), T(icmp_and_garbage), T(zero_window), T(dead_peer),
         T(time_wait_reuse), T(address_change), T(dhcp), T(dns), T(close_orders), T(bulk_configs),
         T(bulk_no_memory), T(bulk_one_way), T(bulk),
