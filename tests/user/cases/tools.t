@@ -171,3 +171,10 @@ cp -p a b; stat -c '%a %Y' b
 mkdir d; cp a d/f; chmod 700 d; touch -d @2000 d
 cp -rp d e; stat -c '%a %Y' e; cat e/f
 cp a c; test $(stat -c %Y c) -gt 100000; echo $?; stat -c %a c
+#### rm-dots
+mkdir -p a/b/c; echo keep > a/file; echo keep > a/b/file; cd a/b
+for t in ../ ./ .. . ..// c/.. c/../ c/. c/./ ../b/.//; do
+    rm -r $t 2>/dev/null; echo "$t $?"; rm -rf $t 2>/dev/null; echo "$t $?"
+done
+cd ../..; find a | sort
+rm -r a/b/; find a | sort

@@ -108,3 +108,11 @@ kill $!; wait
   PID  PPID S  RSS(KiB)    TIME CMD
 1
 S
+#### rm-root
+# only here: on the host a mistake would cost more than a disk image
+rm -rf / // /// /. /./ /.. /tmp/.. /tmp/../ ../../.. 2>/dev/null; echo $?
+ls /bin/rm /bin/sh
+---- output
+1
+/bin/rm
+/bin/sh
