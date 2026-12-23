@@ -439,6 +439,20 @@ static void set_peer(struct n2net_sock *s, const struct seg *g)
     s->snd_wl2 = g->ack;
 }
 
+/* Makes room in a full queue: gives up the half-open connection that has waited
+ * longest, if it has not answered the first SYN-ACK in time. */
+static int drop_half_open(struct n2net_sock *l)
+{
+    struct n2net_sock *c, *worst = NULL;
+    for (c = l->n->socks; c; c = c->next)
+        if (!c->dead && c->parent == l && c->state == T_SYN_RCVD && c->retries &&
+            (!worst || c->retries >= worst->retries))
+            worst = c;
+    if (!worst) return 0;
+    finish(worst, 0);
+    return 1;
+}
+
 static void listen_input(struct n2net_sock *l, const struct seg *g, uint32_t iss)
 {
     struct n2net *n = l->n;
@@ -451,7 +465,8 @@ static void listen_input(struct n2net_sock *l, const struct seg *g, uint32_t iss
     }
     if (!(g->flags & F_SYN)) return;
     /* A full queue ignores the SYN; the client will repeat it. */
-    if (l->nchildren >= l->backlog || !n2n_route(n, g->src)) return;
+    if (!n2n_route(n, g->src)) return;
+    if (l->nchildren >= l->backlog && !drop_half_open(l)) return;
     s = n2n_sock_new(n, N2NET_STREAM);
     if (!s) return;
     s->parent = l;

@@ -798,13 +798,15 @@ static void raw_ip(struct sim *s, uint32_t src, uint32_t dst, uint32_t proto, co
 #define PSH 8u
 #define ACKF 16u
 
-/* From 10.0.0.2:80 to 10.0.0.1:port */
+static uint32_t raw_sport = 80;
+
+/* From 10.0.0.2:raw_sport to 10.0.0.1:port */
 static void raw_tcp(struct sim *s, uint32_t port, uint32_t flags, uint32_t seq, uint32_t ack, uint32_t wnd,
                     const void *data, uint32_t len)
 {
     uint8_t t[1480];
     memset(t, 0, 20);
-    put16(t, 80);
+    put16(t, raw_sport);
     put16(t + 2, port);
     put32(t + 4, seq);
     put32(t + 8, ack);
@@ -1086,6 +1088,38 @@ static void t_blind_ack(void)
     sim_run(&s, 5);
     EQ(a->snd_una, me + 4);             /* a keep-alive or a late one is fine */
     n2net_close(a);
+    sim_free(&s);
+}
+
+/* SYNs from addresses that never answer must not shut out everybody else. */
+static void t_syn_flood(void)
+{
+    struct sim s;
+    struct tseg g;
+    struct n2net_sock *l = peer_setup(&s, NULL), *c = NULL;
+    uint32_t i;
+
+    EQ(n2net_bind(l, 0, 99), 0);
+    EQ(n2net_listen(l, 4), 0);
+    for (i = 0; i < 40; i++) {
+        raw_sport = 1000 + i;
+        raw_tcp(&s, 99, SYN, 7, 0, 100, NULL, 0);
+        sim_run(&s, 100);
+    }
+    raw_sport = 80;
+    peer.n = 0;
+    for (i = 0; i < 5; i++) {           /* an honest client repeats its SYN */
+        raw_tcp(&s, 99, SYN, 1000, 0, 60000, NULL, 0);
+        while (next_seg(&s, &g, 1000))
+            if (g.flags == (SYN | ACKF) && g.ack == 1001) break;
+        if (g.flags == (SYN | ACKF) && g.ack == 1001) break;
+    }
+    CHECK(i < 5);
+    raw_tcp(&s, 99, ACKF, 1001, g.seq + 1, 60000, NULL, 0);
+    sim_run(&s, 5);
+    EQ(n2net_accept(l, &c, NULL, NULL), 0);
+    if (c) n2net_close(c);
+    n2net_close(l);
     sim_free(&s);
 }
 
@@ -1600,7 +1634,7 @@ int main(int argc, char **argv)
     static const struct { const char *name; void (*fn)(void); } tests[] = {
 #define T(n) { #n, t_##n }
         T(refused_and_errors), T(listen_accept), T(eof_epipe_poll), T(loopback), T(udp_ping), T(arp),
-        T(rto_backoff), T(fast_retransmit), T(segments_in), T(blind_attacks), T(ack_war), T(blind_ack), T(simultaneous),
+        T(rto_backoff), T(fast_retransmit), T(segments_in), T(blind_attacks), T(ack_war), T(blind_ack), T(syn_flood), T(simultaneous),
         T(reset_every_state), T(nagle_sws), T(fin_and_window), T(icmp_and_garbage), T(zero_window), T(dead_peer),
         T(time_wait_reuse), T(address_change), T(dhcp), T(dns), T(close_orders), T(bulk_configs),
         T(bulk_no_memory), T(bulk_one_way), T(bulk),
