@@ -1,0 +1,15 @@
+// Synchronous RAM with byte enables; big enough to be a macro.
+
+module SyncRam<WORDS: nat = 1024>(
+  in en: bit, in be: bits<4>, in addr: bits<clog2(WORDS)>, in wdata: bits<32>, out reg rdata: bits<32>,
+) {
+  mem ram: [bits<32>; WORDS];
+  logic {
+    if en {
+      rdata <- ram[addr];                        // old contents if written in the same cycle
+      for i in 0..4 {
+        if be[i] { ram[addr][8 * i +: 8] <- wdata[8 * i +: 8]; }
+      }
+    }
+  }
+}

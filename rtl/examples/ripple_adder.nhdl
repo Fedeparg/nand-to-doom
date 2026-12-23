@@ -1,0 +1,16 @@
+// Generate loop over instances with a carry chain.
+
+module FullAdder(in a: bit, in b: bit, in c: bit, out s: bit, out co: bit) {
+  s  = a ^ b ^ c;
+  co = (a & b) | (c & (a ^ b));
+}
+module RippleAdder<W: nat = 8>(in a: bits<W>, in b: bits<W>, out s: bits<W>, out carry: bit) {
+  wire c: bits<W + 1>;
+  c[0] = 0;
+  for i in 0..W {
+    inst fa = FullAdder(a: a[i], b: b[i], c: c[i]);
+    s[i] = fa.s;
+    c[i + 1] = fa.co;
+  }
+  carry = c[W];
+}

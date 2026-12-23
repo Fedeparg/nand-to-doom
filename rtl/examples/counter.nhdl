@@ -1,0 +1,22 @@
+// Up counter with load and enable.
+
+module Counter<W: nat = 8>(
+  in  en:    bit,
+  in  load:  bit,
+  in  value: bits<W>,
+  out count: bits<W>,
+  out wrap:  bit,
+) {
+  reg c: bits<W> = 0;            // "= 0" is the value loaded by reset
+
+  logic {
+    if load {
+      c <- value;                // "<-" schedules a register's next value
+    } else if en {
+      c <- c + 1;                // not assigned on some path => the register holds
+    }
+  }
+
+  count = c;                     // "=" drives a wire or output, combinationally
+  wrap  = en && all(c);
+}
