@@ -24,7 +24,9 @@ CYCLES ?= 2000
 MODULES := core/decode:Decoder core/alu:Alu core/alu:BranchUnit core/alu:AmoAlu core/muldiv:MulDiv \
   core/csr:CsrFile core/mmu:Tlb core/core:Core soc/clint:Clint soc/plic:Plic soc/fifo:Queue soc/uart:Uart \
   soc/sysregs:Finisher soc/sysregs:SysInfo soc/blk:Blk soc/audio:Audio soc/fbctl:FbCtl soc/input:Input soc/net:Net \
-  soc/memory:MemMacro soc/memory:Rom soc/memory:Cache soc/memory:MainMemory:LATENCY=5 machine:Machine
+  soc/memory:MemMacro soc/memory:Rom soc/memory:Cache soc/memory:MainMemory:LATENCY=5 \
+  soc/memory:MainMemory:LATENCY=1:LINES=16 machine:Machine machine:Machine:RAM_LATENCY=7:CACHE_LINES=16 \
+  machine:Machine:RAM_LATENCY=10
 
 .PHONY: all check test tools equiv programs riscv-tests emu-diff emu-diff-quick torture seeded stats
 all: $(B)/hello.elf $(B)/devices.elf $(B)/disk.img
