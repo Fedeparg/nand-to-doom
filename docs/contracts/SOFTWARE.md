@@ -30,7 +30,7 @@ Built from `cc/` into `build/host/bin` (host, compiled by the host GCC) and late
 | Tool | Role |
 |---|---|
 | `ncc` | driver, GCC-like CLI: `-c -S -E -o -I -D -U -O0 -O1 -O2 -g`(accepted, ignored) `-nostdlib -nostdinc -static -Wl,… -T`ext via `-Wl,-Ttext=ADDR` |
-| `ncpp` | preprocessor: C text in, preprocessed text with `# line "file"` markers out |
+| `ncpp` | preprocessor: C text in, preprocessed text with `# line "file"` markers out. Predefines `__riscv __riscv_xlen=32 __ILP32__ __n2d__ __CHAR_UNSIGNED__` (+ `__ASSEMBLER__` for `.S`); no built-in include path (the driver passes `-isystem`); `__DATE__`/`__TIME__` from `SOURCE_DATE_EPOCH` |
 | `ncc1` | compiler proper: preprocessed C in, assembly (`.s`, the subset in §1) out |
 | `nas` | assembler: `.s` → ELF32 relocatable |
 | `nld` | static linker: `.o`/`.a` → ELF32 `ET_EXEC`. No linker scripts. Options: `-o`, `-e SYM`, `-Ttext=ADDR`, `-L`, `-l`, `-static`, `-Map=FILE`. Output order `.text .rodata .data .bss` in page-aligned `PT_LOAD` segments (RX, R, RW); The first segment starts exactly at `-Ttext` (ELF headers are not mapped below it; with GNU ld as a crutch use `-n` and `--defsym` for the symbols it lacks). Defines `__text_start _etext __rodata_start __data_start _edata __bss_start _end __global_pointer$`(=0) |

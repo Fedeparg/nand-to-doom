@@ -1,0 +1,20 @@
+// RV32I ALU.
+
+enum AluOp: bits<4> { Add = 0, Sll, Slt, Sltu, Xor, Srl, Or, And, Sub, Sra = 13 }
+
+module Alu(in op: AluOp, in a: bits<32>, in b: bits<32>, out y: bits<32>, out is_zero: bit) {
+  let sh = b[4:0];
+  y = match op {
+    AluOp.Add  => a + b,
+    AluOp.Sub  => a - b,
+    AluOp.Sll  => a << sh,
+    AluOp.Slt  => zext(slt(a, b)),
+    AluOp.Sltu => zext(a < b),
+    AluOp.Xor  => a ^ b,
+    AluOp.Srl  => a >> sh,
+    AluOp.Sra  => a >>> sh,
+    AluOp.Or   => a | b,
+    AluOp.And  => a & b,
+  };
+  is_zero = y == 0;
+}
