@@ -133,9 +133,13 @@ static int generate(const char *prompt)
     fflush(stdout);
     t0 = now_s(&clock_ok);
     lm_reset(&model);
-    lm_step(&model, TOK_EOT);
-    for (i = 0; i < n; i++)
-        lm_step(&model, ids[i]);
+    for (i = -1; i < n; i++) {
+        int id = i < 0 ? TOK_EOT : ids[i];
+        if (i + 1 < n)
+            lm_feed(&model, id);
+        else
+            lm_step(&model, id);
+    }
     free(ids);
     t1 = now_s(&clock_ok);
     while (made < n_new) {

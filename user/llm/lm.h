@@ -61,6 +61,8 @@ void lm_reset(struct lm *m);
 /* Feed the next token; m->logits[V] then holds the next-token logits in Q16.
  * Returns -1 when the context (T tokens) is full. */
 int lm_step(struct lm *m, int token);
+/* The same without computing the logits (for all but the last prompt token). */
+int lm_feed(struct lm *m, int token);
 
 /* Sampling: temp_q16 = temperature in Q16 (0 = greedy), topk = 0 for no limit. *rng
  * is the generator state. Deterministic, integer only. */

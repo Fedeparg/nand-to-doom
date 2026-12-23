@@ -483,7 +483,7 @@ static void attention(struct lm *m, int l)
     }
 }
 
-int lm_step(struct lm *m, int token)
+static int forward(struct lm *m, int token, int logits)
 {
     int d = m->d, F = m->F, l, i, e;
     if (m->n_past >= m->T || token < 0 || token >= m->V)
@@ -514,10 +514,22 @@ int lm_step(struct lm *m, int token)
         for (i = 0; i < d; i++)
             m->x[i] = sat_add(m->x[i], m->q[i]);
     }
-    e = rmsnorm_block(m->x, d, m->att, m->m);
-    matvec(&m->out, m->m, e, m->logits);
+    if (logits) {
+        e = rmsnorm_block(m->x, d, m->att, m->m);
+        matvec(&m->out, m->m, e, m->logits);
+    }
     m->n_past++;
     return 0;
+}
+
+int lm_step(struct lm *m, int token)
+{
+    return forward(m, token, 1);
+}
+
+int lm_feed(struct lm *m, int token)
+{
+    return forward(m, token, 0);
 }
 
 /* ------------------------------------------------------------------ sampling */
