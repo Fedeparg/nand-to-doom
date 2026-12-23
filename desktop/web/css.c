@@ -132,7 +132,7 @@ int css_color(const char *s, int len, color *out)
     }
     if (len == 11 && !strncmp(s, "transparent", 11)) return 2;
     for (i = 0; i < sizeof colors / sizeof *colors; i++)
-        if (!strncmp(colors[i].name, s, (size_t)len) && !colors[i].name[len]) {
+        if ((int)strlen(colors[i].name) == len && !memcmp(colors[i].name, s, (size_t)len)) {
             *out = colors[i].c;
             return 1;
         }

@@ -224,6 +224,16 @@ def pages(tmp):
             unit("damage", path, 700)
 
 
+def layout(tmp, html, width=600, timeout=100):
+    open(tmp + "/page.html", "wb").write(html if isinstance(html, bytes) else html.encode())
+    return unit("layout", tmp + "/page.html", width, timeout=timeout)
+
+
+@test
+def colour_with_nul(tmp):
+    layout(tmp, b"<style>p { color: red\0" + b"x" * 300 + b"}</style><p>a")
+
+
 class Handler(http.server.SimpleHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
