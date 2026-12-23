@@ -27,6 +27,9 @@ Wave 1, launched 2026-12-23 ~00:30, one agent per team, each on its own worktree
 - reviewers (Opus): kernel, emulator, libc+cpp+binutils → `docs/reviews/`.
 - demo integration (Sonnet): top-level `make demo`, kernel in the browser.
 
+## Pacing note
+The 5-hour usage window was exhausted at ~02:00 on 2026-12-23 with 12 agents in parallel; all agents were resumed at 04:40 (their transcripts survive: resume with SendMessage to the agent id, do not respawn). The three reviewers (kernel, emulator, libc+toolchain; branches with no commits yet) are held back until the producing teams report, to keep the window for the demo path.
+
 ## Next
 - Chip team (RV32 core in NHDL) as soon as `docs/hdl/LANGUAGE.md` exists.
 - D0 walking skeleton: hello.c through ncc → kernel → emulator (native + browser) and circuit.
