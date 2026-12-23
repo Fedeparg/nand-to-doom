@@ -25,6 +25,15 @@ cmp out.elf again.elf
 "$bin/ndis" k.elf | grep -q '^80000000:'
 echo "ok nld is deterministic; -e and -Ttext"
 
+# Executables are mode 0755, new or not.
+[ "$(stat -c %a out.elf)" = 755 ]
+: > old.elf
+chmod 600 old.elf
+"$bin/nld" -o old.elf start.o other.o -L. -lx
+[ "$(stat -c %a old.elf)" = 755 ]
+"$bin/nld" -o /dev/null start.o other.o -L. -lx
+echo "ok nld output is executable"
+
 # Must fail: diagnostic, exit status 1, no output file.
 fails() {
     what=$1
