@@ -9,7 +9,7 @@ const char *const irop_name[IR_NOPS] = {
     "fdiv", "fneg", "eq", "ne", "lts", "les", "ltu", "leu", "feq", "fne", "flt", "fle", "fgt",
     "fge", "sext8", "zext8", "sext16", "zext16", "sext", "zext", "trunc", "stof", "utof", "ftos",
     "ftou", "fconv", "bitcast", "load", "store", "memcpy", "memzero", "call", "param", "vastart",
-    "alloca", "stacksave", "stackrestore", "frameaddr", "phi", "jmp", "br", "switch", "ret", "trap"
+    "alloca", "stacksave", "stackrestore", "hi", "frameaddr", "phi", "jmp", "br", "switch", "ret", "trap"
 };
 
 static const char *const type_names[] = {"void", "i32", "i64", "f32", "f64"};

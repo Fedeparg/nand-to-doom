@@ -165,6 +165,8 @@ static struct ins *indexed(struct ins *d)
         return s;
     if ((s = foldable(d->a)) != NULL && s->op == IR_SYM && !foldable(d->b))
         return s;
+    if ((s = def[d->b]) != NULL && s->op == IR_HI)
+        return s;
     return NULL;
 }
 
@@ -206,7 +208,7 @@ static void sel_binary(struct ins *i)
         put_rr(i->op == IR_MULHU ? M_MULHU : M_MULH, rd, ra, n);
         return;
     }
-    if (i->op == IR_ADD && indexed(i)) {
+    if (i->op == IR_ADD && indexed(i) && indexed(i)->op == IR_SYM) {
         struct ins *s = indexed(i);
         ra = use(s == foldable(b) ? a : b);
         n = new_reg();
@@ -344,8 +346,12 @@ static void sel_memory(struct ins *i)
             put_hi(base, d->sym, off);
             mode = A_LO;
         }
+    } else if (i->sym) {
+        base = use(i->a);
+        mode = A_LO;
+        d = i;
     } else if (x) {
-        off += (uint32_t)(x->imm & 0xffffffffu);
+        off = (uint32_t)((x->op == IR_HI ? x->imm : x->imm + off) & 0xffffffffu);
         base = vreg(i->a);
         mode = A_LO;
         d = x;
@@ -517,6 +523,9 @@ static void sel_ins(struct ins *i, struct block *next)
     case IR_CONST: case IR_SLOT: case IR_SYM:
         if (!foldable(i->dst))
             materialise(rd, i);
+        break;
+    case IR_HI:
+        put_hi(rd, i->sym, (uint32_t)(i->imm & 0xffffffffu));
         break;
     case IR_COPY:
         move_to(rd, i->a);

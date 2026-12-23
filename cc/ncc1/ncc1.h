@@ -500,6 +500,7 @@ enum irop {
     IR_VASTART,                 /* dst = address of the first variadic argument */
     IR_ALLOCA,                  /* dst = new stack block of a bytes, 16-aligned */
     IR_STACKSAVE, IR_STACKRESTORE,
+    IR_HI,                      /* dst = %hi(sym + imm); accesses with 'sym' set add the %lo part */
     IR_FRAMEADDR,               /* dst = frame address (imm = 0) or return address (1) */
     IR_PHI,                     /* dst = phi(args), one per predecessor */
     IR_TERMINATORS,

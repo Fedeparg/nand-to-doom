@@ -729,6 +729,7 @@ struct split {
     struct split *next;
     int from, to;               /* registers */
     int loop;                   /* header */
+    struct mins *how;           /* to compute 'from' again instead of copying it, or NULL */
 };
 static struct split **splits;   /* by register split */
 static struct split **at_entry; /* by block */
@@ -776,6 +777,10 @@ static int split_use(int r, int b)
     s->from = r;
     s->to = m->nregs++;
     s->loop = h;
+    if (m->again[r] >= 0) {
+        s->how = NEW(&bemem, struct mins);
+        *s->how = m->code[m->again[r]];
+    }
     s->next = splits[r];
     splits[r] = s;
     return s->to;
@@ -823,6 +828,11 @@ static int split_ranges(void)
             m->code[--end] = m->code[i--];
         for (s = at_entry[b]; s; s = s->next) {
             struct mins *c = &m->code[--end];
+            if (s->how) {
+                *c = *s->how;
+                c->rd = s->to;
+                continue;
+            }
             memset(c, 0, sizeof *c);
             c->op = M_MV;
             c->mode = 1;                        /* not to be coalesced */

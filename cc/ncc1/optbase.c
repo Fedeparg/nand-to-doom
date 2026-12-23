@@ -18,6 +18,7 @@ struct use {
     int *v;                             /* the operand */
     uint32_t off;                       /* distance from the base */
     int cost;                           /* instructions saved if the base is in a register */
+    int64_t place;                      /* offset in the symbol that is accessed, or -1 */
     int shared;                         /* a second one in the same block is free anyway */
 };
 
@@ -127,6 +128,7 @@ static void add_use(int *v, struct ins *i, struct block *b)
     struct use *u;
     int cost, shared = 0;
     uint32_t off = 0;
+    int64_t place = -1;
 
     if (!d || (d->op != IR_CONST && d->op != IR_SYM))
         return;
@@ -143,12 +145,14 @@ static void add_use(int *v, struct ins *i, struct block *b)
             if (!fits12(off + (uint32_t)(i->imm & 0xffffffffu)))
                 return;
             cost = 1;
+            place = (int64_t)((d->imm + i->imm) & 0xffffffffu);
         } else {
             cost = off ? 1 : 2;
             shared = 1;
             if (i->op == IR_ADD && access_off[i->dst] >= 0) {
                 cost = off ? 0 : 1;     /* %hi here, %lo in the accesses */
                 shared = 0;
+                place = (int64_t)((d->imm + (uint64_t)access_off[i->dst]) & 0xffffffffu);
             }
             if (i->op == IR_PHI || i->op == IR_CALL || i->op == IR_RET)
                 cost = 1;
@@ -162,6 +166,7 @@ static void add_use(int *v, struct ins *i, struct block *b)
     u->v = v;
     u->off = off;
     u->cost = cost;
+    u->place = place;
     u->shared = shared;
     if (shared)
         last[*v] = u;
@@ -185,9 +190,9 @@ static void see_use(int *v, void *ctx)
 }
 
 /* The copy goes before the first instruction of b that needs it, or to the end of b. */
-static int place(struct base *g, struct block *b)
+static int place(struct base *g, struct block *b, int hi)
 {
-    struct ins *c = new_ins(irmem, IR_COPY), *pos = b->last, *i;
+    struct ins *c = new_ins(irmem, hi ? IR_HI : IR_COPY), *pos = b->last, *i;
     struct use *u;
 
     for (i = b->first; i != b->last && pos == b->last; i = i->next) {
@@ -203,7 +208,12 @@ static int place(struct base *g, struct block *b)
         pos = pos->prev;                /* do not come between comparison and branch */
     c->ty = IT_I32;
     c->dst = new_vreg(fn, IT_I32);
-    c->a = g->leaf->dst;
+    if (hi) {
+        c->sym = g->sym;
+        c->imm = (uint64_t)g->uses->place;
+    } else {
+        c->a = g->leaf->dst;
+    }
     c->loc = pos->loc;
     ir_insert_before(b, pos, c);
     return c->dst;
@@ -211,10 +221,18 @@ static int place(struct base *g, struct block *b)
 
 static void handle(struct base *g)
 {
-    int n = g->sym ? 2 : li_cost(g->imm), highest = 0, k, any = 0;
+    int n = g->sym ? 2 : li_cost(g->imm), highest = 0, k, any = 0, hi = g->sym != NULL;
     int *reg;
     struct use *u;
     struct block *b;
+
+    for (u = g->uses; u; u = u->next)   /* the high part is enough for a single address */
+        hi &= u->place >= 0 && u->place == g->uses->place;
+    if (hi) {
+        n = 1;
+        for (u = g->uses; u; u = u->next)
+            u->cost = 1;
+    }
 
     round_no++;
     for (u = g->uses; u; u = u->next) {
@@ -252,10 +270,15 @@ static void handle(struct base *g)
         if (!top)
             continue;
         if (!reg[top->rpo])
-            reg[top->rpo] = place(g, top) + 1;
+            reg[top->rpo] = place(g, top, hi) + 1;
         if ((u->i->op == IR_LOAD || u->i->op == IR_STORE) && u->v == &u->i->a) {
-            u->i->imm = (u->i->imm + u->off) & 0xffffffffu;
+            u->i->imm = hi ? (uint64_t)u->place : (u->i->imm + u->off) & 0xffffffffu;
+            u->i->sym = hi ? g->sym : NULL;
             *u->v = reg[top->rpo] - 1;
+        } else if (hi) {                /* indexed: the address comes second */
+            if (u->v == &u->i->a)
+                u->i->a = u->i->b;
+            u->i->b = reg[top->rpo] - 1;
         } else if (u->off == 0) {
             *u->v = reg[top->rpo] - 1;
         } else if (u->i->op != IR_PHI) {
