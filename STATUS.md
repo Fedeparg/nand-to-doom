@@ -27,21 +27,8 @@ Wave 1, launched 2026-12-23 ~00:30, one agent per team, each on its own worktree
 - reviewers (Opus): kernel, emulator, libc+cpp+binutils → `docs/reviews/`.
 - demo integration (Sonnet): top-level `make demo`, kernel in the browser.
 
-## Session cut (usage limit) on 2026-12-23 ~02:00
-Agents may have been cut mid-work. Their branches/worktrees (under `.claude/worktrees/`), unmerged, to be reviewed, finished and merged by the next session:
-- : Makefile tests/Makefile tests/e2e tools/demo web/index.html  (4 commits ahead; uncommitted files: 2)
-- : tests/user user/Makefile user/bin user/etc user/home  (1 commits ahead; uncommitted files: 0)
-- : libc/math  (4 commits ahead; uncommitted files: 0)
-- : crates/emu kernel/Makefile kernel/main.c kernel/n2net_glue.c net/Makefile  (6 commits ahead; uncommitted files: 0)
-- : ports/doom tests/doom  (4 commits ahead; uncommitted files: 0)
-- :  (0 commits ahead; uncommitted files: 0)
-- :  (0 commits ahead; uncommitted files: 0)
-- : Cargo.lock crates/chip-tb crates/hdl docs/hdl rtl/Makefile  (14 commits ahead; uncommitted files: 35)
-- :  (0 commits ahead; uncommitted files: 0)
-- : cc/Makefile cc/docs cc/driver cc/ncc1 cc/tests  (18 commits ahead; uncommitted files: 0)
-- :  (0 commits ahead; uncommitted files: 0)
-- :  (0 commits ahead; uncommitted files: 0)
-Teams by branch content: `cc/ncc1`+`cc/driver` = compiler core; `rtl/`+`crates/chip-tb` = chip; `net/` = TCP/IP; `libc/math` = libm; `ports/doom` = Doom; `user/` = userland; top-level Makefile/`web/`/`tests/e2e` = demo; `docs/reviews/` = reviewers. The HDL branch `worktree-agent-a935492a243d910c7` is already merged (worktree can be removed).
+## Pacing note
+The 5-hour usage window was exhausted at ~02:00 on 2026-12-23 with 12 agents in parallel; all agents were resumed at 04:40 (their transcripts survive: resume with SendMessage to the agent id, do not respawn). The three reviewers (kernel, emulator, libc+toolchain; branches with no commits yet) are held back until the producing teams report, to keep the window for the demo path.
 
 ## Next
 - Chip team (RV32 core in NHDL) as soon as `docs/hdl/LANGUAGE.md` exists.
