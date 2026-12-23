@@ -580,7 +580,7 @@ static void sel_ins(struct ins *i, struct block *next)
         break;
     case IR_FRAMEADDR:
         if (i->imm) {
-            m->has_calls = 1;           /* forces ra to be saved */
+            m->has_calls = m->uses_ra = 1;
             put_mv(rd, R_RA);
         } else {
             n = put(M_ADDI);
@@ -707,7 +707,7 @@ void isel(struct mfunc *mf, struct ir_func *f)
     m->ncode = 0;
     m->nregs = FIRST_VREG + nir;
     m->out_size = 0;
-    m->has_calls = 0;
+    m->has_calls = m->uses_ra = 0;
     m->nblocks = f->nblocks;
     m->blocks = NEWN(&bemem, struct mblock, f->nblocks);
     analyse();

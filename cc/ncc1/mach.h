@@ -30,6 +30,7 @@ enum mop {
     M_J,
     M_JTAB,                     /* jump through table sw indexed by rs1; clobbers t5 t6 */
     M_CALL,                     /* sym, or rs1; uses the first imm argument registers */
+    M_TAIL,                     /* the same as the last thing the function does */
     M_RET,                      /* imm = number of result registers in use */
     M_EBREAK,
     M_NOPS
@@ -77,7 +78,9 @@ struct mfunc {
     int nblocks;
     int nregs;                  /* physical + virtual */
     uint32_t out_size;          /* bytes of outgoing stack arguments */
-    int has_calls;
+    int has_calls;              /* ra must be saved */
+    int uses_ra;                /* for __builtin_return_address */
+    int cheap_return;           /* few registers to restore */
     /* register allocation */
     int16_t *assign;            /* per register number: physical register, or -1 */
     int32_t *spill;             /* frame slot of a spilled register, or -1 */
@@ -90,6 +93,7 @@ struct mfunc {
 
 void isel(struct mfunc *m, struct ir_func *f);          /* isel.c */
 void regalloc(struct mfunc *m);                         /* regalloc.c */
+void postpass(struct mfunc *m);                         /* post.c */
 void emit_function(struct mfunc *m, struct buf *out);   /* emit.c */
 
 #endif

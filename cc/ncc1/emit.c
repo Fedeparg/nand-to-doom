@@ -262,7 +262,7 @@ static void prologue(void)
     adjust_sp(-(int32_t)(frame - first));
 }
 
-static void epilogue(void)
+static void leave_frame(void)
 {
     uint32_t first = frame <= 2032 ? frame : save_size;
 
@@ -272,8 +272,6 @@ static void epilogue(void)
         adjust_sp((int32_t)(frame - first));
     saved_regs("lw", first);
     adjust_sp((int32_t)first);
-    buf_puts(out, "\tret\n");
-    bytes += 4;
 }
 
 /* ---- allocated registers ---------------------------------------------- */
@@ -525,8 +523,27 @@ static void emit_ins(struct mins *i)
         }
         save_for_call((int)(i - m->code), 1);
         break;
+    case M_TAIL:
+        a = i->u.sym ? 0 : src(i->rs1, R_T5);
+        if (a == R_S0 || a == R_S1 || (a >= R_S2 && a <= R_S11)) {          /* the frame may take it away */
+            mv(R_T5, a);
+            a = R_T5;
+        }
+        leave_frame();
+        if (a) {
+            buf_fmt(out, "\tjr\t%s\n", rname[a]);
+            bytes += 4;
+        } else {
+            mnem("tail");
+            buf_puts(out, i->u.sym->asmname);
+            buf_putc(out, '\n');
+            bytes += 8;
+        }
+        break;
     case M_RET:
-        epilogue();
+        leave_frame();
+        buf_puts(out, "\tret\n");
+        bytes += 4;
         break;
     case M_EBREAK:
         buf_puts(out, "\tebreak\n");
@@ -789,6 +806,8 @@ void codegen(struct ir_func *f, struct buf *o)
         ir_dump(f, o);
     isel(&mf, f);
     regalloc(&mf);
+    if (opt_level > 0)
+        postpass(&mf);
     emit_function(&mf, o);
     arena_reset(&bemem);
 }
