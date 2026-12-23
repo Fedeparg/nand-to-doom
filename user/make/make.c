@@ -63,7 +63,7 @@ static struct var *define_var(const char *name, const char *value, int simple, i
     struct var *v = lookup(name);
     char *copy;
 
-    if (v && v->origin > origin && !(origin == O_FILE && v->origin == O_ENV && !opt_env))
+    if (v && (v->origin > origin || (opt_env && v->origin == O_ENV && origin == O_FILE)))
         return v;
     if (!v) {
         unsigned h = hash(name);

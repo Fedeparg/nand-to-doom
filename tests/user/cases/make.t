@@ -151,3 +151,7 @@ printf 'all: out hdr.o\nout: FORCE\n\t@echo build; touch out\nFORCE:\nhdr.o: gon
 printf 'all: a\na: b\n\t@echo a; touch a\nb: FORCE\n\t@echo b; touch b\nFORCE: ;\n' > Makefile; make; make
 #### make-dep-file
 printf 'all: m.o\nm.o: m.c\n\t@echo cc; touch m.o\n-include m.d\n' > Makefile; printf 'm.o: m.c gone.h \\\n here.h\ngone.h:\nhere.h:\n' > m.d; : > m.c; : > here.h; make; make
+#### make-e
+printf 'B = file\nC := file\nD ?= file\nall:\n\t@echo $(B) $(C) $(D)\n' > Makefile; B=e C=e D=e make; B=e C=e D=e make -e; B=e make -e B=cli
+#### make-e-recursive
+printf 'B = file\nall:\n\t@$(MAKE) -s -f s.mk\n' > Makefile; printf 'B = sub\nall:\n\t@echo $(B)\n' > s.mk; B=e make -s; B=e make -s -e; make -s B=c
