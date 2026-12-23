@@ -367,17 +367,20 @@ suite("doom", L_DOOM, "four Freedoom demos: frame, palette, state hash every tic
 suite("e2e", L_DOOM, "demo image booted and used in headless Chrome", "own page script (screenshots)",
       SW + ["web", "tools", "tests/e2e", "ports"],
       [("e2e", "make image && python3 -I tests/e2e/run", 900, lines(r"^ok ", r"^FAIL (.*)$"))], unit="checks")
-def e2e_doom(out):
+def e2e_skips(out):
     r = lines(r"^ok ", r"^FAIL (.*)$")(out)
     for what in re.findall(r"^SKIP[: ]\s*(.*)$", out, re.M):
         r["skipped"] += 1
-        r["skips"].append(["e2e doom", what])
+        r["skips"].append(["e2e", what])
     return r
 
 
 suite("e2e-doom", L_DOOM, "Doom played in the demo page: canvas against the reference build", "x86-64 reference build",
       SW + ["web", "tools", "tests/e2e", "ports"],
-      [("doom", "make image && python3 -I tests/e2e/doom", 900, e2e_doom)], unit="checks")
+      [("doom", "make image && python3 -I tests/e2e/doom", 900, e2e_skips)], unit="checks")
+suite("e2e-desktop", L_DOOM, "the desktop in the demo page: mouse, keyboard, windows, Doom from its menu",
+      "own page script, golden picture", SW + ["web", "tools", "tests/e2e", "tests/desktop", "ports"],
+      [("desktop", "make image && python3 -I tests/e2e/desktop", 900, e2e_skips)], unit="checks")
 
 
 # -- Extras
