@@ -195,7 +195,7 @@ fn main() {
         (0..3).for_each(|i| total[i] += n[i]);
     }
     println!("{:<12} {:>6} {:>6} {:>9}", "total", total[0], total[1], total[2]);
-    println!("{cycles} cycles, {records} trace records equal to the emulator's, CPI {:.3}", cycles as f64 / records.max(1) as f64);
+    println!("{cycles} cycles, {records} trace records equal to the emulator's, {:.3} cycles per record without idle time", cycles.saturating_sub(idle) as f64 / records.max(1) as f64);
     println!("RAM and framebuffer equal to the emulator's at the end of {memories} programs");
     if tally {
         println!("idle in WFI: {idle} ticks");

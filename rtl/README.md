@@ -9,7 +9,7 @@ core/core.nhdl        the hart: control FSM, translation, page-table walker, tra
 core/decode alu muldiv csr mmu
 soc/                  memory (RAM, ROM, caches) clint plic uart sysregs (finisher, SYSINFO) blk fbctl audio input net fifo
 tests/                bare-metal programs; tests/torture: random programs for lock-step comparison;
-                      tests/long: kernel suite and Doom, in several bounded runs
+                      tests/long: kernel suite and Doom, in several bounded runs; tests/seeded.py: do the checks notice?
 design/               prototypes and the cycle model behind docs/design/chip-write-buffer.md; not part of the chip
 ```
 
@@ -46,7 +46,11 @@ That is a choice for a simulated machine; a physical one would need a pipeline.
 | `CACHE_LINES` (128) | lines of 32 bytes in each cache |
 | `TRACE` (1) | the retirement port. It is registered: a record appears one cycle after the instruction. 0 leaves it out (ports tied to zero); no measurable effect on simulation speed |
 
-There is no write buffer: every store waits for a slow RAM, which dominates the CPI when `RAM_LATENCY` > 0.
+With `RAM_LATENCY` = 0 no store waits for RAM. Above 0 an idle RAM takes a store and the core goes on; a store waits only
+while the RAM is still busy with an earlier one. With latency 10 that happens to about half of the stores in Doom, where
+it costs about as much as the misses of either cache, and to four in five while the kernel boots, where it costs more
+than all the rest of the slow RAM together. There is no deeper write buffer: `docs/design/chip-write-buffer.md` designs
+one, and says what helps more. Only tests use a slow RAM.
 
 ## Running things
 
@@ -62,7 +66,15 @@ target/release/n2d-chip --help                    # run an image on the circuit 
 `nhdl equiv` only shows that the two simulators agree on a module. What says that a module is *right* is
 `crates/chip-tb/tests/modules.rs` (MulDiv, Queue, PLIC against models) and the lock-step runs of the whole machine.
 
-`--lockstep` compares every retired instruction and trap with `crates/emu` and stops at the first difference.
+`--lockstep` compares every retired instruction and trap with `crates/emu` and stops at the first difference. The trace
+has a store as the core asked for it, with its virtual address, so at the end of the run, and before a checkpoint, all
+of RAM and the framebuffer are compared too. A failed `assert` in the NHDL (there are two, about the bus protocol) ends
+`n2d-chip` with status 4. `make -C rtl seeded` puts known bugs into copies of the chip and checks that the run meant to
+catch each one does.
+
+`--stats` prints cycles, instructions and CPI. While the core sleeps in WFI every tick of `mtime` is a clock cycle in
+which nothing retires; these are counted apart and are not in the CPI. (Until December 2026 they were, so older CPIs of
+runs that sleep are too high.) The kHz include them, and they are cheap: to compare speeds, use instructions per second.
 `--vcd FILE` dumps waveforms; `--trace FILE` writes the canonical trace.
 `--save` and `--resume` cut a long run into bounded ones: the checkpoint holds every register and memory word of
 the circuit, and the emulator runs again, untraced, to the same instruction. `--equiv` runs both simulators side by

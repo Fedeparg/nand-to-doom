@@ -30,7 +30,7 @@ usage: n2d-chip [options] IMAGE       run an ELF file (or a flat image, loaded a
   --screenshot OUT  write the last presented frame as PPM; with --lockstep, also compare it with the emulator's
   --tohost          stop when the ELF's `tohost` symbol is written (riscv-tests convention)
   --vcd FILE        waveform of all signals
-  --stats           cycles, instructions, speed
+  --stats           cycles, instructions, cycles per instruction (CPI, without idle time), speed
   --activity N      before the run, count for N cycles (after --resume) how often each signal changes
 
 IMAGE may be `-` to start from the ROM alone.
@@ -187,9 +187,12 @@ fn run<S: Memories>(sim: S, o: &Options, image: &str, profile: impl Fn(&S) -> St
     }
     if o.stats {
         let retired = tb.sim.peek("core.csr.minstret").wrapping_sub(first_retired);
+        // Every tick that is not an instruction is a clock cycle asleep in WFI, which says nothing about the core.
+        let time = tb.mtime();
+        let idle = (time - first_time).saturating_sub(retired);
         eprintln!(
-            "{cycles} cycles, {retired} instructions retired (minstret), mtime {first_time} to {}, CPI {:.3}, {seconds:.2} s, {:.1} kHz",
-            tb.mtime(), cycles as f64 / retired.max(1) as f64, cycles as f64 / seconds / 1e3
+            "{cycles} cycles, {retired} instructions retired (minstret), mtime {first_time} to {time}, CPI {:.3} without {idle} cycles idle in WFI, {seconds:.2} s, {:.1} kHz",
+            cycles.saturating_sub(idle) as f64 / retired.max(1) as f64, cycles as f64 / seconds / 1e3
         );
     }
     if o.stats {
