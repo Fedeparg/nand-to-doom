@@ -55,6 +55,8 @@ def poly(name, f, lo, hi, degree, what):
     n = degree + 1
     mid, half = (lo + hi) / 2, (hi - lo) / 2
     nodes = [mid + half * X.cos(X.pi() * (2 * i + 1) / (2 * n)) for i in range(n)]
+    # the middle node of a symmetric interval is 0, where f is a 0/0 limit
+    nodes = [t if abs(t) > D("1e-12") else D("1e-12") for t in nodes]
     rows = [[t ** k for k in range(n)] for t in nodes]
     coef = solve(rows, [f(t) for t in nodes])
     rounded = [D(float(c)) for c in coef]
@@ -91,40 +93,41 @@ def main():
     define_dd("IVLN10", 1 / D(10).ln())
     print("#define PIO2_Q63 0x%016XULL" % (X.pi_int(62) + 0))
 
-    # exp: 2^(j/64); ln2/64 split so that k * hi is exact for |k| < 2^21.
-    step = ln2 / 64
-    hi = D(int(step * 2 ** 38)) / 2 ** 38
-    define("EXP_INVSTEP", 64 / ln2)
+    # exp: e^x = 2^(k/32) e^r. ln2/32 is cut after 37 binary places (32 bits),
+    # so that k * hi is exact for every |k| < 2^20.
+    step = ln2 / 32
+    hi = D(int(step * 2 ** 37)) / 2 ** 37
+    define("EXP_PER_UNIT", 32 / ln2)
     define("EXP_STEP_HI", hi)
     define("EXP_STEP_LO", step - hi)
-    print("static const double exp_tab[64][2] = {")
-    for j in range(64):
-        h, l = split((ln2 * j / 64).exp())
-        print("    { %s, %s }," % (h.hex(), l.hex()))
-    print("};")
+    powers = [split((ln2 * j / 32).exp()) for j in range(32)]
+    for name, part in (("exp2_hi", 0), ("exp2_lo", 1)):
+        print("static const double %s[32] = {" % name)
+        for j in range(0, 32, 2):
+            print("    %s, %s," % (powers[j][part].hex(), powers[j + 1][part].hex()))
+        print("};")
 
     # ln2 for the logarithms: hi with 40 bits, so that k * hi is exact.
     lh = D(int(ln2 * 2 ** 40)) / 2 ** 40
     define("LN2_TRIM_HI", lh)
     define("LN2_TRIM_LO", ln2 - lh)
 
-    # log: z in [0.6875, 1.375) cut into 128 slices of the bit pattern.
-    off = 0x3FE6000000000000
-    one = 0x3FF0000000000000
-    special = ((one - off) >> 45, ((one - off) >> 45) - 1)
-    print("static const struct { double invc, logc, logc_lo; } log_tab[128] = {")
-    for i in range(128):
-        a = bits_to_dec(off + (i << 45))
-        b = bits_to_dec(off + ((i + 1) << 45))
-        if i in special:
-            invc = D(1)
-        else:
-            v = 2 / (a + b)
-            q = 256 if v >= 1 else 512
-            invc = D(int(v * q + D("0.5"))) / q
-        h, l = split(-invc.ln()) if invc != 1 else (0.0, 0.0)
-        print("    { %s, %s, %s }," % (float(invc).hex(), h.hex(), l.hex()))
-    print("};")
+    # log: m in [sqrt(1/2), sqrt(2)] is matched with the nearest c = j/128.
+    # inv is 1/c rounded to a multiple of 1/512 (at most 10 bits), so that
+    # half of m times inv is exact; logc is -log(inv), not -log(1/c).
+    half = D("0.5")
+    first = int(D(2).sqrt() * 64 + half)
+    last = int(D(2).sqrt() * 128 + half)
+    inv = [D(int(D(128 * 512) / j + half)) / 512 for j in range(first, last + 1)]
+    logc = [split(-v.ln()) if v != 1 else (0.0, 0.0) for v in inv]
+    print("#define LOG_FIRST %d" % first)
+    for name, vals in (("log_inv", [float(v) for v in inv]),
+                       ("log_c_hi", [p[0] for p in logc]),
+                       ("log_c_lo", [p[1] for p in logc])):
+        print("static const double %s[%d] = {" % (name, len(vals)))
+        for k in range(0, len(vals), 3):
+            print("    " + " ".join(v.hex() + "," for v in vals[k:k + 3]))
+        print("};")
 
     print("static const double atan_tab[33][2] = {")
     for i in range(33):
@@ -145,10 +148,10 @@ def main():
         print("    " + " ".join("0x%08Xu," % w for w in words[k:k + 5]))
     print("};")
 
-    r = ln2 / 128 * D("1.02")
-    poly("EXPP", lambda t: (X.expm1(t) - t) / (t * t), -r, r, 3, "(e^r-1-r)/r^2")
+    r = ln2 / 64 * D("1.02")
+    poly("EXPP", lambda t: (X.expm1(t) - t) / (t * t), -r, r, 4, "(e^r-1-r)/r^2")
     poly("LOGP", lambda t: (X.log1p(t) - t + t * t / 2) / (t * t * t),
-         D(-1) / 256, D(1) / 128, 6, "(log(1+r)-r+r^2/2)/r^3")
+         D(-1) / 128, D(1) / 128, 6, "(log(1+r)-r+r^2/2)/r^3")
     zmax = (pi / 4 * D("1.001")) ** 2
     poly("SINP", lambda z: (X.sin(z.sqrt()) / z.sqrt() - 1) / z,
          D(0), zmax, 5, "(sin r/r-1)/z, z=r^2")
@@ -177,12 +180,6 @@ def main():
         print("    0x%08Xu," % int((1 / a.sqrt()) * (1 << 31)))
     print("};")
     print("#endif")
-
-
-def bits_to_dec(u):
-    e = (u >> 52) & 0x7FF
-    m = u & ((1 << 52) - 1) | (1 << 52)
-    return D(m) * D(2) ** (e - 1075)
 
 
 main()
