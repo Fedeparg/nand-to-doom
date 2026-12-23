@@ -364,11 +364,14 @@ static void finish(int r)               /* write a spilled result back */
         spill_slot("sw", m->assign[r], m->copy[r], R_T6);
 }
 
-/* Caller-saved registers that keep their value across the call. */
+/* Caller-saved registers that keep their value across the call. Calls that were removed
+ * after allocation (unreachable code, tail calls) still have their entries: skip them. */
 static void save_for_call(int call, int after)
 {
     int k = next_save;
 
+    while (k < m->nsaves && m->saves[k].call < call)
+        k++;
     for (; k < m->nsaves && m->saves[k].call == call; k++)
         if (after)
             spill_slot("lw", m->saves[k].reg, m->saves[k].slot, m->saves[k].reg);
