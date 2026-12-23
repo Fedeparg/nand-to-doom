@@ -1,0 +1,13 @@
+# n2d-archtest:1 -- the reference model for riscv-arch-test: the official Sail RISC-V model,
+# from its pinned release binary. Judge only. Build (heavy, caller wraps):
+#   tools/heavy timeout 600 docker build --memory 2g -t n2d-archtest:1 -f tools/docker/Dockerfile.archtest tools/docker
+FROM n2d-toolchain:1
+ARG SAIL_VERSION=0.17.1
+ARG SAIL_SHA256=840cc6e51834ad9ef2906bb96f948aee6d5e18ddbe6d40fc30310c58b9d8893d
+RUN python3 -c "import hashlib, os, sys, urllib.request; \
+url = 'https://github.com/riscv/sail-riscv/releases/download/%s/sail-riscv-Linux-x86_64.tar.gz' % os.environ['SAIL_VERSION']; \
+data = urllib.request.urlopen(url).read(); \
+assert hashlib.sha256(data).hexdigest() == os.environ['SAIL_SHA256'], 'checksum mismatch'; \
+open('/tmp/sail.tar.gz', 'wb').write(data)" \
+ && mkdir /opt/sail && tar -xzf /tmp/sail.tar.gz -C /opt/sail --strip-components=1 && rm /tmp/sail.tar.gz \
+ && /opt/sail/bin/sail_riscv_sim --version

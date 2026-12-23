@@ -3,15 +3,21 @@
 ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/..)
 EMU  := $(ROOT)/target/release/n2d-emu
 
-.PHONY: all check test e2e
+.PHONY: all check test e2e report
 
 all:
 
 check:
 	@python3 -I -c 'import sys; [compile(open(f).read(), f, "exec") for f in sys.argv[1:]]' \
-		$(ROOT)/tests/e2e/run $(ROOT)/tests/e2e/doom $(ROOT)/web/test/chrome.py
+		$(ROOT)/tests/e2e/run $(ROOT)/tests/e2e/doom $(ROOT)/web/test/chrome.py \
+		$(ROOT)/tests/suites/run $(ROOT)/tests/suites/report $(ROOT)/tests/suites/suites.py \
+		$(ROOT)/tests/suites/archtest/run.py
 	@for f in $(ROOT)/tools/demo/*; do bash -n $$f || exit 1; done
 	@echo "tests: scripts parse"
+
+# Regenerate docs/SUITES.md from recorded results (tests/suites/run records them).
+report:
+	$(ROOT)/tests/suites/report
 
 e2e:
 	$(MAKE) -C $(ROOT) image

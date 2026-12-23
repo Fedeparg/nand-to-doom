@@ -1,0 +1,239 @@
+#!/usr/bin/env python3
+"""Run external and own test suites, one at a time, and record normalised results.
+
+  tests/suites/run --list                        suites, parts, and what is already fresh
+  tests/suites/run [--quick|--full] [SUITE...]   run the pending parts (default: --quick)
+      --part NAME     only this part of the one named suite
+      --budget SECS   do not start a part that is not expected to fit in what is left, and cut off one that
+                      overruns; then go on with the suites listed in build/suites/fill, if that file exists,
+                      so that a turn already waiting in the queue can be given more work
+      --force         run even what has passed and is up to date
+
+Heavy, and never calls tools/heavy itself: run it as
+  tools/heavy timeout 900 tests/suites/run --budget 900 SUITE
+Results go to build/suites/SUITE.json (schema in `record` below), logs to build/suites/logs.
+A part is run again only if it did not pass or if the inputs of its suite changed since the
+commit it ran at. Exit 0: everything asked for has passed; 1: failures or errors; 3: parts
+left for another turn."""
+import argparse
+import hashlib
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from suites import ROOT, SUITES, add, result  # noqa: E402
+
+OUT = os.path.join(ROOT, "build/suites")
+child = None
+
+
+def git(*args):
+    return subprocess.run(["git", "-C", ROOT, *args], capture_output=True, text=True)
+
+
+def fresh(commit, paths):
+    """Are `paths` as they were at `commit`, with nothing uncommitted?"""
+    if git("diff", "--quiet", commit, "HEAD", "--", *paths).returncode:
+        return False
+    return not git("status", "--porcelain", "--", *paths).stdout.strip()
+
+
+def definition(part):
+    return hashlib.sha256(part["cmd"].encode()).hexdigest()[:12]
+
+
+def reusable(suite, part, old):
+    """The recorded result of `part` still describes the tree."""
+    return bool(old) and not old["dirty"] and old["definition"] == definition(part) and fresh(old["commit"], suite["paths"])
+
+
+def load(sid, where=OUT):
+    try:
+        with open(os.path.join(where, sid + ".json")) as f:
+            return json.load(f)
+    except OSError:
+        return None
+
+
+def stop(proc):
+    """SIGTERM to the whole group (tools/dk forwards it to its container), then SIGKILL."""
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(proc.pid, sig)
+        except ProcessLookupError:
+            return
+        try:
+            proc.wait(10)
+        except subprocess.TimeoutExpired:
+            pass
+
+
+def interrupted(signum, _):
+    if child:
+        stop(child)
+    sys.exit(128 + signum)
+
+
+def run_part(suite, part, limit):
+    global child
+    os.makedirs(OUT + "/logs", exist_ok=True)
+    log = f"{OUT}/logs/{suite['id']}.{part['name']}.log"
+    summary = getattr(part["parse"], "summary", None)
+    if summary and os.path.exists(os.path.join(ROOT, summary)):
+        os.remove(os.path.join(ROOT, summary))
+    commit = git("rev-parse", "HEAD").stdout.strip()
+    dirty = bool(git("status", "--porcelain", "--", *suite["paths"]).stdout.strip())
+    env = dict(os.environ, DK_TIMEOUT=str(limit), PYTHONDONTWRITEBYTECODE="1")
+    start = time.time()
+    with open(log, "wb") as f:
+        child = subprocess.Popen(["bash", "-c", part["cmd"]], cwd=ROOT, env=env, stdin=subprocess.DEVNULL,
+                                 stdout=f, stderr=subprocess.STDOUT, start_new_session=True)
+        try:
+            rc = child.wait(limit)
+        except subprocess.TimeoutExpired:
+            stop(child)
+            rc = "timeout"
+    child = None
+    r = classify(part, log, rc)
+    r.update(rc=rc, commit=commit, dirty=dirty, definition=definition(part),
+             duration=round(time.time() - start, 1), log=os.path.relpath(log, ROOT))
+    return r
+
+
+def classify(part, log, rc):
+    """The counts and status of one finished run, from its log and exit status."""
+    out = open(log, encoding="utf-8", errors="replace").read().replace("\r", "")
+    try:
+        r = part["parse"](out)
+    except (OSError, ValueError, KeyError) as e:
+        r = result()
+        r["failures"] = [["(runner)", f"no readable result: {e}"]]
+    status = "pass"
+    if r["failed"]:
+        status = "fail"
+    if rc != 0 and not r["failed"] or rc == "timeout" or not r["passed"] + r["failed"]:
+        status = "error"
+        why = "timeout" if rc == "timeout" else f"exit status {rc}" if rc else "no tests counted"
+        r["failures"].append([f"(part {part['name']})", f"{why}; {out.strip().split(chr(10))[-1][:160]}"])
+    r["status"] = status
+    return r
+
+
+def reparse(suite):
+    """Apply the current parsers to the logs of earlier runs (not to summary files, which later parts
+    overwrite)."""
+    rec = load(suite["id"])
+    if not rec:
+        return
+    for p in suite["parts"]:
+        old = rec["parts"].get(p["name"])
+        if old and not hasattr(p["parse"], "summary") and os.path.exists(os.path.join(ROOT, old["log"])):
+            old.update(classify(p, os.path.join(ROOT, old["log"]), old.get("rc", 0)))
+            print(f"{suite['id']}:{p['name']}: {old['status'].upper()} passed {old['passed']} failed {old['failed']}")
+    with open(f"{OUT}/{suite['id']}.json", "w") as f:
+        json.dump(record(suite, rec["parts"]), f, indent=1)
+
+
+def record(suite, parts):
+    """The common schema."""
+    total = result()
+    for p in suite["parts"]:
+        if p["name"] in parts:
+            add(total, parts[p["name"]])
+    done = [parts[p["name"]] for p in suite["parts"] if p["name"] in parts]
+    if len(done) < len(suite["parts"]):
+        status = "partial"
+    else:
+        status = next((s for s in ("error", "fail") if any(d["status"] == s for d in done)), "pass")
+    return {"suite": suite["id"], "layer": suite["layer"], "judge": suite["judge"], "unit": suite["unit"],
+            "status": status, "total": total["passed"] + total["failed"] + total["skipped"] + len(total["exclusions"]),
+            "passed": total["passed"], "failed": total["failed"], "excluded": len(total["exclusions"]),
+            "skipped": total["skipped"], "failures": total["failures"], "exclusions": total["exclusions"],
+            "skips": total["skips"], "duration": round(sum(d.get("duration", 0) for d in done), 1),
+            "command": f"tools/heavy timeout {sum(p['timeout'] for p in suite['parts'])} tests/suites/run {suite['id']}",
+            "commit": done[-1]["commit"] if done else None, "parts": parts}
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--list", action="store_true")
+    size = ap.add_mutually_exclusive_group()
+    size.add_argument("--quick", action="store_true")
+    size.add_argument("--full", action="store_true")
+    ap.add_argument("--reparse", action="store_true", help="re-read the logs with the current parsers")
+    ap.add_argument("--part")
+    ap.add_argument("--budget", type=int)
+    ap.add_argument("--force", action="store_true")
+    ap.add_argument("suites", nargs="*")
+    a = ap.parse_args()
+    by_id = {s["id"]: s for s in SUITES}
+    unknown = [s for s in a.suites if s not in by_id]
+    if unknown:
+        ap.error(f"unknown suite {unknown[0]}; see --list")
+    if a.list:
+        for s in SUITES:
+            old = (load(s["id"]) or {}).get("parts", {})
+            parts = []
+            for p in s["parts"]:
+                o = old.get(p["name"])
+                state = "not run" if not o else o["status"] if reusable(s, p, o) else "stale"
+                parts.append(f"{p['name']}[{p['timeout']}s {state}]")
+            print(f"{s['id']:<20} {'quick' if s['quick'] else 'full ':<5} {' '.join(parts)}")
+        return 0
+    if a.reparse:
+        for s in [by_id[x] for x in a.suites] or SUITES:
+            reparse(s)
+        return 0
+    if a.part and len(a.suites) != 1:
+        ap.error("--part needs exactly one suite")
+    todo = [by_id[s] for s in a.suites] or [s for s in SUITES if a.full or s["quick"]]
+    if a.budget and os.path.exists(f"{OUT}/fill"):
+        with open(f"{OUT}/fill") as f:
+            todo += [by_id[x] for x in f.read().split() if x in by_id and by_id[x] not in todo]
+    signal.signal(signal.SIGTERM, interrupted)
+    signal.signal(signal.SIGINT, interrupted)
+    os.makedirs(OUT, exist_ok=True)
+    start, left, bad = time.time(), [], 0
+    for s in todo:
+        parts = (load(s["id"]) or {}).get("parts", {})
+        chosen = [p for p in s["parts"] if not a.part or p["name"] == a.part]
+        if not chosen:
+            ap.error(f"{s['id']} has no part {a.part}")
+        for p in chosen:
+            old = parts.get(p["name"])
+            label = f"{s['id']}:{p['name']}"
+            if not a.force and reusable(s, p, old) and old["status"] == "pass":
+                print(f"{label}: up to date ({old['passed']} passed at {old['commit'][:7]})")
+                continue
+            limit = p["timeout"]
+            if a.budget:
+                rest = a.budget - (time.time() - start)
+                if p["expect"] > rest and time.time() - start > 5:
+                    left.append(label)
+                    continue
+                limit = max(1, min(limit, int(rest) + 30))
+            r = parts[p["name"]] = run_part(s, p, limit)
+            print(f"{label}: {r['status'].upper()} passed {r['passed']} failed {r['failed']} skipped {r['skipped']} "
+                  f"excluded {len(r['exclusions'])} in {r['duration']} s", flush=True)
+            for name, why in r["failures"][:10]:
+                print(f"    {name}  {why[:200]}")
+            bad += r["status"] != "pass"
+            # stale parts must not be added to fresh ones
+            for other in s["parts"]:
+                o = parts.get(other["name"])
+                if o and not reusable(s, other, o) and other is not p and not o["dirty"]:
+                    del parts[other["name"]]
+            with open(f"{OUT}/{s['id']}.json", "w") as f:
+                json.dump(record(s, parts), f, indent=1)
+    if left:
+        print("left for another turn:", " ".join(left))
+    return 1 if bad else 3 if left else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
