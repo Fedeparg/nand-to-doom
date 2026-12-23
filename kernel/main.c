@@ -12,6 +12,7 @@ void console_init(void);
 void console_register(void);
 void memdev_register(void);
 void n2ddev_register(void);
+void n2net_start(void);                 /* n2net_glue.c */
 struct super *n2fs_probe(void);         /* n2fs_glue.c, or n2fs_none.c without fs/ */
 
 #define QEMU_VIRT_HZ 10000000u
@@ -75,6 +76,7 @@ static void main_on_kstack(void)
     memdev_register();
     n2ddev_register();
     random_stir((u32)machine.rtc_boot);
+    n2net_start();
     mount_root();
     proc_start_init();
 }

@@ -3,6 +3,7 @@ use crate::dev::{Audio, Blk, Fb, Input, Net, Plic, Uart};
 use crate::elf::Elf;
 use crate::exec::Trap;
 use crate::mmu::{CodeCache, Mem, Tlbs, FB_OFF, RAM_OFF, ROM_OFF};
+use crate::net::Gateway;
 use n2d_cosim::TraceRecord;
 use n2d_defs::*;
 use std::collections::BTreeMap;
@@ -157,6 +158,8 @@ pub struct Machine {
     pub audio: Audio,
     pub input: Input,
     pub net: Net,
+    /// What the network cable is plugged into; without it the host exchanges frames itself.
+    pub gateway: Option<Gateway>,
     timebase: u32,
     deterministic: bool,
     rtc: u64,
@@ -218,6 +221,7 @@ impl Machine {
             audio: Audio::new(timebase),
             input: Input::default(),
             net: Net::default(),
+            gateway: None,
             timebase,
             deterministic: config.deterministic,
             rtc: RTC_DETERMINISTIC,
@@ -255,6 +259,9 @@ impl Machine {
         self.audio = Audio::new(self.timebase);
         self.input = Input::default();
         self.net = Net::default();
+        if let Some(g) = &mut self.gateway {
+            g.reset();
+        }
         self.events.clear();
         self.tlb.flush_all();
         self.dirty = true;
@@ -366,6 +373,36 @@ impl Machine {
         self.dirty = true;
         self.net.receive(frame)
     }
+    /// Plug in the built-in gateway (`crate::net`). `nat` also leads to the host's network, which
+    /// is not possible in deterministic mode nor in WebAssembly.
+    pub fn plug_gateway(&mut self, nat: bool) {
+        self.gateway = Some(Gateway::new(self.timebase, nat && !self.deterministic));
+        self.dirty = true;
+    }
+    /// Let the gateway look at the host's sockets; for the host program, between runs.
+    pub fn poll_gateway(&mut self) {
+        if let Some(g) = &mut self.gateway {
+            g.poll_host(self.mtime);
+            self.dirty = true;
+        }
+    }
+    /// Next moment the gateway does something. A frame that does not fit in the receive queue
+    /// waits until the guest makes room, which is not a moment known in advance.
+    fn gateway_event(&self) -> Option<u64> {
+        let g = self.gateway.as_ref()?;
+        Some(if self.net.has_room() { g.next_event() } else { g.next_timer() })
+    }
+    fn run_gateway(&mut self, now: u64) {
+        let Some(g) = &mut self.gateway else { return };
+        while let Some(f) = self.net.tx_queue.pop_front() {
+            g.receive(now, &f);
+        }
+        g.run(now);
+        while self.net.has_room() {
+            let Some(f) = g.take_frame(now) else { break };
+            self.net.receive(f);
+        }
+    }
     /// Bring the audio device up to date so that `audio.played` can be read.
     pub fn audio_sync(&mut self) {
         self.audio.sync(self.mtime);
@@ -458,6 +495,7 @@ impl Machine {
             (c.mie & STI != 0 && c.stce).then_some(c.stimecmp),
             self.fb.vbl_enable.then(|| self.fb.next_event()),
             self.audio.next_event(),
+            self.gateway_event(),
             self.events.first_key_value().map(|(k, _)| k.0),
         ]
         .into_iter()
@@ -481,6 +519,7 @@ impl Machine {
         }
         self.fb.sync(now);
         self.audio.sync(now);
+        self.run_gateway(now);
         let line = |on: bool, irq: u32| (on as u32) << irq;
         self.plic.lines = line(self.net.irq(), N2D_IRQ_NET)
             | line(self.input.irq(), N2D_IRQ_INPUT)
@@ -504,6 +543,9 @@ impl Machine {
         }
         if let Some((k, _)) = self.events.first_key_value() {
             next = next.min(k.0);
+        }
+        if let Some(t) = self.gateway_event() {
+            next = next.min(t);
         }
         self.next_event = next;
         self.dirty = false;

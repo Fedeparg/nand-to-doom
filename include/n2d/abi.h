@@ -46,6 +46,9 @@
 #define N2D_ELOOP 40
 #define N2D_EILSEQ 84
 #define N2D_ENOTSOCK 88
+#define N2D_EDESTADDRREQ 89
+#define N2D_EMSGSIZE 90
+#define N2D_ENOPROTOOPT 92
 #define N2D_EPROTONOSUPPORT 93
 #define N2D_EOPNOTSUPP 95
 #define N2D_EAFNOSUPPORT 97
@@ -60,6 +63,7 @@
 #define N2D_ETIMEDOUT 110
 #define N2D_ECONNREFUSED 111
 #define N2D_EHOSTUNREACH 113
+#define N2D_EALREADY 114
 #define N2D_EINPROGRESS 115
 
 /* open flags: Linux generic values */
@@ -157,6 +161,9 @@
 #define N2D_SOL_SOCKET 1
 #define N2D_SO_REUSEADDR 2
 #define N2D_SO_ERROR 4
+#define N2D_IPPROTO_TCP 6
+#define N2D_IPPROTO_UDP 17
+#define N2D_TCP_NODELAY 1
 #define N2D_SHUT_RD 0
 #define N2D_SHUT_WR 1
 #define N2D_SHUT_RDWR 2

@@ -6,6 +6,7 @@ Updated by the orchestrator at every merge. A new session must be able to contin
 ## Works (with the command that proves it)
 - Runtime library `libc/rt` (71 functions, 0 mismatches against the host FPU over 100M vectors per op): `tools/heavy timeout 300 make -C libc/rt check` (needs `tools/dk`, arriving with infra).
 - Fast emulator `n2d-emu` (native + wasm, user mode, web page): `tools/heavy timeout 400 cargo test --release -p n2d-emu -p n2d-cosim`; riscv-tests 140 pass / 0 fail / 4 excluded: `tools/heavy timeout 300 tests/riscv-tests/run`; page test: `tools/heavy timeout 300 make -C web test`. ~470 MIPS native, ~330 MIPS wasm.
+- Own TCP/IP stack n2net + kernel sockets + emulator virtual gateway (10.0.2.2: DHCP, DNS, built-in HTTP, NAT to host sockets with `--net`): `make -C net check`; `tools/heavy timeout 590 make -C net test` (ASan, Linux TAP interop 37/37); in-system `nettest` inside `make -C kernel test`.
 - Own HDL "NHDL" (`docs/hdl/LANGUAGE.md`, `docs/hdl/TOOLS.md`): parser, checks, elaboration to NAND2+DFF+memory macros, `gate` and `fast` simulators (fast JITs to x86-64; ~0.9 MHz on a 50k-NAND design), `equiv`: `tools/heavy timeout 300 cargo test -p n2d-hdl --release`.
 - Own file system n2fs (journaled; 913k simulated power cuts, model-differential, corrupted-image fuzzing): `tools/heavy timeout 300 make -C fs check`. Format: `docs/contracts/FS.md`.
 - Own preprocessor `ncpp`: 10,215 differential tests vs GCC, 0 failed: `tools/heavy timeout 170 make -C cc/cpp check`; full: `tools/heavy timeout 400 make -C cc/cpp test`.
@@ -20,28 +21,14 @@ Updated by the orchestrator at every merge. A new session must be able to contin
 Wave 1, launched 2026-12-23 ~00:30, one agent per team, each on its own worktree branch under `.claude/worktrees/` (branches `worktree-agent-*`); the orchestrator merges on completion:
 - compiler core (Opus high): `cc/ncc1`, `cc/driver`, `cc/tests`.
 - chip (Opus high): `rtl/`, `crates/chip-tb`.
-- net (Opus medium): `net/`, `kernel/n2net_glue.c`, `crates/emu/src/net/` gateway.
 - libm (Sonnet): `libc/math`.
 - Doom port (Opus medium): `ports/doom`, `tests/doom`.
 - userland (Sonnet): `user/` (shell, coreutils, make), `tests/user`.
 - reviewers (Opus): kernel, emulator, libc+cpp+binutils → `docs/reviews/`.
 - demo integration (Sonnet): top-level `make demo`, kernel in the browser.
 
-## Session cut (usage limit) on 2026-12-23 ~02:00
-Agents may have been cut mid-work. Their branches/worktrees (under `.claude/worktrees/`), unmerged, to be reviewed, finished and merged by the next session:
-- : Makefile tests/Makefile tests/e2e tools/demo web/index.html  (4 commits ahead; uncommitted files: 2)
-- : tests/user user/Makefile user/bin user/etc user/home  (1 commits ahead; uncommitted files: 0)
-- : libc/math  (4 commits ahead; uncommitted files: 0)
-- : crates/emu kernel/Makefile kernel/main.c kernel/n2net_glue.c net/Makefile  (6 commits ahead; uncommitted files: 0)
-- : ports/doom tests/doom  (4 commits ahead; uncommitted files: 0)
-- :  (0 commits ahead; uncommitted files: 0)
-- :  (0 commits ahead; uncommitted files: 0)
-- : Cargo.lock crates/chip-tb crates/hdl docs/hdl rtl/Makefile  (14 commits ahead; uncommitted files: 35)
-- :  (0 commits ahead; uncommitted files: 0)
-- : cc/Makefile cc/docs cc/driver cc/ncc1 cc/tests  (18 commits ahead; uncommitted files: 0)
-- :  (0 commits ahead; uncommitted files: 0)
-- :  (0 commits ahead; uncommitted files: 0)
-Teams by branch content: `cc/ncc1`+`cc/driver` = compiler core; `rtl/`+`crates/chip-tb` = chip; `net/` = TCP/IP; `libc/math` = libm; `ports/doom` = Doom; `user/` = userland; top-level Makefile/`web/`/`tests/e2e` = demo; `docs/reviews/` = reviewers. The HDL branch `worktree-agent-a935492a243d910c7` is already merged (worktree can be removed).
+## Pacing note
+The 5-hour usage window was exhausted at ~02:00 on 2026-12-23 with 12 agents in parallel; all agents were resumed at 04:40 (their transcripts survive: resume with SendMessage to the agent id, do not respawn). The three reviewers (kernel, emulator, libc+toolchain; branches with no commits yet) are held back until the producing teams report, to keep the window for the demo path.
 
 ## Next
 - Chip team (RV32 core in NHDL) as soon as `docs/hdl/LANGUAGE.md` exists.
@@ -53,6 +40,7 @@ Teams by branch content: `cc/ncc1`+`cc/driver` = compiler core; `rtl/`+`crates/c
 - GNU gcc/as/ld (Docker) build the kernel, ROM, `user/mini` and librt. `kernel/compat/std{int,def}.h` until libc headers land.
 
 ## Known problems
+- `n2d-emu --net` maps guest connections to 10.0.2.2:P onto the host's 127.0.0.1:P (off by default; deterministic mode only has built-in services). Stack lacks IP reassembly, window scaling, SACK, IPv6. WASM gateway compiled but not yet run in a browser (`web/js/machine.js` must call `n2d_net_gateway()` and drop `dropFrames`).
 - `/dev/kstat` lets any process halt the machine (test hook): restrict before release.
 - Sockets return ENOSYS; `kernel/netdev.c` never exercised (net stack is wave 2).
 - Kernel device tests (disk, fb, audio, /mnt) return early on QEMU and count as ok; only emulator runs exercise them.

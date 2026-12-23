@@ -23,6 +23,10 @@ usage: n2d-emu [options]              run the whole machine
   --max-instr N     stop after N ticks of mtime (instructions + idle time; traps count too)
   --trace FILE      write the execution trace (slow)
   --deterministic   fixed clock, standard input not connected
+  --net             plug in a network: gateway, DHCP, DNS and a small web server at 10.0.2.2.
+                    Unless --deterministic, the guest can also reach the host's network;
+                    port P of 10.0.2.2 is port P of the host's 127.0.0.1 (80 is built in).
+                    While such a connection is open --fast has no effect
   --events SCRIPT   scheduled input events, see below
   --screenshot OUT  write the last presented frame as PPM at exit
   --tohost          stop when the ELF's `tohost` symbol is written (riscv-tests convention)
@@ -68,6 +72,7 @@ struct Options {
     max_instr: Option<u64>,
     trace: Option<String>,
     deterministic: bool,
+    net: bool,
     events: Option<String>,
     screenshot: Option<String>,
     tohost: bool,
@@ -104,6 +109,7 @@ fn main() {
             "--max-instr" => o.max_instr = Some(num(text())),
             "--trace" => o.trace = Some(text()),
             "--deterministic" => o.deterministic = true,
+            "--net" => o.net = true,
             "--events" => o.events = Some(text()),
             "--screenshot" => o.screenshot = Some(text()),
             "--tohost" => o.tohost = true,
@@ -191,6 +197,9 @@ impl Session {
             deterministic: o.deterministic,
         };
         let mut m = Machine::new(config).unwrap_or_else(|| die("out of memory"));
+        if o.net {
+            m.plug_gateway(true);
+        }
         let mut tohost = None;
         if let Some(p) = &o.rom {
             m.load_rom(&read_file(p)).unwrap_or_else(|e| die(format!("{p}: {e}")));
@@ -248,10 +257,18 @@ impl Session {
         let mut anchor = (start, 0u64);
         let timebase = self.m.timebase() as u64;
         // Tracing keeps slices short so that the record buffer never fills up.
-        let slice = if self.trace.is_some() { 1 << 16 } else if self.o.fast { 1 << 20 } else { timebase / 250 };
         let (mut used, mut retired) = (0u64, 0u64);
+        let mut was_fast = self.o.fast;
         let code = loop {
             self.feed_uart();
+            self.m.poll_gateway();
+            // The guest's timers must not run ahead of a host it is waiting for.
+            let fast = self.o.fast && !self.host_busy();
+            if was_fast && !fast {
+                anchor = (Instant::now(), self.m.mtime());
+            }
+            was_fast = fast;
+            let slice = if self.trace.is_some() { 1 << 16 } else if fast { 1 << 20 } else { timebase / 250 };
             let left = self.o.max_instr.map_or(u64::MAX, |n| n - used);
             if left == 0 {
                 eprintln!("n2d-emu: --max-instr reached, pc {:#010x}, mode {}", self.m.pc(), self.m.prv());
@@ -283,19 +300,19 @@ impl Session {
                     continue;
                 }
                 Status::Idle => {
-                    // Only the terminal can wake the guest now.
+                    // Only the terminal or the host's network can wake the guest now.
                     if !self.wait_input() {
                         eprintln!("n2d-emu: guest idle forever, pc {:#010x}", self.m.pc());
                         break 125;
                     }
-                    if !self.o.fast {
+                    if !fast {
                         let ticks = anchor.0.elapsed().as_secs_f64() * timebase as f64;
                         let lag = (anchor.1 + ticks as u64).saturating_sub(self.m.mtime());
                         self.m.advance(lag.min(u32::MAX as u64) as u32);
                     }
                 }
             }
-            if !self.o.fast {
+            if !fast {
                 let ahead = Duration::from_secs_f64((self.m.mtime() - anchor.1) as f64 / timebase as f64);
                 let real = anchor.0.elapsed();
                 if ahead > real {
@@ -348,18 +365,28 @@ impl Session {
         }
     }
 
+    /// Is the guest talking to the host's network?
+    fn host_busy(&self) -> bool {
+        self.m.gateway.as_ref().is_some_and(|g| g.host_busy())
+    }
+
     /// Wait a little for input; false if none can ever come.
     fn wait_input(&mut self) -> bool {
         if self.held.is_some() {
             return true;
         }
-        let Some(rx) = &self.stdin else { return false };
-        match rx.recv_timeout(Duration::from_millis(5)) {
+        let busy = self.host_busy();
+        let wait = Duration::from_millis(if busy { 1 } else { 5 });
+        let Some(rx) = &self.stdin else {
+            std::thread::sleep(wait);
+            return busy;
+        };
+        match rx.recv_timeout(wait) {
             Ok(b) => self.held = Some(b),
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => self.stdin = None,
         }
-        self.held.is_some() || self.stdin.is_some()
+        self.held.is_some() || self.stdin.is_some() || busy
     }
 
     fn flush_output(&mut self) {
@@ -375,7 +402,9 @@ impl Session {
                 writeln!(t, "{r}").unwrap_or_else(|e| die(format!("trace: {e}")));
             }
         }
-        self.m.net.tx_queue.clear(); // no network behind the native CLI yet
+        if self.m.gateway.is_none() {
+            self.m.net.tx_queue.clear(); // nobody is listening
+        }
         if self.m.blk.flush_seq != 0 && std::mem::take(&mut self.m.blk.flush_seq) != 0 {
             self.write_disk();
         }
