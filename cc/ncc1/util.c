@@ -296,6 +296,14 @@ void fatal_at(loc_t loc, const char *fmt, ...)
     exit(1);
 }
 
+int nest_depth;
+
+void nest_in(loc_t loc)
+{
+    if (++nest_depth > MAX_NESTING)
+        fatal_at(loc, "nested too deeply (more than %d levels)", MAX_NESTING);
+}
+
 void fatal(const char *fmt, ...)
 {
     va_list ap;
