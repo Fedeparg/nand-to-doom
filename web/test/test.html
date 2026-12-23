@@ -5,6 +5,7 @@
 <iframe id="page" src="index.html?kernel=pattern.elf&amp;deterministic=1" width="1200" height="640"></iframe>
 <script type="module">
 // Drives the real page in an iframe: what the guest prints, what it draws, keyboard, mouse words, typing.
+import { MAC, textOf } from "./js/typing.js";
 const log = (line) => { document.getElementById("result").textContent += `\n${line}`; };
 const frame = document.getElementById("page");
 const doc = () => frame.contentDocument;
@@ -29,14 +30,15 @@ try {
     }
   }
   log("ok 64000 pixels");
-  if (doc().activeElement !== canvas) throw new Error("the screen did not take the focus");
+  const keys = doc().getElementById("screen-keys");
+  if (doc().activeElement !== keys) throw new Error("the screen did not take the focus");
   const { KeyboardEvent } = frame.contentWindow;
   const key = (target, type, init) => target.dispatchEvent(new KeyboardEvent(type, { bubbles: true, cancelable: true, ...init }));
-  key(canvas, "keydown", { code: "ArrowUp", key: "ArrowUp" });
-  key(canvas, "keydown", { code: "ArrowUp", key: "ArrowUp", repeat: true });
-  key(canvas, "keyup", { code: "ArrowUp", key: "ArrowUp" });
-  key(canvas, "keydown", { code: "ControlLeft", key: "Control" });
-  doc().getElementById("console").focus(); // leaving the screen releases held keys
+  key(keys, "keydown", { code: "ArrowUp", key: "ArrowUp" });
+  key(keys, "keydown", { code: "ArrowUp", key: "ArrowUp", repeat: true });
+  key(keys, "keyup", { code: "ArrowUp", key: "ArrowUp" });
+  key(keys, "keydown", { code: "ControlLeft", key: "Control" });
+  doc().getElementById("console-keys").focus(); // leaving the screen releases held keys
   await until("key events, no repeats, release on blur", () =>
     text().includes("ev 01000052\nev 02000052\nev 010000e0\nev 020000e0\n"));
   // The key press above started the audio; a constant signal must come out as that constant.
@@ -53,7 +55,47 @@ try {
   const { moveEvents } = await import("./js/keys.js");
   moveEvents(-3, 5000).forEach((e) => frame.contentWindow.n2d.machine.input(e));
   await until("mouse words", () => text().includes("ev 03ffd7ff\nev 030007ff\nev 0300038a\n"));
-  const pane = doc().getElementById("console");
+  // What other keyboards type: on the screen the character goes before the position of its key (KEY_TEXT).
+  const tap = (target, init) => ["keydown", "keyup"].forEach((type) => key(target, type, init));
+  const compose = (target, value) => {
+    target.value = value;
+    target.dispatchEvent(new frame.contentWindow.InputEvent("input", { bubbles: true }));
+  };
+  keys.focus();
+  tap(keys, { code: "Semicolon", key: "ñ" });
+  tap(keys, { code: "Digit2", key: "@", ctrlKey: true, altKey: true, modifierAltGraph: true });
+  tap(keys, { code: "KeyQ", key: "a", ctrlKey: true });
+  tap(keys, { code: "KeyX", key: "x", altKey: true });
+  tap(keys, { code: "Quote", key: "Dead" });
+  if (!key(keys, "keydown", { code: "KeyA", key: "a" })) throw new Error("the key after an accent was kept from the browser");
+  key(keys, "keydown", { code: "Backspace", key: "Backspace", isComposing: true });
+  compose(keys, "á😀");
+  key(keys, "keyup", { code: "KeyA", key: "a" });
+  if (key(keys, "keydown", { code: "KeyA", key: "a" })) throw new Error("the browser would type into the page");
+  await until("characters of other layouts, on the screen", () => text().includes([
+    "060000f1", "01000033", "02000033", "06000040", "0100001f", "0200001f", "06000061", "01000014", "02000014",
+    MAC ? "06000078\nev 0100001b" : "0100001b", "0200001b", "06000000", "01000034", "02000034", "06000000", "01000004",
+    "060000e1", "01000000", "02000000", "0601f600", "01000000", "02000000", "02000004", "06000061", "01000004",
+  ].map((w) => `ev ${w}\n`).join("")));
+  const event = (init) => new KeyboardEvent("keydown", init);
+  const cases = [
+    [{ key: "@", altKey: true }, "@", null], [{ key: "x" }, "x", "x"], [{ key: "Enter" }, null, null], [{ key: "c", ctrlKey: true }, null, null],
+    [{ key: "c", metaKey: true }, null, null], [{ key: "Dead", altKey: true }, "", ""], [{ key: "a", isComposing: true }, "", ""],
+    [{ key: "\u{1f600}" }, "\u{1f600}", "\u{1f600}"],
+  ];
+  for (const [init, mac, other] of cases) {
+    const got = [textOf(event(init), true), textOf(event(init), false)];
+    if (got[0] !== mac || got[1] !== other) throw new Error(`textOf ${JSON.stringify(init)}: ${JSON.stringify(got)}`);
+  }
+  log("ok what is text on a Mac and elsewhere");
+  const pane = doc().getElementById("console-keys");
+  pane.focus();
+  tap(pane, { code: "Semicolon", key: "ñ" });
+  tap(pane, { code: "Quote", key: "Dead" });
+  key(pane, "keydown", { code: "KeyE", key: "e" });
+  compose(pane, "é");
+  tap(pane, { code: "Digit3", key: "#", modifierAltGraph: true });
+  await until("characters of other layouts, on the console", () => text().includes("ch c3\nch b1\nch c3\nch a9\nch 23\n"));
   key(pane, "keydown", { key: "a" });
   key(pane, "keydown", { key: "Enter" });
   key(pane, "keydown", { key: "c", ctrlKey: true });

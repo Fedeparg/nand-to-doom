@@ -6836,6 +6836,39 @@
   "total": 13,
   "unit": "checks"
  },
+ "e2e-desktop": {
+  "command": "tools/heavy timeout 900 tests/suites/run e2e-desktop",
+  "commit": "0f54b1d5e5a7fdec25a368dba514488dccc17f14",
+  "duration": null,
+  "excluded": 0,
+  "exclusions": [],
+  "failed": 0,
+  "failures": [],
+  "judge": "own page script, golden picture",
+  "layer": "Doom and browser",
+  "parts": {
+   "desktop": {
+    "commit": "0f54b1d5e5a7fdec25a368dba514488dccc17f14",
+    "definition": "d0607613f299",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 0,
+    "failures": [],
+    "passed": 11,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   }
+  },
+  "passed": 11,
+  "skipped": 0,
+  "skips": [],
+  "status": "pass",
+  "suite": "e2e-desktop",
+  "total": 11,
+  "unit": "checks"
+ },
  "e2e-doom": {
   "command": "tools/heavy timeout 900 tests/suites/run e2e-doom",
   "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",

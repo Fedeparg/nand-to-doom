@@ -1106,6 +1106,27 @@ def nonsense_windows(d, tmp):
 
 
 @desktop()
+def text_from_the_host(d, tmp):
+    """N2D_EV_KEY_TEXT: the character comes with the key; positions and shortcuts stay as they are."""
+    c = Client(d)
+    c.window(1, 200, 100, "Keys")
+    down, up, text = 1 << 24, 2 << 24, 6 << 24
+    d.events(text | 0xf1, down | 0x33, up | 0x33)                       # n with tilde, where US has ;
+    d.events(text, down | 0x34, up | 0x34, down | 0x04, text | 0xe1, down, up, up | 0x04)   # accent, a; composed
+    d.events(down | 0xe2, text | ord("@"), down | 0x1f, up | 0x1f, up | 0xe2)       # Option+2
+    d.events(down | 0xe0, down | 0xe6, text | 0x20ac, down | 0x08, up | 0x08, up | 0xe6, up | 0xe0)     # AltGr as Ctrl+Alt
+    d.events(down | 0xe0, text | ord("a"), down | 0x14, up | 0x14, up | 0xe0)       # Ctrl+A on a French keyboard
+    d.events(text | 0x1fffff, down | 0x05, up | 0x05)                   # not a character: ignored
+    d.events(text | ord("x"), 3 << 24, down | 0x05, up | 0x05)          # its key never came
+    d.dump()
+    c.send(c.CLIP_GET)
+    c.wait(6)
+    keys = [(m[2], m[3], m[4]) for m, _ in c.got if m[0] == 1 and m[5] == 1 and m[2] < 0xe0]
+    equal(keys, [(0x33, 0xf1, 0), (0x34, 0, 0), (0x04, ord("a"), 0), (0, 0xe1, 0), (0x1f, ord("@"), 0), (0x08, 0x20ac, 0),
+                 (0x14, ord("a"), 2), (0x05, ord("b"), 0), (0x05, ord("b"), 0)], "keys")
+
+
+@desktop()
 def keys_during_takeover(d, tmp):
     """Keys and buttons let go while another program has the screen are not held for ever."""
     c = Client(d)

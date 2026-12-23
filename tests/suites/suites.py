@@ -415,7 +415,7 @@ suite("e2e-doom", L_DOOM, "Doom played in the demo page: canvas against the refe
       SW + ["web", "tools", "tests/e2e", "ports", "desktop"],
       [("doom", "make image && make -C ports/doom all && python3 -I tests/e2e/doom", 900, e2e_skips)], unit="checks")
 suite("e2e-desktop", L_DOOM, "the desktop in the demo page: mouse, keyboard, windows, Doom from its menu",
-      "own page script, golden picture", SW + ["web", "tools", "tests/e2e", "tests/desktop", "ports"],
+      "own page script, golden picture", SW + ["web", "tools", "tests/e2e", "tests/desktop", "ports", "desktop"],
       [("desktop", "make image && python3 -I tests/e2e/desktop", 900, e2e_skips)], unit="checks")
 
 

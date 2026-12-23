@@ -33,7 +33,9 @@ The program sends the descriptor on the socket (`sendfd`) before the message tha
 4. `S_CLOSE` is a request; the program decides, and sends `C_DESTROY` or just ends.
 
 **Keys** arrive with the USB usage and, according to the keyboard layout of the server, the character
-that they make (0 if none). The server keeps Alt+Tab and Alt+F4 for itself.
+that they make (0 if none). If the host knows the user's own layout and says what a key types
+(`N2D_EV_KEY_TEXT`, docs/contracts/MACHINE.md), as the web page does, that wins over the server's layout, and
+the modifiers that only chose the character are left out. The server keeps Alt+Tab and Alt+F4 for itself.
 **The clipboard** is text (UTF-8) that the server keeps: `C_CLIP_SET`, `C_CLIP_GET`.
 **The whole screen**: `C_TAKEOVER` is for programs that know nothing of windows. After `S_TAKEOVER` the
 server uses neither the screen nor the input until the connection closes. `/bin/takeover PROGRAM` does

@@ -25,6 +25,11 @@ export const hidUsage = (code) => HID[code];
 const word = (type, low) => ((type << 24) | low) >>> 0;
 export const keyEvent = (usage, down) => word(down ? 1 : 2, usage);
 export const buttonEvent = (button, down) => word(4, (down ? 0x100 : 0) | button);
+// What the key pressed next types: a character, or "" for nothing.
+export const textEvent = (character) => word(6, character ? character.codePointAt(0) : 0);
+export const NO_KEY = 0; // the usage for text that comes from no single key
+// Keys that type something on a keyboard of any layout: letters, digits, space, signs, the extra ISO and Japanese ones.
+export const typesText = (usage) => (usage >= 0x04 && usage <= 0x27) || (usage >= 0x2c && usage <= 0x38) || usage === 0x64 || usage === 0x87 || usage === 0x89;
 export const wheelEvent = (delta) => word(5, delta & 0xff);
 
 // A movement as one or more events: each carries at most a signed 12-bit step per axis.

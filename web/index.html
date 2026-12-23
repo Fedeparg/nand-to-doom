@@ -23,11 +23,13 @@
 </div>
 <main>
   <section id="display" aria-label="Screen" hidden>
-    <canvas id="screen" width="640" height="480" tabindex="0" aria-label="Machine display"></canvas>
+    <canvas id="screen" width="640" height="480"></canvas>
+    <textarea id="screen-keys" class="keys" aria-label="Machine display, keyboard" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
     <p class="hint">Click the screen to give it the keyboard and capture the mouse. Esc releases the mouse, and the machine gets it too: in Doom it opens the menu.</p>
   </section>
   <section aria-label="Serial console">
-    <pre id="console" tabindex="0" aria-label="Serial console, type here"></pre>
+    <pre id="console" tabindex="-1" aria-label="Serial console"></pre>
+    <textarea id="console-keys" class="keys" aria-label="Serial console, type here" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
     <p class="hint">Click the console to type into the serial port.</p>
   </section>
 </main>

@@ -94,6 +94,10 @@ The device consumes one frame every `TIMEBASE_HZ/RATE` ticks (integer division);
 Event word: bits 31:24 = type. `KEY_DOWN`=1 / `KEY_UP`=2: bits 15:0 = USB HID keyboard usage ID (page 0x07).
 `MOUSE_MOVE`=3: bits 23:12 = dx, bits 11:0 = dy (signed 12-bit, +y is down). `MOUSE_BTN`=4: bit 8 = pressed, bits 7:0 = button (0 left, 1 right, 2 middle).
 `MOUSE_WHEEL`=5: bits 7:0 = signed delta.
+`KEY_TEXT`=6: bits 20:0 = the Unicode character that the `KEY_DOWN` right after it types on the user's keyboard, 0 = none (a dead key).
+Optional: a host that knows the user's layout sends it before the keys that type something; without it the guest applies a layout of its own.
+Key events keep naming positions, so programs that want positions (games) ignore `KEY_TEXT`. Text that comes from no single key (a composed
+accent, an input method) goes with `KEY_DOWN`/`KEY_UP` of usage 0, which is no key.
 
 ### NET — Ethernet frames
 `MAC_LO` (bytes 0–3), `MAC_HI` (bytes 4–5) (RO; default 52:54:00:12:34:56), `TX_LEN` (WO: transmits the first *n* bytes of the TX buffer at +0x800; 14 ≤ n ≤ 1514),

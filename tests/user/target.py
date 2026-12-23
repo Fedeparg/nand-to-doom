@@ -80,7 +80,7 @@ class Machine:
 
     def expect(self, text, wait=20):
         """Consume output up to text; False if it does not come."""
-        want = text.encode()
+        want = text.encode("latin-1")
         end = min(self.deadline, time.time() + wait)
         while True:
             at = self.log.find(want, self.mark)
@@ -193,6 +193,10 @@ CONSOLE = [
     ("ctrl-u", "garbage\x15echo u$((3))\r", ["u3\r\n"]),
     ("ctrl-k", "echo k$((4))XXX\x1b[D\x1b[D\x1b[D\x0b\r", ["k4\r\n"]),
     ("backspace", "echo b$((5))q\x7f\r", ["b5\r\n"]),
+    # characters of several bytes (the strings here are bytes): erase, move, insert in the middle
+    ("utf8-backspace", "echo \xc3\xb1\xe2\x82\xac\x7f\x7fv$((6))\r", ["\nv6\r\n"]),
+    ("utf8-arrows", "echo $((7))\xc3\xa1\xc3\xa9\x1b[D\x1b[D\xc3\xb1\x1b[C\x1b[3~\r", ["\n7\xc3\xb1\xc3\xa1\r\n"]),
+    ("utf8-ls", "mkdir L; cd L; touch \xc3\xb1\xc3\xb1 abc zz; ls; cd ..; rm -r L\r", ["\nabc  zz   \xc3\xb1\xc3\xb1\r\n"]),
     ("history-up", "echo h$((8))\r", ["h8\r\n", "$ "]),
     ("history-again", "\x1b[A\r", ["h8\r\n"]),
     ("tab-command", "mount-i\t\r", ["/ "]),
@@ -225,6 +229,12 @@ def console(work, kernel_dir, rootfs):
         if not good:
             m.send("\x03")             # back to a fresh prompt for the next one
             m.expect("$ ", 3)
+    # the kernel's own line editing takes back whole characters too
+    m.send("od -An -tx1\r")
+    m.expect("-tx1")
+    time.sleep(0.3)
+    m.send("\xc3\xb1\xe2\x82\xac\x7fz\r\x04")
+    check("utf8-cooked", m.expect(" c3 b1 7a 0a", 10) and m.expect("$ ", 10))
     # ^C ends the foreground program and the shell goes on
     m.send("sleep 30\r")
     m.expect("sleep 30")

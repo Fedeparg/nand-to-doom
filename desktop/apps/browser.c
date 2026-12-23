@@ -12,7 +12,7 @@
 #define BAR_H 34
 #define STATUS_H 20
 #define HISTORY 50
-#define HOME "http://www.n2d/"
+#define HOME "file:/usr/share/desktop/start.html"
 #define PATIENCE_MS 30000
 #define MAX_LOADS 4                     /* pictures and style sheets at the same time */
 #define MAX_SHEETS 32                   /* of a page; the others are ignored */

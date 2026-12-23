@@ -76,6 +76,7 @@ Prerequisites: `tools/third_party/fetch`, the images of `docs/INFRA.md` and, for
 | doom | four Freedoom demos: frame, palette, state hash every tic; play and screenshots | x86-64 reference build of the same game | pass @ 49cdb95 | 16 | 0 | 0 | 0 | checks | `tests/suites/run doom` |
 | e2e | demo image booted and used in headless Chrome | own page script (screenshots) | pass @ 49cdb95 | 13 | 0 | 0 | 0 | checks | `tests/suites/run e2e` |
 | e2e-doom | Doom played in the demo page: canvas against the reference build | x86-64 reference build | pass @ 49cdb95 | 7 | 0 | 0 | 0 | checks | `tests/suites/run e2e-doom` |
+| e2e-desktop | the desktop in the demo page: mouse, keyboard, windows, Doom from its menu | own page script, golden picture | pass @ 0f54b1d | 11 | 0 | 0 | 0 | checks | `tests/suites/run e2e-desktop` |
 
 ## Extras
 
