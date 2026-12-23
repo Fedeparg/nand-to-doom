@@ -865,11 +865,36 @@ void regalloc(struct mfunc *mf)
     }
 }
 
+/* Results nobody reads: splitting leaves some behind. */
+static void remove_unused(void)
+{
+    int *uses = NEWN(&bemem, int, m->nregs), i;
+
+    for (i = 0; i < m->ncode; i++) {
+        if (m->code[i].rs1 >= 0)
+            uses[m->code[i].rs1]++;
+        if (m->code[i].rs2 >= 0)
+            uses[m->code[i].rs2]++;
+    }
+    for (i = m->ncode - 1; i >= 0; i--) {
+        struct mins *c = &m->code[i];
+        if (c->rd < FIRST_VREG || uses[c->rd] || !(c->op < M_LB || (c->op >= M_LI && c->op <= M_MV)))
+            continue;
+        if (c->rs1 >= 0)
+            uses[c->rs1]--;
+        if (c->rs2 >= 0)
+            uses[c->rs2]--;
+        c->op = M_NOP;
+        c->rd = c->rs1 = c->rs2 = c->slot = -1;
+    }
+}
+
 static void allocate(void)
 {
     int *list, n = 0, i;
     int nregs = opt_regs < (int)sizeof order ? opt_regs : (int)sizeof order;
 
+    remove_unused();
     m->used_saved = 0;
     m->assign = NEWN(&bemem, int16_t, m->nregs);
     m->spill = NEWN(&bemem, int32_t, m->nregs);

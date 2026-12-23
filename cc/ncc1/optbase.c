@@ -50,13 +50,15 @@ static int li_cost(uint32_t k)
     return k == 0 ? 0 : fits12(k) || (k & 0xfff) == 0 ? 1 : 2;
 }
 
-static int fused(const struct ins *c, const struct block *b)
+static int *branches;                   /* by vreg: uses as the condition of a branch */
+
+static int fused(const struct ins *c)   /* see analyse() in isel.c */
 {
-    return b->last->op == IR_BR && b->last->a == c->dst && du.uses[c->dst] == 1;
+    return du.uses[c->dst] > 0 && branches[c->dst] == du.uses[c->dst];
 }
 
 /* What instruction selection spends on constant k as operand v of i. */
-static int const_cost(struct ins *i, struct block *b, const int *v, uint32_t k)
+static int const_cost(struct ins *i, const int *v, uint32_t k)
 {
     int right = v == &i->b, n = li_cost(k), pow2 = !(k & (k - 1));
 
@@ -74,11 +76,11 @@ static int const_cost(struct ins *i, struct block *b, const int *v, uint32_t k)
     case IR_REMU:
         return right && pow2 && fits12(k - 1) ? 0 : n;
     case IR_EQ: case IR_NE:
-        return !fused(i, b) && fits12(0u - k) ? 0 : n;
+        return !fused(i) && fits12(0u - k) ? 0 : n;
     case IR_LTS: case IR_LTU:
-        return !fused(i, b) && right && fits12(k) ? 0 : n;
+        return !fused(i) && right && fits12(k) ? 0 : n;
     case IR_LES: case IR_LEU:
-        return !fused(i, b) && right && fits12(k + 1) && k != 0x7fffffffu && k != 0xffffffffu ? 0 : n;
+        return !fused(i) && right && fits12(k + 1) && k != 0x7fffffffu && k != 0xffffffffu ? 0 : n;
     case IR_LOAD: case IR_SWITCH: case IR_BR: case IR_MEMCPY: case IR_MEMZERO:
         return 0;
     case IR_STORE:
@@ -133,7 +135,7 @@ static void add_use(int *v, struct ins *i, struct block *b)
     if (!d || (d->op != IR_CONST && d->op != IR_SYM))
         return;
     if (d->op == IR_CONST) {
-        cost = const_cost(i, b, v, (uint32_t)(d->imm & 0xffffffffu));
+        cost = const_cost(i, v, (uint32_t)(d->imm & 0xffffffffu));
         shared = i->op != IR_PHI && i->op != IR_CALL && i->op != IR_RET;
         if (cost == 0)
             return;
@@ -315,6 +317,10 @@ void pass_bases(struct ir_func *f)
     cover = NEWN(&tmpmem, uint8_t, cfg.n);
     round_no = 0;
     norder = 0;
+    branches = NEWN(&tmpmem, int, f->nvregs + 1);
+    for (k = 0; k < cfg.n; k++)
+        if (cfg.rpo[k]->last->op == IR_BR)
+            branches[cfg.rpo[k]->last->a]++;
     for (k = 0; k < cfg.n; k++) {
         c.b = cfg.rpo[k];
         for (c.i = c.b->first; c.i; c.i = c.i->next) {

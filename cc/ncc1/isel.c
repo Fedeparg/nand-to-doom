@@ -9,6 +9,7 @@ static struct mfunc *m;
 static struct ir_func *fn;
 static struct ins **def;                /* single definition of a vreg, or NULL */
 static int *nuses;
+static int *branches;                   /* how many of the uses are conditions of branches */
 static int *mat;                        /* register holding a materialised vreg ... */
 static int *mat_epoch;                  /* ... if this matches the current epoch */
 static int epoch;
@@ -647,12 +648,15 @@ static void analyse(void)
 
     def = NEWN(&bemem, struct ins *, nir + 1);
     nuses = NEWN(&bemem, int, nir + 1);
+    branches = NEWN(&bemem, int, nir + 1);
     mat = NEWN(&bemem, int, nir + 1);
     mat_epoch = NEWN(&bemem, int, nir + 1);
     access_off = ir_access_offsets(fn, &bemem);
     for (b = fn->blocks; b; b = b->next)
         for (i = b->first; i; i = i->next) {
             i->flags &= (uint8_t)~INS_FUSED;
+            if (i->op == IR_BR)
+                branches[i->a]++;
             note_def(i->dst, i, ndefs);
             note_def(i->dst2, i, ndefs);
             ir_uses(i, count_use, NULL);
@@ -661,7 +665,16 @@ static void analyse(void)
      * provided its operands cannot change in between. */
     for (b = fn->blocks; b; b = b->next) {
         struct ins *c, *t = b->last, *p;
-        if (t->op != IR_BR || !(c = def[t->a]) || c->op < IR_EQ || c->op > IR_LEU || nuses[t->a] != 1)
+        if (t->op != IR_BR || !(c = def[t->a]) || c->op < IR_EQ || c->op > IR_LEU)
+            continue;
+        if (opt_level > 0) {
+            /* In code that was in SSA form, operands with one definition cannot change
+             * between the comparison and any branch on it. */
+            if (nuses[t->a] == branches[t->a] && def[c->a] && def[c->b])
+                c->flags |= INS_FUSED;
+            continue;
+        }
+        if (nuses[t->a] != 1)
             continue;
         for (p = t->prev; p && p != c; p = p->prev)
             if (p->dst >= 0 && (p->dst == c->a || p->dst == c->b))

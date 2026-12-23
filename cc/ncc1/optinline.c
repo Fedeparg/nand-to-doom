@@ -76,7 +76,7 @@ static int wanted(struct ir_func *f, struct block *b, struct ins *call, int size
     if (b->last->op == IR_TRAP)
         return 0;                       /* does not return: not worth any space */
     if (s->linkage != LK_EXTERN && s->ncalls == 1 && !s->address_taken)
-        limit = ONCE;
+        limit = b->freq >= 256 ? ONCE : MEDIUM;     /* rare paths should not cost registers */
     else if (b->depth > 0)
         limit = MEDIUM;
     return size <= limit && f->nvregs < CALLER_MAX * 4;
@@ -113,6 +113,7 @@ static struct block *expand(struct ir_func *f, struct block *b, struct ins *call
     struct ins *i, *n, *result = NULL, *j;
     int k, v, slot0 = f->nslots, nblocks = 0;
 
+    rest->freq = b->freq;
     while (call->next) {                /* the tail moves to 'rest' */
         i = call->next;
         ir_remove(b, i);
@@ -206,7 +207,7 @@ int inline_calls(struct ir_func *f)
 
     if (f->calls_setjmp)
         return 0;
-    cfg_analyse(f);
+    pass_frequencies(f);
     for (b = f->blocks; b; b = next) {
         next = b->next;
         for (i = b->first; i; i = after) {
