@@ -94,7 +94,7 @@ Without a network card, or with nobody answering for 30 s, the interface is down
 | `build/net/test random SEED COUNT` | more random scenarios; a failure prints its seed |
 
 `test/sim.c` is a link between two stacks on a virtual clock, reproducible from its seed; with `mtu` it cuts packets on the way. In the running system:
-`tests/kernel/net.py`. The gateway below makes no fragments, so in the machine nothing exercises reassembly yet; `recvfrom` of long
+`tests/kernel/net.py`. The gateway below makes no fragments, so no test in the repository exercises reassembly inside the machine yet; `recvfrom` of long
 datagrams is tested on the host (`tests/kernel/sockrecv.c`).
 
 ## The other end of the cable
