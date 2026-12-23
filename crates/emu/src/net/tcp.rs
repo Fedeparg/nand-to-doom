@@ -170,12 +170,14 @@ impl Flow {
 
     // ---- application side
 
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // for relays only, like abort
     pub fn accept(&mut self) {
         if self.state == State::Pending {
             self.state = State::SynReceived;
         }
     }
     /// Refuse a pending connection or cut an open one.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub fn abort(&mut self) {
         if self.state != State::Dead {
             self.state = State::Aborting;
