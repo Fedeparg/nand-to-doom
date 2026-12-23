@@ -16,6 +16,7 @@ struct doc {
     int at, mark;                       /* cursor, other end of the selection */
     char path[256];                     /* "" without a name */
     int lang;
+    struct { int exists; unsigned long ino, size; long long when; } disk;       /* the file as we know it */
 
     /* private */
     int goal;                           /* column that up and down try to keep; -1: that of the cursor */
@@ -35,8 +36,12 @@ void doc_free(struct doc *d);
  * an empty document with that name, and 1. */
 int doc_load(struct doc *d, const char *path);
 int doc_save(struct doc *d);            /* 0, or -1 and errno */
-void doc_set_path(struct doc *d, const char *path);
+int doc_set_path(struct doc *d, const char *path);      /* 0, or -1 and errno if it is too long */
+int doc_replaced(const struct doc *d);  /* is there a file with this name that is not what we loaded or saved? */
 int doc_modified(const struct doc *d);
+/* For a program that has to end now: changes that are not saved go to the file's name + ".rescue~". */
+void doc_rescue(const struct doc *d);
+int doc_rescued(const struct doc *d);   /* is there such a file? */
 
 /* Handles moving, selecting, typing, deleting, and ctrl + a, z, y. page: lines in the window.
  * Returns 0 if the key is not for it. */

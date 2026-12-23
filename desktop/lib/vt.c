@@ -171,6 +171,9 @@ static void alternate(struct vt *t, int on)
     t->other = l;
     t->alternate = on;
     if (on) {
+        t->main_saved = t->saved;       /* vt_resize needs to know the row, however we came here */
+        t->main_saved.cx = t->cx;
+        t->main_saved.cy = t->cy;
         for (i = 0; i < t->rows; i++) erase(t, i, 0, t->cols);
     }
     memset(t->dirty, 1, (size_t)t->rows);
@@ -372,7 +375,6 @@ static void set_mode(struct vt *t, int on)
         case 1049:
             if (on && !t->alternate) {
                 save(t);
-                t->main_saved = t->saved;
                 alternate(t, 1);
                 go(t, 0, 0);
             } else if (!on && t->alternate) {
