@@ -188,19 +188,22 @@ static int leaves_loop(struct block *b, struct loop *l)
     return n == 0;
 }
 
-/* Does every entry into the loop get to b before leaving it? */
+/* Does every entry into the loop get to b, whatever happens next? Not if it can leave
+ * before b, go around b for ever, or wait in an inner loop that might not end. */
 static int always_reached(struct block *b, struct loop *l)
 {
     int k, n = 0;
 
+    for (k = 0; k < l->header->npreds; k++)
+        if (in_loop(l->header->preds[k], l) && !dominates(b, l->header->preds[k]))
+            return 0;
     for (k = l->header->rpo; k < cfg.n && n < l->nblocks; k++) {
         if (!in_loop(cfg.rpo[k], l))
             continue;
         n++;
         if (leaves_loop(cfg.rpo[k], l) && !dominates(b, cfg.rpo[k]))
             return 0;
-        /* an inner loop on the way might not end */
-        if (cfg.rpo[k]->loop != l && !dominates(b, cfg.rpo[k]) && dominates(cfg.rpo[k], b))
+        if (cfg.rpo[k]->loop != l && !dominates(b, cfg.rpo[k]))
             return 0;
     }
     return 1;
