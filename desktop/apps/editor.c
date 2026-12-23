@@ -157,7 +157,7 @@ static void open_file(const char *path)
         say(note_text);
         return;
     }
-    say(r ? "New file" : "");
+    say(doc_rescued(doc) ? "There is a text that was not saved, in this name with .rescue~" : r ? "New file" : "");
     top = left = 0;
     view.full = 1;
     refresh(1);
@@ -248,15 +248,27 @@ static void do_open(void)
 
 static void do_new(void)
 {
-    doc_free(doc);
+    struct doc *old = doc;
     doc = doc_new();
+    doc_free(old);
     top = left = 0;
     view.full = 1;
     say("");
     refresh(1);
 }
 
-static void do_quit(void) { ui_quit(0); }
+static int given_up;                    /* the user does not want the changes */
+
+static void do_quit(void)
+{
+    given_up = 1;
+    ui_quit(0);
+}
+
+static void rescue(void)                /* at exit: the desktop has ended, or the memory */
+{
+    if (!given_up) doc_rescue(doc);
+}
 
 /* ---- commands ---- */
 
@@ -454,6 +466,7 @@ int main(int argc, char **argv)
     win->key = window_key;
     win->close = closing;
     ui_layout(win);
+    atexit(rescue);
     if (argc > 1) open_file(argv[1]);
     return ui_run();
 }

@@ -317,6 +317,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.close_connection = True
 
 
+def wait_for(condition, what, seconds=10):
+    end = time.monotonic() + seconds
+    while not condition():
+        if time.monotonic() > end:
+            raise Failure("waited in vain for " + what)
+        time.sleep(0.03)
+
+
 class Site:
     def __init__(self, directory):
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Handler, directory=directory))
@@ -654,6 +662,42 @@ def editor_and_other_programs(d, tmp):
     d.type("third\n")
     d.see("status", "Saved")
     d.see("line", "text")
+
+
+@desktop(conf="autostart terminal\n")
+def rescued_texts(d, tmp):
+    """The desktop, or the terminal, goes away under an editor with changes: they are not lost."""
+    for name in "a", "b", "c":
+        open(f"{d.home}/{name}", "w").write("old")
+    d.see("line", "$")
+    d.type("edit a\n")
+    d.see("line", re.compile("1 old"))
+    d.type("new ")
+    d.see("line", re.compile("new old"))
+    d.key("alt+f4")                                         # the terminal's window
+    wait_for(lambda: os.path.exists(d.home + "/a.rescue~"), "the text of the editor in the terminal")
+    equal(open(d.home + "/a.rescue~").read(), "new old", "the text of the editor in the terminal")
+    d.ctl("run", "editor", "b")
+    d.see("line", "old")
+    d.type("thrown away ")
+    d.menu("File", "Quit")
+    d.click(d.see("button", "Discard"))
+    d.gone("window")
+    d.ctl("run", "editor", "c")
+    d.see("line", "old")
+    d.ctl("run", "editor")
+    d.wait(lambda: len(d.dump().all("window")) == 2, "two editors")
+    d.type("no name")
+    d.click(d.see("task", re.compile("^c ")))
+    d.type("other ")
+    d.see("line", "other old")
+    d.ctl("quit")
+    d.server.wait(10)
+    for name, text in ("c", "other old"), ("unnamed", "no name"):
+        wait_for(lambda: os.path.exists(f"{d.home}/{name}.rescue~"), "the text of " + name)
+        equal(open(f"{d.home}/{name}.rescue~").read(), text, "the rescued text of " + name)
+    equal(sorted(os.listdir(d.home)), ["a", "a.rescue~", "b", "c", "c.rescue~", "unnamed.rescue~"], "files")
+    equal([open(f"{d.home}/{name}").read() for name in "abc"], ["old"] * 3, "the files themselves")
 
 
 @desktop(conf="autostart terminal\n")

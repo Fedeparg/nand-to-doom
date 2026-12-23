@@ -434,6 +434,30 @@ int doc_save(struct doc *d)
     return 0;
 }
 
+static const char *rescue_name(const struct doc *d)
+{
+    static char name[sizeof d->path + 16];
+    snprintf(name, sizeof name, "%s.rescue~", *d->path ? d->path : "unnamed");
+    return name;
+}
+
+int doc_rescued(const struct doc *d)
+{
+    struct stat st;
+    return stat(rescue_name(d), &st) == 0;
+}
+
+void doc_rescue(const struct doc *d)    /* takes no memory: there may be none */
+{
+    static char block[4096];
+    int at = 0, n, fd;
+    if (!doc_modified(d) || !buf_len(d->b)) return;
+    fd = open(rescue_name(d), O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    if (fd < 0) return;
+    while ((n = buf_read(d->b, at, block, sizeof block)) > 0 && write(fd, block, (size_t)n) == n) at += n;
+    close(fd);
+}
+
 /* ---- places ---- */
 
 void doc_where(struct doc *d, int at, int *line, int *column)
