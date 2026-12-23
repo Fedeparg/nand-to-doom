@@ -51,25 +51,27 @@ static void channel_stop(int c)
 
 static void mix_channel(int c, int *acc, int n)
 {
-    const byte *p = chan[c].pos, *end = chan[c].end;
+    const byte *p = chan[c].pos;
     unsigned int frac = chan[c].frac, step = chan[c].step;
-    int left = chan[c].left, right = chan[c].right;
+    unsigned int left_over = (unsigned int)(chan[c].end - p);       /* > 0; far below 65536 per block */
+    int left = chan[c].left, right = chan[c].right, *stop;
+    int last = 0;
 
-    while (n-- > 0) {
+    if (step * (unsigned int)n + frac >= left_over << 16 && left_over < 0x10000) {
+        n = (int)(((left_over << 16) - frac + step - 1) / step);
+        last = 1;
+    }
+    for (stop = acc + 2 * n; acc != stop; acc += 2) {
         int s = *p - 128;
         acc[0] += s * left;
         acc[1] += s * right;
-        acc += 2;
         frac += step;
         p += frac >> 16;
         frac &= 0xffff;
-        if (p >= end) {
-            channel_stop(c);
-            return;
-        }
     }
     chan[c].pos = p;
     chan[c].frac = frac;
+    if (last) channel_stop(c);
 }
 
 void n2d_sound_pump(void)

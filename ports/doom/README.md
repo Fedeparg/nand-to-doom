@@ -1,0 +1,73 @@
+# Doom on N2D
+
+[doomgeneric](https://github.com/ozkl/doomgeneric) running as an ordinary program of our system, with the
+data of [Freedoom](https://freedoom.github.io) Phase 1.
+
+| | Version | Licence | Where |
+|---|---|---|---|
+| doomgeneric | commit `e257a095…` | GPL-2.0-or-later | `third_party/doomgeneric`, fetched |
+| Freedoom | 0.13.0, `freedoom1.wad` | BSD-3-Clause | `third_party/freedoom`, fetched |
+| this directory | | ours | committed |
+
+Neither third-party part is committed (`tools/third_party/fetch doomgeneric freedoom`). The built `doom` binary
+contains GPL code: whoever distributes it must offer its source, that is doomgeneric at that commit plus this
+directory. `make install` puts both licences next to the WAD.
+
+## Building and running
+
+    tools/heavy timeout 900 make -C ports/doom all        # the program, and the reference for the host
+    tools/heavy timeout 900 make -C ports/doom install    # also into build/target/root (ROOTFS=)
+
+`install` writes `bin/doom` and `usr/share/doom/freedoom1.wad` (28 MB). Then, in the shell of the system:
+
+    doom                                   # title screen, menus, built-in demos
+    doom -iwad /path/other.wad
+    doom -warp 1 1 -skill 3                # straight into E1M1
+    doom -timedemo demo1                   # benchmark; prints the frame rate
+
+| Key | Action | | Key | Action |
+|---|---|---|---|---|
+| arrows | walk, turn | | Ctrl, left button | fire |
+| `,` `.` | step sideways | | space | open, use |
+| Alt | arrows step sideways | | Shift | run |
+| 1–7 | weapons | | Tab | map |
+| Esc | menu | | F2 / F3 / F10 | save / load / quit |
+
+`-wasd` walks with W A S D. The mouse turns; `-mousewalk` makes it walk too. `-scale 2` uses 640×400 instead of
+the native 320×200 (more work per frame; the page scales the picture anyway). `-nosound` turns sound off. Settings
+and saved games go to `/home/doom`.
+
+## How it is put together
+
+- `doomgeneric_n2d.c`: `/dev/fb0` (mapped, 32-bit pixels, `PRESENT`), `/dev/input` (USB HID usages), `/dev/audio`,
+  `clock_gettime`/`nanosleep`, `main`. The game leaves a paletted 320×200 screen; the backend's single table lookup
+  per pixel is the only conversion, and pixels that did not change are skipped.
+- `n2d_sound.c`: mixer for the WAD's effects (11–44 kHz, 8 bits) into 22050 Hz stereo, 83 ms ahead. **No music.**
+- `n2d_check.c`: the `-check N` log compared by the tests, and `-stopat T`.
+- `n2d_host.c`: the reference program: same game, same patches, x86-64, no display.
+- `include/SDL_mixer.h`: empty; `i_sound.c` includes it when sound is on but uses nothing from it.
+- Our files are N2D-C and are compiled with the strict flags. The game is C99 with a few GNU habits and is compiled
+  with warnings off, `-fwrapv -fno-strict-aliasing`.
+
+It links with `nld` against `crt0.o`, `libc.a` and `librt.a` only. GNU GCC is still the compiler (a crutch).
+
+### Patches
+
+| Patch | Why |
+|---|---|
+| `01-config-dir` | A place for settings and saved games other than the current directory |
+| `02-defined-texture-reads` | Columns are drawn as if every texture were 128 pixels high. Shorter ones are read past their end, into whatever the heap has next: usually an allocation header with pointers. A few frames per demo then depended on addresses, even between two runs on the same host. The game now sees zeros there |
+| `03-faster-pixel-loops` | Same pixels, fewer instructions: globals in local variables, loops unrolled by four |
+
+## Tests
+
+`make check` compares demo 4 in the emulator's user mode. `make test` runs `tests/doom/run`: all four demos of the WAD
+on our kernel against the reference, every tic, then pictures, a game played from an input script with save and load,
+and the speed. See that file.
+
+## Known issues
+
+- No music.
+- `Ctrl`+`W` closes a browser tab: with `-wasd` in the browser, fire with the mouse.
+- No networked games.
+- `^C` on the console restores the video mode and ends the game without saving the settings.

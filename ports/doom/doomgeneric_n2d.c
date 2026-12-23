@@ -81,16 +81,29 @@ void DG_DrawFrame(void)
     uint32_t *out = screen;
     unsigned int skip;
     int x, y, i;
+    boolean redraw = palette_changed;
 
     n2d_sound_pump();
     if (!screen) return;
+    if (DG_ScreenBuffer != I_VideoBuffer) {     /* I_FinishUpdate copies one to the other: save the work */
+        free(DG_ScreenBuffer);
+        DG_ScreenBuffer = I_VideoBuffer;
+    }
     if (palette_changed) {
         for (i = 0; i < 256; i++)
             rgb[i] = (uint32_t)colors[i].r << 16 | (uint32_t)colors[i].g << 8 | colors[i].b;
         palette_changed = false;
     }
     if (scale == 1 && mode[0] == SCREENWIDTH) {
-        for (end = in + SCREENWIDTH * SCREENHEIGHT; in != end; in += 8, out += 8) {
+        static uint32_t shown[SCREENWIDTH * SCREENHEIGHT / 4];
+        const uint32_t *word = (const uint32_t *)(const void *)in;  /* zone memory is aligned */
+        uint32_t *old = shown;
+        /* Skip what the framebuffer already has: the status bar, a still view. */
+        for (end = in + SCREENWIDTH * SCREENHEIGHT; in != end; in += 8, out += 8, word += 2, old += 2) {
+            uint32_t a = word[0], b = word[1];
+            if (a == old[0] && b == old[1] && !redraw) continue;
+            old[0] = a;
+            old[1] = b;
             out[0] = rgb[in[0]];
             out[1] = rgb[in[1]];
             out[2] = rgb[in[2]];
