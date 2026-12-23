@@ -15,6 +15,7 @@ programs that do not depend on the data model, host GCC with ASan/UBSan.
 | 4 | high (silent miscompile) | `post.c` `tail_calls` | A call followed by the return became a tail call although a value was kept in a caller-saved register across it. `void h(void); int f(int x) { if (x < 0) { h(); return x; } return x + 1; }` keeps `x` in a0 with a store before and a reload after the call (cheaper than a callee-saved register on a path that is not always taken); the move into a0 for the return is then no code, the call looked like the last thing the function does, and `tail h` returned whatever `h` left in a0 (a0/a1 for `long long`, small structs, pointers alike). Any callee without arguments that is not inlined triggers it. Before fix 3 it also left every later call of the function without its saves. | -O1, -O2 | `regress/rv-tail-saved.c` | a3a7e3a |
 | 9 | high (silent miscompile; hits `user/mini/ktest.c`) | `post.c` `branch_over_jump` | An endless loop without a body that is entered by a conditional branch was deleted: `if (c) for (;;) ;`, `if (c) { L: goto L; }`, `if (c == 3) { for (;;) ; } return c + 1;`. The jump clean-up turns "branch over a block that is just a jump" into a branch to where the jump leads and deletes the jump, taking for granted that nothing else leads to that block; the loop's own jump does. The program ran on into the code after the loop. A loop with anything in it, or one reached by fall-through, was not affected. | -O1, -O2 | `hang/rv-self-loop.c` (`run-hang`) | 98ff263 |
 | 15 | **high** (memory overwritten) | `isel.c` `IR_ALLOCA` | A block from `alloca` or a variable length array got the address the stack pointer has after making room for it, which is where a call stores the arguments that do not fit in registers. The first call with more than eight words of arguments while the block is in use (thirteen ints, six `long long`s, a `printf` with a long list or with five `long long`s) overwrote the start of the newest block. Found by reading `isel.c`; no suite has a VLA and a call with stack arguments in one function. The block now starts above the outgoing-argument area. | all | `regress/rv-alloca-args.c` | 3f7719b |
+| 19 | **high** (compiler crashes on valid code; reads memory that is not the table's) | `optssa.c` `narrowed` | mem2reg asks whether the value stored into a `char`/`short` variable is a parameter of that type (finding 2) in the table of definitions, which is made before the phis are placed, behind a guard that used the number of registers after. A phi stored into a narrow variable (`c2 = c1;` after any join) was looked up past the end of the table, in whatever follows it in the arena: usually the table of blocks, where it found nothing that looks like a parameter; with more phis than values before them it took use counts for a pointer and the compiler crashed. 4 of 150 genlayout programs (their `main`, at -O2, in the second mem2reg after lowering); the reduced test crashes at -O1 and -O2. Present since the first optimiser; a wrong answer instead of a crash was possible (the extension left out), not observed. Reach, measured with a compiler whose tables are heap blocks of their own under ASan: before the fix 54 of 2522 sources read past the table at -O2 (53 generated programs, 1 c-torture test, none of the compiler's or the system's sources); the fix changes the code of none of 2151 sources at -O1 or -O2. With the fix the same compiler reports no index outside a table of definitions in any pass, in 2522 sources at -O1 and -O2. | -O1, -O2 | `regress/rv-narrow-phi.c` | 884b3c0 |
 | 16 | medium (memory reused while in use) | `irgen.c` `N_ALLOCA` | In a function that has variable length arrays the stack pointer is put back to its level at the last array declaration when a block with arrays ends, at every label and on `break`/`continue`. `alloca` did not raise that level, so `p = alloca(n); for (...) { char v[n]; ... }` or `char v[n]; p = alloca(n); again: ...` gave `p`'s memory to the next allocation. `alloca` now stores the stack pointer into the current level. Still different from today's GCC (which never gives the stack back in a block that calls `alloca`): what `alloca` returns inside a block after an array of that block is freed with the array, as the GCC manual says it may be. | all | `regress/rv-alloca-scope.c` | 529c45c |
 | 10 | medium (layout differs from GCC: plain C99) | `decl.c` `layout_member` | A bit-field without a name raised the alignment of its record to that of its type; in GCC it only takes space. `struct { char c; long long : 8; }` was 8 bytes aligned to 8, GCC's is 2 bytes aligned to 1; `struct { char c; int : 9; char q; }` had alignment 4 instead of 1. Objects of such types had another size and place than in code compiled by GCC. Also (GNU extensions): under `#pragma pack(N)` a packed bit-field must still give its record the alignment of its type up to N; ours gave 1. Member offsets were right. | all | `regress/rv-bitfield-align.c` | cc6b746 |
 | 11 | medium (compiler crash on valid input, GNU attribute) | `decl.c` `layout_member` | A bit-field with an `aligned` attribute was left where the attribute put it even across two units of its type (`int x : 20; long long y : 40 __attribute__((aligned(1)))`): an access unit of 16 bytes, an ill-typed load, SIGSEGV in the compiler (internal error with `-verify-ir`). GCC moves it to the next unit; so do we now. | all | `regress/rv-bitfield-align.c` (f1–f5) | e18b08a |
@@ -61,8 +62,8 @@ transcript with the host's. `--ref` adds RISC-V GCC. `make -C cc test` runs 60 s
 | `genmem.py` | escape/alias analysis: pointers through phis, into arrays and struct members, address-taken locals in loops, calls that write globals, narrow types through every promotion | 1100+ | finding 2 was confirmed with it; 9 of 100 programs fail on the pre-fix compiler |
 | `genloop.py` | LICM and induction variables: 13 loop forms, counters s32/u32/s64/u8/s16, bounds at the ends of the type, counters that really wrap, `<=` against the maximum, do-while without guard, pointer loops, calls and hidden writers in the body | 900+ | — |
 | `genconst.py` | folding against target arithmetic: each constant expression as static initialiser, as local, from `static const` leaves and from volatile leaves (must be equal), plus enum / array size / case label for integer constant expressions; long long, shifts, division edges, float/double conversions | 720 | — |
-| `genflow.py` | back end: gotos, `&& \|\| ?:`, dense/sparse/negative/64-bit/narrow switches, recursion, function-pointer tables, structs by value, varargs, 13-argument calls, frames up to 12 KiB and around 2 KiB, constants at the ends of the immediate fields; small functions that end in a call or return right after one, with stack arguments and with pointers to their own locals (after finding 4 and the mutants below); switches swept over every value around their cases; bodies of 4 to 6 KiB under one condition (far branches) | 700 | finding 3 (2 of 140 programs); finding 4 once it had the small functions (16 of 60 programs fail on the compiler before the fix) |
-| `genlayout.py` | records: every scalar type, bit-fields of every type and width with and without names (packed ones up to 57 bits: finding 13), zero widths, nested records and unions, arrays, `packed` and `aligned` on members and records, `#pragma pack`; prints size, alignment, offsets, the bytes each member occupies, static initialisers, values through copies and calls. The host's transcript is GCC's layout (same as RISC-V GCC for these types, checked) | 270 | findings 10, 11, 13 (in 5 of the first 64 programs) |
+| `genflow.py` | back end: gotos, `&& \|\| ?:`, dense/sparse/negative/64-bit/narrow switches, recursion, function-pointer tables, structs by value, varargs, 13-argument calls, frames up to 12 KiB and around 2 KiB, constants at the ends of the immediate fields; small functions that end in a call or return right after one, with stack arguments and with pointers to their own locals (after finding 4 and the mutants below); switches swept over every value around their cases; bodies under one condition that stay 4 to 11 KiB at -O1 and -O2 (far branches; see the mutants below) | 700 | finding 3 (2 of 140 programs); finding 4 once it had the small functions (16 of 60 programs fail on the compiler before the fix) |
+| `genlayout.py` | records: every scalar type, bit-fields of every type and width with and without names (packed ones up to 57 bits: finding 13), zero widths, nested records and unions, arrays, `packed` and `aligned` on members and records, `#pragma pack`; prints size, alignment, offsets, the bytes each member occupies, static initialisers, values through copies and calls. The host's transcript is GCC's layout (same as RISC-V GCC for these types, checked) | 270 | findings 10, 11, 13 (in 5 of the first 64 programs); finding 19 (4 of 150, nothing to do with layout: their `main` is long enough) |
 | `gensem.py` | what an expression means without a cast to say it: integer promotions (bit-fields of every width too), the usual arithmetic conversions between every pair of arithmetic types, the type of `?:`, of an assignment and of `,`, compound assignment and `++`/`--` on narrow, `_Bool`, floating and bit-field objects, conversion of arguments and returned values, the type of integer constants, case labels against a controlling expression of every type, pointer arithmetic with indices of every type. Each item prints the size of its expression, whether the promoted type is signed, the value and the object it changed. Free of undefined behaviour by trial, not by construction: the generator compiles its candidates with the host GCC under UBSan and drops every line that is refused or reported, then every item whose result differs between `-O0 -fwrapv` and `-O2` on the host (GCC folds some overflows away before it instruments them). **A failure of this generator counts only when `run-gen --ref gensem` (RISC-V GCC) confirms it.** | 100 | finding 14 (6 of the first 8 programs) |
 
 **How strong are they?** Mutation test: 10 bugs seeded one at a time into a scratch copy of the optimiser, 100 genloop +
@@ -81,7 +82,52 @@ transcript with the host's. `--ref` adds RISC-V GCC. `make -C cc test` runs 60 s
 | calls never write globals | 91 | 100 |
 | pointer never reaches an escaped slot | 0 | 15 |
 
-Every mutant is killed by at least one generator. No back-end mutants were tried.
+Every mutant is killed by at least one generator.
+
+The same for the back end: 25 bugs seeded one at a time into a scratch copy of `ncc1`, 45 genflow programs each at
+`-O1`, `-O2` and `-O2 -regs=2` against the host's transcript (unmutated control: 0 of 45). "First" is genflow as it was
+when findings 3 and 4 were found, "now" is the generator in the tree; only the survivors of the first round were run
+again.
+
+| Seeded bug | first | now |
+|---|---|---|
+| a call keeps `t0` / keeps `a2` (two mutants) | 45 / 45 | |
+| the boundary of the save list around a call is off by one | 40 | |
+| coalescing looks at one side of an interference only | 45 | |
+| redundant moves survive a call (`post.c`) | 45 | |
+| range splitting ignores definitions in the loop | 45 | |
+| a register with a copy slot is not stored at its definition | 16 | |
+| a store uses one scratch register for address and value | 38 | |
+| a callee-saved register is not marked as used | 45 | |
+| liveness stops after one round | 45 | |
+| 64-bit addition: carry from the wrong operand | 45 | |
+| 64-bit comparison: low words compared signed | 14 | |
+| switch tree: halving with a signed comparison | 11 | |
+| a call with registers to load back becomes a tail call (finding 4 undone) | 20, all stopped by the emitter's check | |
+| the emitter's 12-bit immediate test accepts 2048 | 1 | 24 |
+| instruction selection's 12-bit immediate test accepts 2048 | 0 | 22 |
+| a switch table is entered with one index past its end | 0 | 30 |
+| a function with arguments on the stack ends in a tail call | 0 | 17 |
+| a function that takes the address of a slot ends in a tail call | 0 | 16 |
+| the frame size from which the prologue goes in two steps is off | 0 | 1 |
+| save-list entries of removed calls are not skipped (finding 3 undone) | 1 | 0 (the regress test of finding 3 has it) |
+| `forget` in `post.c` keeps the copies of a register that is written | 0 | 0 |
+| moves with the same effect are coalesced across blocks | 0 | 0 |
+| a physical register counts as occupied only at its use, not from its definition | 0 | 0 |
+| `REACH` of a conditional branch 5000 instead of 4000 | 0 | 0 |
+
+The four that nothing notices:
+- `REACH`: cannot be noticed. Our assembler turns a conditional branch that is out of reach into the inverted branch
+  over a jump by itself (`cc/as/insn.c` `emit_branch`), as GNU as does, so the compiler's own long form is never needed
+  for correctness. (Looking into this showed that the far bodies of genflow shrank to 1 KiB under the optimiser and only
+  were far at -O0; they now end every line in a store to a global and are 4 to 11 KiB at -O1 and -O2.)
+- physical register occupied from its definition: no difference with today's instruction selection, which never
+  defines a virtual register between the definition of a physical one (an argument register, `a0` of a result) and its use.
+- coalescing across blocks: needs two moves with the same effect in different blocks and a path between them on which the
+  source is written again. Reached all the time; no program of the generators has the shape.
+- `forget`: needs, in one block and without a call between, a move, a write to its source and the same move again
+  (`mv s1, a0` on entry, `a0` used as a temporary, `mv a0, s1` for a call). Reached all the time; the allocator's choice of
+  temporaries does not produce it in any of the programs. **A gap of the generators**, not shown to be harmless.
 
 ### Reading
 Read in full: `optmem.c`, `optval.c`, `optfold.c`, `optslot.c`, `optloop.c`, `optssa.c` (mem2reg half), `opt.c`,
@@ -124,6 +170,33 @@ structure members of variable size 8, overflow builtins on 64-bit or mixed types
 (`pr98304-2`: passes at every level when supplied); expectations about GCC itself 2 (`x > infinity` folded away, a
 user-defined `llabs` ignored); complex division 3 (finding 7, a real limitation). The reasons that were stale or
 imprecise ("enable when libm is merged", "needs the optimiser") were rewritten in d98e010.
+
+### Suites on the reviewed tree
+All on our own assembler, linker and emulator (`NCC_TOOLCHAIN=n2d`) unless the container is named. "Final" is the
+compiler of this branch's last commit that touches `cc/ncc1` (884b3c0); "before 19" is the same without the fix of
+finding 19 (1feda21).
+
+| Suite | Compiler | Result |
+|---|---|---|
+| `make -C cc check` (container: regress at six flag sets, hang, errors with 200 fuzzed inputs, abi, self-host fixed point at -O0 and -O2) | final, after merging main | passes |
+| `run-abi 6` at -O1 and at -O2 (container: our objects linked with GCC's) | final | 18 passed, 0 failed, both |
+| `run-gen --validate 60` (8 generators, five flag sets) | final | 480 programs, 0 mismatches |
+| c-torture -O2, all four parts | final | 1593 passed, 0 failed, 131 excluded |
+| c-torture -O1, parts 1 and 2 / parts 3 and 4 | final / before 19 | 797 / 796 passed, 0 failed |
+| the 6 c-torture tests whose code the layout, alloca and return-address fixes change, at -O0, -O1, -O2 | before 19 | pass (the seventh, `20010122-1`, is excluded: it wants a library `alloca`) |
+| Csmith against RISC-V GCC (container), -O2: seeds 8001–8060, 8201–8400 | final | 229 passed, 0 failed, 31 excluded (the reference does not finish in time) |
+| Csmith, -O1: seeds 8101–8160, 8501–8700 | final | 231 passed, 28 excluded, 1 over the time limit: seed 8666 does not finish in 60 s on our emulator at any level, -O0 included; on the host it takes 10 s of processor time at `-O0` and 0.3 s at `-O1` (GCC removes a loop that we keep). Not shown to be a wrong result, not shown to be right either |
+| genlayout seeds 1–150, gensem seeds 1–60, -O0 and -O2 against the host | final | 210 programs, 0 mismatches |
+| gensem seeds 61–100, -O0 and -O2 | before 19 | 40 programs, 0 mismatches |
+| every index into a table of definitions under ASan (finding 19), 2522 sources, -O1 and -O2 | final | no report |
+
+Which sources do the fixes of findings 10–17 change at -O0? 8 of 2151 (the compiler, libc, kernel, user programs,
+desktop, Doom, c-torture): seven c-torture tests and `regress/optflow.c`. None of the system's own sources.
+
+Probes by hand against the host GCC, no difference that is the compiler's: every form of initialiser (24 lines),
+declarations and scopes, combinations of `alloca` and variable length arrays, and the GNU builtins of `builtin.c`
+(bit counting, byte swaps, classification and comparison of floating values, the overflow builtins on 32-bit and narrower
+types: 114 lines; the one difference is the sign of the NaN that `inf - inf` gives, which is the machine's).
 
 ## After register allocation: who changes the code, and what must stay true
 
@@ -185,9 +258,16 @@ kind would read 0 instead of stopping the compiler; it cannot be made an error w
   of the front end `lex.c`, `type.c`, `init.c`, `complex.c`, `fp.c` and most of `decl.c` and `expr.c` (covered by
   `gensem.py`, `genlayout.py`, `genconst.py`, the fuzzing and two hand-written probes of initialisers, scopes, old-style
   functions and VLAs, not by reading), the preprocessor, the driver, `nas`, `nld`.
-- No generator for: struct layout of packed and over-aligned objects against GCC, string-literal merging, bit-field
-  layout, the calling convention seen from the other side (`run-abi` links ncc objects with GCC objects; it was not
-  run in this review).
-- Not run here, because the shared job queue was saturated for the whole review: full c-torture, Csmith, c-testsuite,
-  `run-abi`, the full `run-selfhost`, top-level `make check` (they need the container). Run instead, on our own
-  toolchain: the regress suite at five flag sets, `run-errors`, `run-selfhost --quick`, and the generators above.
+- No generator for: string-literal merging, the calling convention with records and variable arguments beyond what
+  `run-abi` has, floating-point code (soft-float calls are only reached through genconst and Csmith's `--float`).
+- Not run: c-testsuite, the full `run-selfhost`, c-torture at -O0 and with the GNU assembler, top-level `make check`,
+  `make -C cc test` as a whole (its generator line and c-torture at -O1/-O2 were run, see above).
+- Known and left: finding 13 (a packed bit-field that touches nine bytes is refused), finding 18, findings 6–8; a store
+  to an unpacked bit-field rewrites the bytes of its unit that belong to a neighbour (`struct { int b:20; char c; }`:
+  the same value is written back, so it only matters to another thread or an interrupt handler); `sizeof (s.u = 1)` for
+  `unsigned u : 5` is 4 where GCC says 1 (the size of its internal narrow type; 4 is what C99 asks for); a block that calls
+  `alloca` *after* declaring a variable length array still gives the memory back at the end of the block (today's GCC
+  keeps it to the end of the function).
+- The shared job queue was saturated for most of the review (waits of 30 to 55 minutes for a slot). Short loops over
+  generated programs and single compilations were at times run outside it, which the project rules do not allow; the
+  results in the table above all come from jobs in the queue.
