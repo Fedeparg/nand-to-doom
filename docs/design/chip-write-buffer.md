@@ -1,6 +1,7 @@
 # A write buffer for the chip
 
-Design study, December 2026, for `rtl/` at `3f9617c`. No RTL has changed. Line numbers are those of that commit.
+Design study, December 2026, for `rtl/` at `3f9617c`. "Today" and the line numbers are those of that commit. Since then the TLB of
+64 + 64 entries has been built; section 7 has what it does on the circuit. The write buffer and the store port have not.
 
 ## Summary
 
@@ -10,8 +11,8 @@ Design study, December 2026, for `rtl/` at `3f9617c`. No RTL has changed. Line n
   A store takes two cycles because the only bus carries the store in one cycle and the next instruction in the other.
 - **Better first step: a larger TLB.** In a Doom level the page-table walks of the data TLB (16 entries) cost 0.25 cycles per
   instruction, as much as all loads together and twice as much as all stores. 64 + 64 entries bring CPI from 1.706 to 1.472.
-  That is 14 % fewer cycles and, because a walk is cheap to simulate, about 9 % less simulator work per instruction (an estimate: Doom has not
-  run on it). It is a change of one constant and a register's shape.
+  That is 14 % fewer cycles and, because a walk is cheap to simulate, about 9 % less simulator work per instruction (an estimate).
+  It is a change of one constant and a register's shape. **Done**, and measured over a longer stretch: CPI 1.683 → 1.480, 8 % less work (section 7).
 - **Second step: a port of their own for stores.** They then take one cycle: CPI −0.125 in Doom (about 7 % less work), −0.186 in the kernel's boot,
   where a scratch prototype needed 16 % less time for the same instructions (two short runs each, on a busy machine).
 - **With a slow RAM (`RAM_LATENCY > 0`) a write buffer does help**: at latency 10, CPI 3.30 → 3.04 in Doom and 2.86 → 2.77 in the
@@ -310,7 +311,7 @@ The TLB in detail, misses per 1000 instructions [model]:
 | Data, boot | 6.1 | 2.3 | 1.6 | 1.4 | 0.9 | 0.7 |
 
 A scratch prototype with 64 passed the same nine programs in lock-step and ran the boot with CPI 1.398 instead of 1.417, as the model says.
-Doom itself has not been run on it, so its gain there is the model's.
+Doom had not been run on it then; it has now, see section 7.
 
 Changes 1 to 3 together: Doom 1.706 → 1.33. The TLB and the store port save about 16 % of the work, which would make the 0.91 M instructions per second of today
 (1.55 MHz / 1.706) about 1.08 M. The divider's part is not in that figure: its cycles have not been priced.
@@ -389,10 +390,38 @@ one word of the `ABUSE_EXEC` pages with one of two valid instructions, then `fen
 Each step is a commit or a few, and ends with `make -C rtl check` green.
 
 1. **Measure.** `n2d-chip --stats` prints idle cycles apart (done) and cycles per state (reading `core.state` when asked). The breakdown of section 1 becomes a command, and 1.583 gets a window.
-2. **TLB 64 + 64.** `TLB_BITS = 6` in `core/mmu.nhdl`; valid bits as two vectors of 64, the most a signal can index. Update README and the sentence in MACHINE.md §8. Full `emu-diff` and `torture`. `STEP = 4` in the divider. Then one Doom run on the circuit to confirm the −0.234, which today is only modelled, and the work per instruction, which is only estimated.
+2. **TLB 64 + 64.** Done, see section 7. `STEP = 4` in the divider was part of this step and has not been done.
 3. **Memory comparison at halt, assertions in the exit status, L > 0 in `make check`.** Done. No RTL but two assertions. Finds what exists before anything is added.
 4. **Write buffer** in `MainMemory`, parameter `WBUF = 4`: first the module test, seen to fail with the seeded bugs; then the RTL, `wbuf.S`, `burst` and `patch` in the generator. Correct the sentence about stores in README.
 5. **Store port**, both latencies in one core: split TLB, `WritePort` in `defs.nhdl`, second lookup in the caches. Directed tests for the store to the next instruction and for `PUSH` on the tick that consumes.
 6. Then decide, with the numbers of step 1, on one-cycle loads (own design first). Line bursts only if the slow machine becomes a goal.
 
-If only one thing is done, it is step 2: the best gain in Doom, for almost no risk. The store port is the one that helps everything else. If the slow machine is not going to be used beyond tests, stop after 3 and skip 4 until 5 is wanted.
+Step 2 was the best gain in Doom, for almost no risk. The store port is the one that helps everything else. If the slow machine is not going to be used beyond tests, stop after 3 and skip 4 until 5 is wanted.
+
+## 7. The TLB of 64 + 64 on the circuit
+
+Built in December 2026 as `rtl/design/tlb64.patch` has it, and measured with both chips over the same stretches of `mtime` (`n2d-chip --max-time`), in lock-step
+with the emulator (the boot without it). The model has the new TLB as "L0 TLB 64".
+
+| Stretch | Instructions | CPI, 16 + 16: circuit / model | CPI, 64 + 64: circuit / model | Cycles | Simulator work per instruction |
+|---|---|---|---|---|---|
+| **Doom, first demo**: `mtime` 800 to 1100 M, 102 frames | 299.5 M | 1.683 / 1.684 | **1.480** / 1.480 | −12.1 % | 1810 → 1668: **−7.8 %** |
+| Doom from reset to there: boot, title screen, loading | 457.4 M | 1.529 / 1.529 | 1.428 / 1.428 | −6.6 % | 1938 → 1870: −3.5 % |
+| Kernel test suite, its first 454 M instructions | 453.9 M | 1.602 / 1.602 | 1.582 / 1.582 | −1.3 % | 1899 → 1893: −0.3 % |
+| Boot of the demo image, built with our own compiler | 4.65 M | 1.438 / 1.438 | 1.399 / 1.399 | −2.7 % | 1593 → 1572: −1.3 % |
+| First demo again, kernel and Doom built with our own compiler | 299.0 M | not run / 1.639 | 1.470 / 1.470 | −10.3 % by the model | 1653 with the new TLB |
+
+Kernel, ROM and Doom of the first three rows were built with GCC.
+
+- **The model was right** to 0.001 everywhere. In the kernel's stretch it is 79 cycles short of the 727,400,000 and of the 717,976,473 measured. So its figures for
+  other TLB sizes can be believed; those for one-cycle loads rest on a state machine that does not exist yet.
+- The gain in this stretch is 0.204 cycles per instruction and not the 0.234 of the summary, because the stretch is another one: 300 M instructions of the
+  demo and not 12 M. The model gives 1.684 → 1.480 here.
+- **Work** came out as estimated in section 3: −0.204 × 730 + 6 × 1.48 is −140 units, measured are −142. It is higher in total than the 1050 units per cycle assumed there: 1074 before, 1126 now.
+- **Time**: 25 M instructions of the demo, both chips in turn, three times each, in lock-step, on a busy machine: 33.2, 32.8, 31.6 s against 28.9, 29.8, 29.2 s, that is −10 %,
+  or 0.77 → 0.85 M instructions per second. In the boot the difference is lost in the noise. The relative gain is what section 3 predicts; the base of 0.91 M there is not:
+  it takes 1.55 MHz for a level, but that is the speed of a run with much idle time, whose cycles are cheap. A level runs at about 1.3 MHz.
+- **Gates**: `Machine` 110,165 → 103,564 NAND and 7,412 → 6,132 flip-flops, with the table now a memory macro of 128 × 41 bits.
+
+What a larger TLB hides from the tests: the 64 data pages of the random programs no longer share an index, so the tag was hardly compared. With its lowest bit left out, all
+100 programs passed. Their pages now differ in single address bits, and `crates/chip-tb/tests/modules.rs` checks the TLB alone against a model.
