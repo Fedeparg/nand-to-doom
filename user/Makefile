@@ -133,7 +133,9 @@ $(BIN)/init: $(OBJ)/init/init.o $(TLIB)
 	$(link)
 $(BIN)/%: $(OBJ)/bin/%.o $(TLIB)
 	$(link)
-.SECONDARY:
+# keep the objects that only a pattern rule names; a bare .SECONDARY would also
+# stop a missing $(TLIB) from being built
+.SECONDARY: $(PROGS:%=$(OBJ)/bin/%.o)
 
 install: $(ALLPROG:%=$(BIN)/%)
 	mkdir -p $(ROOTFS)/bin $(ROOTFS)/etc $(ROOTFS)/home $(ROOTFS)/tmp \
