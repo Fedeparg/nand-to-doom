@@ -109,6 +109,8 @@ struct n2fs {
     struct n2fs_port port;
     struct geometry g;
     int ro;
+    int no_jheader;                /* the journal header was damaged at mount */
+    uint64_t first_seq;            /* start_seq as read or found at mount */
     int poisoned;
 
     /* cache */

@@ -1,4 +1,4 @@
-/* n2fs: full consistency check. Works on a read-only mount, so it sees the
+/* n2fs: full consistency check, and a small repair. The check works on a read-only mount, so it sees the
  * state that the next mount will see (journal applied), without writing.
  * It walks the raw structures itself instead of using inode.c and dir.c. */
 #include "n2fs_int.h"
@@ -597,6 +597,8 @@ static int run(struct check *c, int verbose)
             fs->log_txns, fs->log_head);
         say(c, "checking inodes and blocks", 0, 0, 0);
     }
+    if (fs->no_jheader)
+        bad(c, "journal header is damaged", 0, 0, 0);
     r = check_supers(c);
     if (!r)
         r = check_inodes(c);
@@ -612,6 +614,44 @@ static int run(struct check *c, int verbose)
     if (verbose)
         say(c, "checking bitmaps", 0, 0, 0);
     return check_bitmaps(c);
+}
+
+/* Everything here follows from an intact copy or from the log itself. */
+int n2fs_repair(const struct n2fs_port *port)
+{
+    struct n2fs_mount_opts mo;
+    struct n2fs *fs;
+    struct geometry g;
+    uint32_t where[2];
+    uint8_t *s;
+    int r, i, good = -1, fixed = 0;
+
+    memset(&mo, 0, sizeof mo);
+    mo.flags = N2FS_MOUNT_RDONLY;
+    r = n2fs_mount(port, &mo, &fs);
+    if (r)
+        return r;
+    s = fs->descbuf;               /* two sectors of it */
+    where[0] = 0;
+    where[1] = (fs->g.total - 1) * SECS_PER_BLOCK;
+    for (i = 0; i < 2 && !r; i++) {
+        r = port->read(port->ctx, where[i], 1, s + i * N2FS_SECTOR_SIZE) ? -N2D_EIO : 0;
+        if (good < 0 && !n2_parse_super(fs->crc_table, s + i * N2FS_SECTOR_SIZE, port->sectors, &g))
+            good = i;
+    }
+    if (!r && good >= 0 && memcmp(s, s + N2FS_SECTOR_SIZE, N2FS_SECTOR_SIZE) != 0) {
+        r = port->write(port->ctx, where[!good], 1, s + good * N2FS_SECTOR_SIZE) ? -N2D_EIO : 0;
+        fixed++;
+    }
+    if (!r && fs->no_jheader) {
+        n2_make_jheader(fs, fs->scratch, fs->first_seq);
+        r = port->write(port->ctx, fs->g.j_start * SECS_PER_BLOCK, 1, fs->scratch) ? -N2D_EIO : 0;
+        fixed++;
+    }
+    if (!r && fixed && port->flush(port->ctx))
+        r = -N2D_EIO;
+    n2fs_unmount(fs);
+    return r ? r : fixed;
 }
 
 int n2fs_check(const struct n2fs_port *port, int verbose,

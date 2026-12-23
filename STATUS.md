@@ -59,7 +59,7 @@ The 5-hour usage window was exhausted at ~02:00 on 2026-12-23 with 12 agents in 
 
 ## Known problems
 - **Kernel fuzz hangs** (open): `fuzz 1 10` and `fuzz 100 10` hang in QEMU, also with a GCC-built kernel, so `make -C kernel check` can time out; seen by three agents; suspected in the new shm/pty/AF_LOCAL code, unproven. Assigned to the kernel isolation reviewer.
-- fs/net/shell review (in progress): rm/cp/mv data-loss bugs and a hostile-image rename hang are fixed on main. Proven but not yet fixed on main: TCP ACK war and blind ACK acceptance, SYN backlog exhaustion; sh `a=1 b=$a`, quotes in `${x+...}`, EXIT trap in subshell; make `FORCE:` targets and `-e`; fsck calls an image with an impossible journal block clean.
+- fs/net/shell review done (`docs/reviews/fs-net-userland.md`). Still open: full fsck repair (specified only), no `expr`/umask/`getopts`/`readonly`, make sees whole-second file times, `tests/user/host.py` silently falls back to host tools; long `make -C fs test` / `make -C net test` not re-run after the fixes.
 - Compiler review (in progress) found two silent miscompiles at -O1/-O2 that c-torture and Csmith missed (fixed on main, `cc/tests/regress/rv-escape-phi.c`, `rv-param-narrow.c`); anything built with ncc -O1/-O2 before that must be rebuilt, and more may exist until the review ends.
 - Doom in a real (headed) browser untested: first Esc probably releases pointer lock before reaching the game; nobody has listened to the audio/music.
 - Kernel lacks `link`, `chmod`, `utime`, `statfs`, process listing (follow-up in progress); `nld` writes outputs without the execute bit. Both block an in-system self-rebuild.

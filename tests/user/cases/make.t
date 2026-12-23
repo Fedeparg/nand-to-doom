@@ -157,3 +157,23 @@ echo 'HERE := $(lastword $(MAKEFILE_LIST))' > mk/part.mk
 printf 'include mk/part.mk\nall:\n\t@echo $(HERE) $(dir $(HERE)) $(words $(MAKEFILE_LIST)) $(firstword $(MAKEFILE_LIST))\n' > Makefile
 make
 make -f Makefile
+#### make-force
+printf 'all: out hdr.o\nout: FORCE\n\t@echo build; touch out\nFORCE:\nhdr.o: gone.h\n\t@echo hdr; touch hdr.o\ngone.h:\n' > Makefile; make; make
+#### make-force-nested
+printf 'all: a\na: b\n\t@echo a; touch a\nb: FORCE\n\t@echo b; touch b\nFORCE: ;\n' > Makefile; make; make
+#### make-dep-file
+printf 'all: m.o\nm.o: m.c\n\t@echo cc; touch m.o\n-include m.d\n' > Makefile; printf 'm.o: m.c gone.h \\\n here.h\ngone.h:\nhere.h:\n' > m.d; : > m.c; : > here.h; make; make
+#### make-e
+printf 'B = file\nC := file\nD ?= file\nall:\n\t@echo $(B) $(C) $(D)\n' > Makefile; B=e C=e D=e make; B=e C=e D=e make -e; B=e make -e B=cli
+#### make-e-recursive
+printf 'B = file\nall:\n\t@$(MAKE) -s -f s.mk\n' > Makefile; printf 'B = sub\nall:\n\t@echo $(B)\n' > s.mk; B=e make -s; B=e make -s -e; make -s B=c
+#### make-delete-on-error
+printf 'x: in\n\techo half > x; false\n.DELETE_ON_ERROR:\n' > Makefile; echo 1 > in
+make 2>/dev/null; echo $?; ls
+echo old > x; touch -d @1000 x; printf 'x: in\n\tfalse\n.DELETE_ON_ERROR:\n' > Makefile
+make 2>/dev/null; echo $?; cat x
+printf 'x: in\n\techo half > x; false\n' > Makefile; make 2>/dev/null; echo $?; cat x
+#### make-double-colon
+printf 'all:: a ; @echo one $^\na:; @echo a\n' > Makefile; make
+#### make-no-recipe-targets
+printf 'a b: s\n\t@echo $@ $<\n%%.o: %%.c\n\t@echo cc $< $* $^\ns:\nz.o: h\nh:\nall: z.o a\n.PHONY: all\n' > Makefile; : > z.c; make all; make b

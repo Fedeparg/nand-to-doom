@@ -295,3 +295,23 @@ while [ $i -lt 100 ]; do
     i=$((i+1))
 done
 echo $bad
+#### assignments-in-order
+a=1 b=$a c=$((b+1)); echo $a$b$c; a=2 a=$a$a; echo $a
+x=$(exit 3); echo $?; x=1 y=$(false); echo $?; x=$(false) y=2; echo $?
+unset x; x=${x-new} y=${x-unset}; echo $x $y; : ${z:=5} ; q=$z; echo $q
+v=0; v=1 eval 'echo $v'; echo $v; v=3 sh -c 'echo $v'; echo $v
+#### quotes-in-expansion
+x='a b'; set -- ${x+"$x" c}; echo $#; set -- ${y:-"p q" r}; echo $#; echo "${y:-"in"}" "${y:-'q'}"
+echo "${x%"b"}" "${x#*' '}" ${x%%' '*}; z='*'; echo "${z#\*}" ; echo "${#x}" "${x:=k}"
+#### quotes-in-expansion-nested
+y='c d'; set -- ${n-"${m-"x} z"}"} ${y+a $y "$y"} "${n-$(echo "}")}" "${n-`echo "}"`}"; for i; do echo "[$i]"; done
+set -- ${n-a:b\ c 'd e'}; for i; do echo "[$i]"; done; IFS=:; set -- ${n-a:b\:c}; for i; do echo "[$i]"; done
+#### empty-at-braces
+f() { echo $#; }; f "${@}"; f "$@"; f x"$@"; f "" "$@"; f "${@}"y; set -- '' ; f "${@}"
+#### tilde-in-assignments
+HOME=/h; a=~:~/b:/c; echo $a; b=x:~; echo $b; PATH2=~; echo $PATH2; echo a:~
+#### exit-trap-subshell
+(trap 'echo bye' 0; /bin/true); echo $?
+(trap 'echo bye' EXIT; /bin/sh -c 'exit 3'); echo $?
+(trap 'echo out' 0; (echo in; /bin/true)); (trap 'echo bye' 0; (/bin/true) >f); cat f
+echo x | (trap 'echo pipe' 0; cat)

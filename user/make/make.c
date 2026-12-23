@@ -63,7 +63,7 @@ static struct var *define_var(const char *name, const char *value, int simple, i
     struct var *v = lookup(name);
     char *copy;
 
-    if (v && v->origin > origin && !(origin == O_FILE && v->origin == O_ENV && !opt_env))
+    if (v && (v->origin > origin || (opt_env && v->origin == O_ENV && origin == O_FILE)))
         return v;
     if (!v) {
         unsigned h = hash(name);
@@ -777,6 +777,7 @@ struct target {
     char *stem;                 /* from a static pattern rule */
     struct specific *vars;
     int phony, state, failed, rebuilt;
+    int mentioned;              /* some rule has it as a target */
 };
 
 struct pattern {
@@ -791,6 +792,7 @@ struct pattern {
 static struct target *targets[256];
 static struct pattern *patterns, **pattern_tail = &patterns;
 static char *default_goal;
+static int delete_on_error;
 
 static struct target *get_target(const char *name, int create)
 {
@@ -1081,7 +1083,7 @@ struct rulectx {
     struct vec deps, order;
     struct recipe *recipe;
     char *static_pattern;
-    int active;
+    int active, double_colon;
 };
 
 /* The rule being read is complete: record it. */
@@ -1100,6 +1102,8 @@ static void end_rule(struct rulectx *r)
                 get_target(r->deps.v[k], 1)->phony = 1;
             continue;
         }
+        if (!strcmp(name, ".DELETE_ON_ERROR"))
+            delete_on_error = 1;
         if (name[0] == '.' && !strchr(name, '/') && strchr("SPDIEN", name[1]))
             continue;           /* .SECONDARY, .PRECIOUS, .SUFFIXES, ... */
         if (!r->static_pattern && strchr(name, '%')) {
@@ -1107,6 +1111,7 @@ static void end_rule(struct rulectx *r)
             continue;
         }
         t = get_target(name, 1);
+        t->mentioned = 1;
         if (!default_goal && name[0] != '.')
             default_goal = xstrdup(name);
         if (r->static_pattern) {
@@ -1136,6 +1141,8 @@ static void end_rule(struct rulectx *r)
                 }
             }
             /* the prerequisites of the rule with the recipe come first */
+            if (r->double_colon && t->recipe && r->recipe && r->recipe->lines.n)
+                fatal("several '::' rules with recipes for '%s' are not supported", name);
             if (r->recipe && r->recipe->lines.n) {
                 for (k = 0; k < t->deps.n; k++)
                     vec_add(&deps, xstrdup(t->deps.v[k]));
@@ -1181,6 +1188,7 @@ static void rule_line(struct rulectx *r, char *line, char *colon, const char *fi
     add_words_glob(targets_text, &r->targets);
     free(targets_text);
     r->active = 1;
+    r->double_colon = double_colon;
     r->recipe = xmalloc(sizeof *r->recipe);
     memset(r->recipe, 0, sizeof *r->recipe);
     r->recipe->file = file;
@@ -1729,15 +1737,12 @@ static int update(const char *name, const char *parent, int depth)
         }
     }
     if (!recipe || !recipe->lines.n) {
-        if (!exists && !t->phony && !t->deps.n && !t->order.n && !(recipe && recipe->refs) && !deps.n) {
-            struct target *known = t;
-            if (!known->recipe) {
-                fflush(stdout);
-                fprintf(stderr, "make: *** No rule to make target '%s'%s%s%s.%s\n", name,
-                        parent ? ", needed by '" : "", parent ? parent : "", parent ? "'" : "",
-                        opt_keep ? "" : "  Stop.");
-                failed = 1;
-            }
+        if (!exists && !t->phony && !t->mentioned && !deps.n) {
+            fflush(stdout);
+            fprintf(stderr, "make: *** No rule to make target '%s'%s%s%s.%s\n", name,
+                    parent ? ", needed by '" : "", parent ? parent : "", parent ? "'" : "",
+                    opt_keep ? "" : "  Stop.");
+            failed = 1;
         }
         /* a rule without commands: rebuilt if anything under it was */
         t->rebuilt = !failed && (need && (newer.n || !deps.n));
@@ -1754,6 +1759,10 @@ static int update(const char *name, const char *parent, int depth)
         a.newer = &newer;
         a.order = &order;
         failed = run_recipe(recipe, name, &a);
+        if (failed && delete_on_error && !t->phony && file_time(name, &theirs) && (!exists || theirs != mine)) {
+            fprintf(stderr, "make: *** Deleting file '%s'\n", name);
+            unlink(name);
+        }
         t->rebuilt = 1;
     }
 done:
