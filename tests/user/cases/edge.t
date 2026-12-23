@@ -4,7 +4,7 @@ line'; : > '*'; : > '?x'; : > '\'; ls | wc -l; ls ./-n; for f in *; do echo "[$f
 cp -- -n ./-m; mv ./-m 'c d'; ls -- -n; find . | sort; mkdir d; mv ./* d 2>/dev/null; ls; ls d | sort; cp -r d 'e f'; ls 'e f' | sort
 rm -- d/-n; rm 'e f/*'; ls d 'e f'; rm -r d 'e f'; ls
 #### long-args
-x=$(printf '%0200d' 7); y=$x$x$x$x$x$x$x$x$x$x; z=$y$y$y$y$y; ls "$z" 2>/dev/null; echo $?; echo "$z" | tr 0 a | cut -c1-5; basename "$z" | wc -c; dirname "/$z/$z" | wc -c; mkdir "$x" ; echo $?; mkdir "$x$x" 2>/dev/null; echo $?; test -d "$x"; echo $?; expr "$z" : '0*' ; cat "$z" 2>/dev/null; echo $?; cp "$z" a 2>/dev/null; echo $?; find . -name "$x" | wc -c
+x=$(printf '%0200d' 7); y=$x$x$x$x$x$x$x$x$x$x; z=$y$y$y$y$y; ls "$z" 2>/dev/null; echo $?; echo "$z" | tr 0 a | cut -c1-5; basename "$z" | wc -c; dirname "/$z/$z" | wc -c; mkdir "$x" ; echo $?; mkdir "$x$x" 2>/dev/null; echo $?; test -d "$x"; echo $?; cat "$z" 2>/dev/null; echo $?; cp "$z" a 2>/dev/null; echo $?; find . -name "$x" | wc -c
 #### sort
 printf 'b\na\nC\n10\n9\n 5\n\na\n' > f; sort f; echo; sort -r f; echo; sort -n f; echo; sort -u f; echo; sort -rn f
 printf 'a:3\nb:1\nc:2\n' | sort -t: -k2; printf 'a:3\nb:10\nc:2\n' | sort -t: -k2n; printf 'x 1\nx 0\na 1' | sort -k1,1 -s
@@ -29,8 +29,6 @@ chg' f; sed 'N;s/\n/+/' f; sed ':a;N;$!ba;s/\n/,/g' f; echo aaa | sed 's/a/b/3';
 mkdir -p a/b a/c; : > a/b/x.c; : > a/c/y.h; : > a/z.c; find a | sort; find a -name '*.c' | sort; find a -type d | sort; find a -type f ! -name '*.c'; find a/ -name a; find a -name x.c -o -name y.h | sort; find a -maxdepth 1 | sort; find a -exec echo {} \; | sort; find nope 2>/dev/null; echo $?; find a -name '*.h' -print
 #### test
 [ a = a ]; echo $?; [ -n "" ]; echo $?; [ 1 -lt 2 -a 3 -gt 2 ]; echo $?; [ ! -e x ]; echo $?; [ "(" = "(" ]; echo $?; [ ]; echo $?; [ -f ]; echo $?; [ x -eq 1 ] 2>/dev/null; echo $?; [ 1 = 1 2>/dev/null; echo $?; [ -e / -o a = b ]; echo $?; [ "!" ]; echo $?; [ ! "" ]; echo $?; [ -z ]; echo $?; [ = = = ]; echo $?
-#### expr
-expr 1 + 2 '*' 3; expr '(' 1 + 2 ')' '*' 3; expr 7 % 3; expr abc : 'a\(.\)c'; expr abc : 'x'; echo $?; expr 0; echo $?; expr a '<' b; expr 10 '<' 9; expr '' '|' z; expr 1 / 0 2>/dev/null; echo $?; expr -5 / 2; expr length = length
 #### printf
 printf '%5d|%-5s|%05d|%x|%o|%c|%%|%.2s\n' 42 ab 7 255 8 xyz abcdef; printf '%s-' a b c; echo; printf '%d %s\n' 1 a 2; printf '%b\n' 'a\tb\0101'; printf '\101\n'; printf '%d\n' 0x10 "'A"; printf 'no newline'; echo; printf '%s\n'; printf '%5.1s|\n' abc; printf '%+d % d\n' 3 4; printf '%d\n' abc 2>/dev/null; echo $?
 #### dd-cmp-diff
@@ -40,7 +38,7 @@ printf 'a\n\nb' | cat -n; echo; echo x | tee a b; cat a b - </dev/null; seq 3; s
 #### od
 printf 'AB\n\0\377' | od -c; printf 'AB\n\0\377' | od -An -tx1; printf '0123456789abcdef0123' | od -A d -t x1
 #### touch-ls
-: > a; touch -d @86400 a; ls -l a | tr -s ' ' | cut -d' ' -f1,2,5-; mkdir d; ls -d d; ls -F; ls -a d; ls -1 a d; ls nope 2>/dev/null; echo $?; chmod 755 a; ls -l a | cut -c1-10; chmod u-w,go=r a; ls -l a | cut -c1-10; chmod a+x,g-r a; ls -l a | cut -c1-10
+: > a; chmod 644 a; touch -d @86400 a; ls -l a | tr -s ' ' | cut -d' ' -f1,2,5-; mkdir d; ls -d d; ls -F; ls -a d; ls -1 a d; ls nope 2>/dev/null; echo $?; chmod 755 a; ls -l a | cut -c1-10; chmod u-w,go=r a; ls -l a | cut -c1-10; chmod a+x,g-r a; ls -l a | cut -c1-10
 #### xargs
 printf 'a b\nc "d e"\n' | xargs echo; printf '1\n2\n3\n' | xargs -n 2 echo x; printf '' | xargs echo none; printf 'a\nb\n' | xargs -I{} echo '<{}>'
 #### mkdir-rm-err

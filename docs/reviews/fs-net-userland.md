@@ -66,6 +66,8 @@ Until then the way out is a read-only mount and a copy (`n2fs-tool IMAGE extract
 ## Open
 - fsck is stricter than FS.md in places (uncleared free slots, `parent` of a regular file, bytes after a short symlink). FS.md should say so.
 - n2net: the sequence-number choice and ports depend on the port's `random`; not judged here.
+- There is no `expr`, and no umask anywhere (new files are 0666). `tests/user/host.py` does not notice a missing tool: it falls back to the
+  host's, so only the run inside the system (`make -C user test`) tells.
 - sh: no `umask`, `getopts`, `readonly`; more than 16 redirections on one builtin are not undone; a failed `dup2` is ignored; text after a
   NUL in a script is dropped.
 - make: trailing blanks of a variable's value are trimmed (GNU make keeps them); chains deeper than 200 are an error; file times have
