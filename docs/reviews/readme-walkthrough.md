@@ -4,8 +4,9 @@
 work tree with no `build/`, `target/` or `third_party/`. Host: the development machine, so Rust, Docker, Chrome and the
 image `n2d-toolchain:1` were **already there**; what a bare host does is inferred, not observed.
 
-**Nothing was built on purpose.** The heavy queue was full (three slots busy, five project jobs waiting), so this pass
-is reading, light commands and dry runs. Section 5 lists what was not executed.
+**In the first pass nothing was built on purpose.** The heavy queue was full (three slots busy, five project jobs waiting), so sections 1 to 4
+come from reading, light commands and dry runs. Section 5 is a second pass that built the demo and ran its browser tests; section 6
+lists what is still not executed.
 
 Tags: **[docs]** visible from the documentation alone; **[source]** found or confirmed in a script, Makefile or source
 file; **[run]** seen by running a command. README, INFRA, STATUS, BRIEF, SUITES and THIRD_PARTY were read before any code; the
@@ -33,7 +34,7 @@ helper scripts and Makefiles from 12:02 on, before these notes were written, so 
 **B1. `make demo` as documented gives a demo without Doom.** [docs][source][run]
 The command block never fetched the game; a sentence further down did. The build prints one `SKIP doom` line among many
 and succeeds. *Applied:* `tools/third_party/fetch doomgeneric freedoom` is now in the block, before `make demo`.
-*Request (Makefile):* `mkimage` should end with "Doom: included" or "Doom: NOT included, run …".
+*Fixed since:* `tools/demo/mkimage` ends with "Doom: included" or "Doom: NOT included; run …".
 
 **B2. On a clean checkout `make check` passes while skipping tests.** [source, not run]
 `make -C kernel check` skips its emulator half and `make -C ports/doom check` builds the game but skips its tests when
@@ -63,7 +64,15 @@ systemd user session it cannot work. *Applied:* explained in README and INFRA.
 **B6. In a linked work tree the documented fetch does not reach the demo.** [source]
 `fetch` writes to the tree it runs in; `ports/doom/Makefile:17-18`, `tests/riscv-tests/run`, `tests/doom/run` and the arch-test
 runner read only the main checkout's copy, while the compiler and chip runners look in both. An ordinary clone is not affected.
-*Applied:* INFRA says to fetch in the main checkout. *Request:* let `fetch` write to `${N2D_THIRD_PARTY:-<main checkout>/third_party}`.
+*Fixed since:* `fetch` writes to `${N2D_THIRD_PARTY:-<main checkout>/third_party}`, the directory the builds read. Tried in a linked work tree,
+an ordinary clone, a copy without git, and with the variable set.
+
+**B7. `make image` followed by `tests/e2e/doom` tests nothing.** [run]
+STATUS and the header of the test gave that sequence. The test needs `build/host/ports/doom/doom-ref`, which `make image` does not build: it printed
+`SKIP e2e doom: no reference build or no game data` and exited 0 in 0.1 s. `make -C ports/doom all` builds it in 6 s. *Applied:* README and STATUS.
+*Requests (tests):* the suite `e2e-doom` (`tests/suites/suites.py`) and the target `e2e` of `tests/Makefile` have the same gap: insert `make -C ports/doom all`
+after `make image`; the header of `tests/e2e/doom` should say so; without `doom-ref` but with Doom in the image the test should fail, not skip. Its own limit is
+330 s, so the outer `timeout` must be 400, not the 300 of STATUS.
 
 ## 3. Misleading or stale
 
@@ -71,7 +80,7 @@ runner read only the main checkout's copy, while the compiler and chip runners l
 
 | Said | Is |
 |---|---|
-| "Doom does not run yet", "No Doom … in the browser yet" | `make image` installs it when fetched [`Makefile`, `ports/doom/Makefile`]; the committed picture shows it in the page. That it still plays was **not** checked here |
+| "Doom does not run yet", "No Doom … in the browser yet" | `make image` installs it when fetched [`Makefile`, `ports/doom/Makefile`]; the committed picture shows it in the page. It plays: section 5 |
 | Desktop "planned" | `desktop/` is merged; not in the image [`Makefile`: `image` does not build it] |
 | User programs are "a throw-away set (`user/mini`)", no history, completion or cursor movement | the image takes `user/` [`tools/demo/mkimage`]; the shell has all three [`user/sh/edit.c`]; four test programs still come from `user/mini` |
 | libm and net "in progress", compiler "in progress" | present, with suites recorded in `docs/SUITES.md`: most pass, `cc-csmith` has 2 failures, `libc-math` is stale |
@@ -79,7 +88,7 @@ runner read only the main checkout's copy, while the compiler and chip runners l
 | everything linked with GNU `ld`; "our compiler does not build them yet" | the userland and Doom are linked by `nld` [`user/Makefile`, `ports/doom/Makefile`], the kernel, ROM and `user/mini` by GNU `ld`; GNU gcc is the **default** compiler, not the only one |
 | console has "no cursor addressing" | it knows cursor left/right, erase and reset [`web/js/console.js`] |
 | `make -C tests test`: "image, e2e, riscv-tests, kernel tests", 1500 s | also Doom in the browser and the QEMU comparison; its own Makefile says 2000 s [`tests/Makefile`] |
-| `docs/img/shell.png` as the current state | old image: 50 MHz, `user/mini`. Caption added. *Request:* `tools/heavy timeout 900 make image && tools/heavy timeout 300 tests/e2e/run && cp build/e2e/shell.png docs/img/` |
+| `docs/img/shell.png` as the current state | old image: 50 MHz, `user/mini`. *Fixed since:* replaced by the picture of the second pass |
 
 **Which compiler builds the demo:** GNU gcc in the container, for all C that runs on the machine. STATUS announces a
 `TOOLCHAIN=n2d` default; no Makefile on this commit has that variable. README must change again when it lands.
@@ -92,7 +101,7 @@ runner read only the main checkout's copy, while the compiler and chip runners l
 - "the lock": there are three slots with memory and CPU limits.
 - THIRD_PARTY did not say which parts the demo needs, nor that a demo image with Doom carries GPL code.
 
-### STATUS.md (requests: it belongs to the orchestrator)
+### STATUS.md (applied later, at the orchestrator's request; line numbers are those of `3f9617c`)
 
 | Line | Says | Contradicted by | Proposed |
 |---|---|---|---|
@@ -116,37 +125,61 @@ status: move them to a separate file.
 ### Other files (requests)
 
 - `docs/SUITES.md` (generated): made at `9e5f488`, 106 commits before this one. `doom`, `e2e`, `emu-web` and `libc-math` are stale and
-  `e2e-doom` and `chip-kernel` were not run, so **no current recorded result supports the headline claim** (Doom in the page). Command: `tools/heavy timeout 900 tests/suites/run e2e`, the same for
+  `e2e-doom` and `chip-kernel` were not run, so **no current result in that table supports the headline claim** (Doom in the page); section 5 has one, run by hand. Command: `tools/heavy timeout 900 tests/suites/run e2e`, the same for
   `e2e-doom`, `doom`, `emu-web`, `libc-math`, `chip-kernel`, then `tests/suites/report`.
   "Desktop: no suite yet", but `make -C desktop test` and `tests/desktop/` exist. Two suites are marked FAIL (`cc-csmith`, `kernel`); STATUS explains both, in lines 11 and 40.
-- The main checkout's `third_party/` also holds `tinystories` (93 MB), which `fetch` and `docs/THIRD_PARTY.md` on this commit do not know. It seems to
-  belong to the language-model branch: its source, version and licence must be in the table when that merges.
+- The main checkout's `third_party/` also holds `tinystories` (93 MB), which `docs/THIRD_PARTY.md` on this commit does not list. The branch `llm` has the entry
+  (source, commit, checksums, CDLA-Sharing-1.0) and the script that fetches it; nothing to do but merge.
 - `ports/doom/README.md`: the speed table is "at the nominal 50 MHz"; the nominal rate is 100 MHz (decision 17). The advice to
   size the disk by hand predates `tools/demo/mkimage`, which computes it.
 
 ## 4. Missing explanations and nits
 
 - **How to test one layer**, **where the pictures are**, **links to the other documents**: missing; *applied* in README.
-- **No licence for our own code**, and none stated. The owner has to choose; until then README could say "no licence granted yet".
+- **No licence for our own code**, and none stated. Decided since: none for now (`DECISIONS.md` on `main`). README could say so in one line.
 - **No architecture overview** beyond the two diagrams: nothing follows one program from `hello.c` to a pixel. A page of that kind
   would help more than any other addition. The contracts are precise but are reference text.
 - `libc/`, `kernel/`, `cc/`, `fs/`, `net/`, `user/`, `desktop/`, `crates/*` have no README; some have `docs/`. Five lines each (what, how to test, where to read) would do.
-- **Rust is not pinned** for users: CI installs 1.100.1, INFRA names it, but there is no `rust-toolchain.toml`. *Request:* add one with the wasm target; then `tools/setup` need not install it.
+- **Rust is not pinned** for users: CI installs 1.100.1, INFRA names it, but there was no `rust-toolchain.toml`. *Fixed since.* On a host that has 1.100.1 without the wasm target the first `cargo` or `tools/setup` downloads it (3.9 s here).
 - `tools/setup` fails after the useful work if `google-chrome` is missing, although Chrome is only for tests [source: `set -e`]. *Request:* make that line optional.
+- `.gitignore` says `third_party/`, which also matches `tools/third_party/`: a new file there would be ignored silently. *Request:* `/third_party/`.
 - `make clean` leaves `target/` and `web/dist/`; say so or remove them.
 - `docs/BRIEF.md` is in Spanish and half of it instructs agents. An English summary of the layer table would be enough.
 - Before the repository is ever made public: BRIEF, STATUS and DECISIONS name people, hosts and quotas.
 
-## 5. Documented commands not executed
+## 5. Second pass: the documented path, executed
 
-Reason for all: the queue was full and other teams had priority. The image build also could not be tried without deleting the image
-others were using.
+2026-12-23, one step per job under `tools/heavy` (two CPUs and 1.8 GB on the host; what runs in the container has its own limit, three CPUs and 2 GB), Docker image and game data already present. Before each `make image`
+there was no build output in the tree. "Queue" is the wait for a slot: a property of this shared machine, not of the project.
 
-- `tools/setup` on a host without the image (STATUS says this branch is untested); `docker build … Dockerfile.archtest`
-- `make image`, `make demo`, `make demo PORT=9000`, `make demo-native`, `make serve` with an image, and the page itself: shell, `ls /bin`, `cat /etc/motd`, `ktest fb`, `intest`, `doom`, the `?kernel=`, `?rom=`, `?disk=` options (they exist in `web/js/main.js`)
-- `make check`, `make test`, `make all`, `make -C <layer> check` and `test`
-- `tests/e2e/run`, `tests/e2e/doom`, `make -C web test`, `make -C tests test`
-- `tools/third_party/fetch` for the other four components; any `tests/suites/run SUITE`
+| Command | Commit | Result | Time | Queue |
+|---|---|---|---|---|
+| `tools/heavy timeout 900 make image` | `83fc854` | ok, "Doom: included", 41 MB in `build/demo` | 32 s | 4 min 20 s |
+| `tools/heavy timeout 300 tests/e2e/run` | `83fc854` | PASS, 13 checks | 4.0 s | 6 min 50 s |
+| `tools/heavy timeout 300 tests/e2e/doom` | `83fc854` | **SKIP, exit 0** (B7) | 0.1 s | 5 min 15 s |
+| `tools/heavy timeout 900 make -C ports/doom all` | `83fc854` | ok, reference built | 5.8 s | 14 min |
+| `tools/heavy timeout 400 tests/e2e/doom` | `83fc854` | PASS, 7 checks | 35 s | 2 min 46 s |
+| `tools/heavy timeout 900 make image` | `11765d2` | ok, "Doom: included", 52 MB; it now also builds our toolchain and the language model | 39 s | 0 |
+| `tools/heavy timeout 300 tests/e2e/run` | `11765d2` | PASS, 13 checks | 4.1 s | 17 s |
+| `tools/heavy timeout 900 make -C ports/doom all` | `11765d2` | ok | 6.3 s | 46 s |
+| `tools/heavy timeout 400 tests/e2e/doom` | `11765d2` | PASS, 7 checks | 36 s | 0 |
+| `make image` with `N2D_THIRD_PARTY=/nonexistent` (no game data) | `d381a68` | ok, exit 0, 21 MB; `SKIP doom` is line 384 of 611, the last line is now "Doom: NOT included; run …" (B1) | 29 s | 28 s |
+
+`11765d2` is this branch with `main` merged. In the last run the title page, ten frames of a new game and tic 700 of demo 1 were equal, pixel by pixel, to the reference;
+play ran at 47.4 frames per second and 99 % of real time, the demo at 38.9 and 100 %; the browser played 143,607 sound frames, 143,594 of them not silent. Headless Chrome
+only: nobody looked at or listened to a normal window. `build/` was 157 MB and `target/` 20 MB after `make image`.
+
+All timeouts in README were more than enough for these steps.
+
+## 6. Documented commands still not executed
+
+- `tools/setup` on a host without the image (it cannot be tried without deleting the one others use), so **the time of the first image build is still unknown**;
+  `docker build … Dockerfile.archtest`
+- `make demo`, `make demo-native` and `make serve` themselves (their parts ran: `make image`, and the page through the tests' own server); the
+  options `?kernel=`, `?rom=`, `?disk=`
+- `make check`, `make test`, `make all`, and `check` and `test` of each layer: B2 is still a reading of the Makefiles
+- `make -C web test`, `make -C tests test`, any `tests/suites/run SUITE`
+- `tools/third_party/fetch` for riscv-tests, riscv-arch-test and gcc-c-torture (the other three were fetched)
 - `tools/chrome-shot`, `tools/chrome-dump`, `tools/docker/smoke/run`, every other proving command of STATUS
 
-Not checked for that reason: 330 and 470 MIPS, frames per second, all test counts, and whether the timeouts in README are long enough on a first build.
+Not checked for that reason: 330 and 470 MIPS and all test counts not in section 5.
