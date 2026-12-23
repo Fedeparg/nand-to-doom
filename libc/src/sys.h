@@ -58,4 +58,6 @@ int __sys_fork(void);
 int __sys_poll(void *fds, unsigned int n, int timeout_ms);
 int __sys_sync(void);
 int __sys_reboot(int how);
+int __sys_shm_create(size_t bytes);
+int __sys_openpty(int *fds, const unsigned int *size);
 #endif

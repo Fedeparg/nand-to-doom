@@ -377,6 +377,20 @@ __sys_reboot:
     j __syscall_tail
     .size __sys_reboot, . - __sys_reboot
 
+    .globl __sys_shm_create
+    .type __sys_shm_create, @function
+__sys_shm_create:
+    li a7, SYS_shm_create
+    j __syscall_tail
+    .size __sys_shm_create, . - __sys_shm_create
+
+    .globl __sys_openpty
+    .type __sys_openpty, @function
+__sys_openpty:
+    li a7, SYS_openpty
+    j __syscall_tail
+    .size __sys_openpty, . - __sys_openpty
+
 /* results -4095..-1 are -errno */
 __syscall_tail:
     ecall

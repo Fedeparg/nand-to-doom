@@ -80,6 +80,15 @@ static int window_size(int fd, struct winsize *ws)
 }
 
 /* Argument layouts are those of kernel/docs/VFS.md. */
+static int set_window_size(int fd, const struct winsize *ws)
+{
+    unsigned int size[2];
+
+    size[0] = ws->ws_col;
+    size[1] = ws->ws_row;
+    return __sys_ioctl(fd, N2D_IOC_TTY_SETSIZE, size);
+}
+
 int ioctl(int fd, unsigned long req, ...)
 {
     va_list ap;
@@ -91,6 +100,8 @@ int ioctl(int fd, unsigned long req, ...)
     va_end(ap);
     if (req == TIOCGWINSZ)
         return window_size(fd, arg);
+    if (req == TIOCSWINSZ)
+        return set_window_size(fd, arg);
     return __sys_ioctl(fd, req, arg);
 }
 
