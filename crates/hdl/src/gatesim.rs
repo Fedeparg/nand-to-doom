@@ -21,6 +21,8 @@ pub struct GateSim {
     probes_dirty: bool,
     cycle: u64,
     failures: Vec<(u64, String)>,
+    /// Per circuit gate, lanes in which its output was once 0 and once 1. Empty unless `watch` was called.
+    seen: Vec<(u64, u64)>,
 }
 
 impl GateSim {
@@ -29,8 +31,13 @@ impl GateSim {
     }
 
     pub fn with_lanes(d: Arc<Design>, lanes: usize) -> GateSim {
-        assert!((1..=64).contains(&lanes));
         let net = lower(&d);
+        GateSim::with_netlist(d, net, lanes)
+    }
+
+    /// Simulates a given netlist of `d`, for example a damaged one.
+    pub fn with_netlist(d: Arc<Design>, net: Netlist, lanes: usize) -> GateSim {
+        assert!((1..=64).contains(&lanes));
         let mut v = vec![0; net.nets as usize];
         v[1] = !0;
         for f in &net.dffs {
@@ -45,7 +52,7 @@ impl GateSim {
                 MemImpl::Flops(_) => vec![],
             })
             .collect();
-        GateSim { d, net, v, lanes, mems, dirty: true, probes_dirty: true, cycle: 0, failures: vec![] }
+        GateSim { d, net, v, lanes, mems, dirty: true, probes_dirty: true, cycle: 0, failures: vec![], seen: vec![] }
     }
 
     fn eval_steps(&mut self, probes: bool) {
@@ -82,6 +89,9 @@ impl GateSim {
             self.eval_steps(false);
             self.dirty = false;
             self.probes_dirty = true;
+            for (s, v) in self.seen.iter_mut().zip(&self.v[self.net.first_gate as usize..]) {
+                *s = (s.0 | !v, s.1 | v);
+            }
         }
     }
 
@@ -91,6 +101,24 @@ impl GateSim {
             self.eval_steps(true);
             self.probes_dirty = false;
         }
+    }
+
+    /// Starts recording which gates take both values.
+    pub fn watch(&mut self) {
+        self.seen = vec![(0, 0); self.net.gate_count()];
+        self.dirty = true;
+    }
+
+    /// Gates of the circuit that were both 0 and 1 since `watch`.
+    pub fn exercised(&self) -> usize {
+        let lanes = !0 >> (64 - self.lanes);
+        self.seen.iter().filter(|s| s.0 & lanes != 0 && s.1 & lanes != 0).count()
+    }
+
+    /// Whether assertion `i` does not hold in one lane, reset or not.
+    pub fn violated(&mut self, i: usize, lane: usize) -> bool {
+        self.settle_probes();
+        self.v[self.net.fails[i] as usize] >> lane & 1 != 0
     }
 
     /// Value of a signal or memory word in one lane.

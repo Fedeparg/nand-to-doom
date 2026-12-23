@@ -204,7 +204,7 @@ logic {
 (which may assign it many times). Different bits, fields or elements of one signal may have different drivers. A memory is written from only one `logic` block.
 
 **Assignable places.** `name`, then any mix of `.field`, `[index]`, `[hi:lo]`, `[base +: W]`. Indices may be signals inside `logic` (the block then owns the whole indexed vector, and the
-unselected elements keep the value assigned so far, or hold, for registers). A write with an out-of-range index does nothing. In module-level assignments indices must be compile-time.
+unselected elements keep the value assigned so far, or hold, for registers). A write with an out-of-range index does nothing; of a part `[base +: W]` that is partly out of range, the bits inside are written. In module-level assignments indices must be compile-time.
 
 ## 7. Memories
 
@@ -295,6 +295,8 @@ module RippleAdder<W: nat = 8>(in a: bits<W>, in b: bits<W>, out s: bits<W>, out
 }
 ```
 
+Testbenches and waveforms call the `r` of iteration 3 `r[3]`. If another scope of the module declares a signal or memory that ends up with the same name, that one is called `r[3]'2`, the next `r[3]'3`.
+
 `if` at module level needs a compile-time condition (built from `nat` values only). Names declared inside its branches are local to them. Inside `logic` and expressions, when the condition is compile-time, **only the selected branch is checked and elaborated**,
 so `if i > 0 { x = y[i - 1]; }` is fine in a loop. The same holds for a `match` on a `nat`.
 
@@ -317,6 +319,8 @@ so `if i > 0 { x = y[i - 1]; }` is fine in a loop. The same holds for a `match` 
 | `as T` | equal widths | `T` |
 | `!` `~` `-` (prefix) | `!`: `bit`; `~`, `-`: `bits` | same |
 | `x[i]` `x[hi:lo]` `x[b +: W]` `x.f` `f(...)` | | |
+
+A comparison of two `nat` values is a compile-time condition. It can stand for a `bit` value, but not be an index or a shift operand, not even after `!`, `&&` or `||` (error).
 
 All binary operators associate to the left. Note that comparisons bind *looser* than `& | ^` (unlike C): `a & m == v` means `(a & m) == v`.
 
@@ -456,6 +460,7 @@ Used by testbenches, `nhdl sim` scripts and waveforms. Names are relative to the
 | ports of an instance | `core.alu.a` |
 | bundle field | `core.bus.valid`; of a bundle array: `arb.c[1].valid` |
 | declared inside a module-level `for` | `name[i]`, nested loops `name[i][j]`: `way[2].tag_ram`, `fa[7].s` |
+| a name already taken by another scope of the same module (§9) | `name'2`, `name'3` |
 | part of a signal | `core.d.rd` (field), `regs[3]` (element or bit), `pc[31:12]` |
 | memory / memory word | `core.rf` / `core.rf[5]` |
 | the reset input | `rst` |
