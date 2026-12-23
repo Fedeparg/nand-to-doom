@@ -1,8 +1,8 @@
 # The small language model (`/bin/llm`)
 
-A transformer that writes short children's stories, trained from scratch on the host
-CPU by our own C code, run by an integer-only inference engine that `ncc -O2`
-compiles for the machine.
+A transformer that writes short children's stories, trained from scratch (on a GPU
+with our own PyTorch script, checked against our own C trainer), run by an
+integer-only inference engine that `ncc -O2` compiles for the machine.
 
 ```
 $ llm -seed 3 Once upon a time
@@ -19,7 +19,8 @@ third-party piece is the training text.
 | corpus download (pinned, checksummed) | `tools/llm/fetch` |
 | corpus normalisation | `tools/llm/corpus.h` |
 | BPE trainer, corpus tokeniser | `tools/llm/bpe.c`, `tools/llm/encode.c` |
-| trainer | `tools/llm/train.c`, layout and float model file in `tools/llm/model.h` |
+| reference trainer (C, CPU) | `tools/llm/train.c`, layout and float model file in `tools/llm/model.h` |
+| GPU trainer (PyTorch, NAS) and its driver | `tools/llm/train_torch.py`, `tools/llm/nas-train` |
 | quantiser | `tools/llm/quant.c` |
 | float reference inference, evaluator | `tools/llm/ref.h`, `tools/llm/lmeval.c` |
 | tokenizer (shared by host and machine) | `user/llm/tok.c` |
@@ -36,9 +37,10 @@ third-party piece is the training text.
   dominated by multiply-accumulates (MACs), one per weight, so the parameter count
   sets the speed. The target, 5 tokens/s at the 100 MHz timebase, is 20 M
   instructions per token.
-* **Training on the host CPU only**, two threads per job, in chunks of at most
-  ~23 minutes, shared with many other jobs. That allows a few CPU-hours, which
-  buys a model of a little over a million parameters trained on ~20-40 M tokens.
+* **Training** was planned for the host CPU (a few CPU-hours: ~1.5 M parameters,
+  ~20-40 M tokens). DECISIONS.md #21 moved it to the NAS GPU (§4b): a run of
+  500 M tokens takes 15-30 minutes there, so the model size is now set by the
+  inference budget in the machine, not by training cost (§7).
 * **TinyStories** (Eldan and Li, 2023) shows that models of 1-30 M parameters
   write coherent stories when the text is restricted to a small child's
   vocabulary. At our size the result is grammatical, locally coherent text
@@ -118,6 +120,33 @@ cost. A larger vocabulary would compress better (3.62 bytes per token at 2048,
   the shared host (gprof-guided: the first version spent half its time in double
   `exp`). The trainer is host-only C99 plus POSIX threads; it is not part of the
   system image.
+
+## 4b. Training on the GPU
+
+`tools/llm/train_torch.py` states the same model again with PyTorch tensors
+(plain matrices and functions, no model library): same parameter layout, same
+initialisation rule, RMSNorm, attention, SwiGLU, tied output, same AdamW
+settings, clipping and schedule, story-aligned batches. PyTorch is a training
+tool here, like GCC elsewhere; everything the machine runs comes from our code.
+
+* **It is the same model, checked**: `train_torch.py --fixture` writes a small
+  model, a batch and the loss and gradient PyTorch computes in float64;
+  `train -fixture` (our C trainer, double build) recomputes both. Loss equal to
+  12 digits, gradient within 5e-15 relative to its largest entry (`check`;
+  the float32 build agrees to 2e-6).
+* Products run in bfloat16 under autocast, parameters and optimiser state in
+  float32. Checkpoints every 10 minutes, resumable; deterministic algorithms on.
+* Where: the `ml-lab` container on the NAS (RTX 3080), only under
+  `/work/nand-to-doom-llm`, driven from here by `tools/llm/nas-train`
+  (`setup`, `launch NAME ARGS`, `status`, `get NAME`): the vocabulary is the one
+  built here, the encoder is ours compiled with gcc in the container, runs are
+  queued one at a time in pueue.
+* Data: the whole TinyStories V2 training file (2.23 GB, sha256
+  `6418d412…0443`; 2,717,229 stories, 605.7 M tokens after normalisation,
+  3.622 bytes per token), downloaded inside the container and deleted after
+  tokenisation. Held out: TinyStories-valid, as before.
+* Runs: B = 64 sequences of 256 tokens, 30,000 steps (492 M tokens, 0.8
+  epoch), warmup 500 steps to 2e-3, cosine to 2e-4, weight decay 0.1, seed 1.
 
 ## 5. Integer inference
 
