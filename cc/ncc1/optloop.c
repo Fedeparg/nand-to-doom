@@ -250,6 +250,8 @@ void pass_licm(struct ir_func *f)
 
     fn = f;
     make_preheaders(f);
+    if (cfg.loops)
+        opt_did |= DID_LOOPS;
     if (!cfg.loops || cfg.irreducible)
         return;
     pass_frequencies(f);

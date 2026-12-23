@@ -9,6 +9,8 @@
 #include "ncc1.h"
 
 extern struct arena *irmem;     /* where new instructions and blocks go */
+enum { DID_GRAPH = 1, DID_SPLIT = 2, DID_LOOPS = 4, DID_STORES = 8 };
+extern int opt_did;             /* set by passes that make it worth running others again */
 extern int opt_lowered;         /* the function being optimised is legalised */
 
 /* ---- optcfg.c: control flow ------------------------------------------- */

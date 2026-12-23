@@ -676,6 +676,8 @@ void pass_cfg(struct ir_func *f)
         known = !changed;
         if (changed)
             ir_cfg(f, irmem);
+        if (any || changed)
+            opt_did |= DID_GRAPH;
     } while ((any || changed) && ++rounds < 8);
 }
 
