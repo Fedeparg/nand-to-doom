@@ -88,7 +88,11 @@ module Core<RAM_SIZE: nat = 0x0800_0000>(
   let taken = d.kind == Kind.Jal || d.kind == Kind.Jalr || (d.kind == Kind.Branch && br.taken);
   let next_pc = if in_exec && taken { target } else { pc4 };
 
+  // Units that few instructions use see zeros the rest of the time: they do not switch, which saves energy in a
+  // circuit and time in a simulator.
   let is_amo = d.kind == Kind.Amo;
+  let is_csr = d.kind == Kind.Csr;
+  let is_muldiv = d.kind == Kind.MulDiv;
   let is_lr = is_amo && insn[31:27] == 0b00010;
   let is_sc = is_amo && insn[31:27] == 0b00011;
   let is_data = is_amo || d.kind == Kind.Load || d.kind == Kind.Store;
@@ -98,8 +102,8 @@ module Core<RAM_SIZE: nat = 0x0800_0000>(
 
   // ================================================================ privileged state
   inst csr = CsrFile(
-    addr: insn[31:20], op: funct3[1:0],
-    src: if funct3[2] { zext(insn[19:15]) } else { rs1 },
+    addr: if is_csr { insn[31:20] } else { 0 }, op: funct3[1:0],
+    src: if !is_csr { 0 } else if funct3[2] { zext(insn[19:15]) } else { rs1 },
     writes: funct3[1:0] == 0b01 || insn[19:15] != 0,
     mtime: mtime, msip: msip, mtip: mtip, meip: meip, seip: seip);
   let prv = csr.priv;
@@ -168,14 +172,15 @@ module Core<RAM_SIZE: nat = 0x0800_0000>(
   reg amo_addr: bits<32> = 0;
   reg amo_old: bits<32> = 0;
   reg amo_second: bit = 0;                     // Mem waits for the write of an AMO
-  inst amo = AmoAlu(op: insn[31:27], old: amo_old, reg_value: rs2);
+  inst amo = AmoAlu(op: if is_amo { insn[31:27] } else { 0 }, old: amo_old, reg_value: if is_amo { rs2 } else { 0 });
 
+  let mem_data = if state == State.Mem { bus.rdata } else { 0 };
   let mem_done = state == State.Mem && bus.ready;
   let amo_first = is_amo && !is_lr && !is_sc && !amo_second;
 
   // ================================================================ multiply and divide
   let mul_start = executing && d.kind == Kind.MulDiv;
-  inst md = MulDiv(start: mul_start, op: funct3, a: rs1, b: rs2);
+  inst md = MulDiv(start: mul_start, op: funct3, a: if is_muldiv { rs1 } else { 0 }, b: if is_muldiv { rs2 } else { 0 });
   let mul_done = state == State.Mul && md.done;
 
   // ================================================================ retirement
@@ -194,8 +199,8 @@ module Core<RAM_SIZE: nat = 0x0800_0000>(
   let result = match d.kind {
     Kind.Jal | Kind.Jalr => pc4,
     Kind.Csr => csr.rdata,
-    Kind.Load => load_value(funct3, address[1:0], bus.rdata),
-    Kind.Amo => if is_lr { bus.rdata } else if is_sc { zext(sc_fail) } else { amo_old },
+    Kind.Load => load_value(funct3, address[1:0], mem_data),
+    Kind.Amo => if is_lr { mem_data } else if is_sc { zext(sc_fail) } else { amo_old },
     Kind.MulDiv => md.result,
     _ => alu.y,
   };
@@ -210,7 +215,6 @@ module Core<RAM_SIZE: nat = 0x0800_0000>(
   csr.commit = exec_ok && d.kind == Kind.Csr;
   csr.mret = exec_ok && d.kind == Kind.Mret;
   csr.sret = exec_ok && d.kind == Kind.Sret;
-  csr.retire = retire;
 
   // ================================================================ page-table walk
   reg walk_va: bits<32> = 0;
@@ -221,7 +225,7 @@ module Core<RAM_SIZE: nat = 0x0800_0000>(
   let pte_addr: bits<34> = walk_table ++ walk_index ++ 0b00;
   let pte_attr = pma(pte_addr, Access.Load, 2, 1, RAM_SIZE);
 
-  let pte = bus.rdata;
+  let pte = if state == State.WalkWait { bus.rdata } else { 0 };
   let pte_leaf = pte[1] || pte[3];
   // A superpage is entered in the TLB as the 4 KiB page containing the address.
   let leaf = Leaf(
@@ -285,6 +289,7 @@ module Core<RAM_SIZE: nat = 0x0800_0000>(
   // ================================================================ next state
   let idle = state == State.Wfi && !hold && !csr.wake;
   tick = retire || idle;
+  csr.idle = idle;
   logic {
     if interrupt {
       trap_cause <- csr.irq_cause;
@@ -312,7 +317,7 @@ module Core<RAM_SIZE: nat = 0x0800_0000>(
       } else if sc_fail {
         state <- State.Fetch;
       } else {
-        amo_addr <- pa[31:0];
+        if is_amo { amo_addr <- pa[31:0]; }
         amo_second <- 0;
         state <- State.Mem;
       }

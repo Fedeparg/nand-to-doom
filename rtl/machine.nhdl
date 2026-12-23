@@ -79,8 +79,8 @@ module Machine<RAM_SIZE: nat = 0x0800_0000, TIMEBASE_HZ: nat = 100000000, RAM_LA
   inst uart = Uart();
   inst sys = SysInfo<RAM_SIZE, TIMEBASE_HZ>(rtc: rtc);
   inst blk = Blk();
-  inst fb = FbCtl<TIMEBASE_HZ>(tick: core.tick);
-  inst audio = Audio<TIMEBASE_HZ>(tick: core.tick);
+  inst fb = FbCtl<TIMEBASE_HZ>(tick: core.tick, mtime: clint.mtime);
+  inst audio = Audio<TIMEBASE_HZ>(tick: core.tick, mtime: clint.mtime);
   inst input = Input();
   inst net = Net();
 
@@ -105,26 +105,31 @@ module Machine<RAM_SIZE: nat = 0x0800_0000, TIMEBASE_HZ: nat = 100000000, RAM_LA
   fbmem.addr = a[21:2];
   fbmem.wdata = core.bus.wdata;
 
-  test.regs.read = rd && sel == Sel.Test;    test.regs.write = wr && sel == Sel.Test;    test.regs.addr = a[11:0];
-  clint.regs.read = rd && sel == Sel.Clint;  clint.regs.write = wr && sel == Sel.Clint;  clint.regs.addr = a[15:0];
-  plic.regs.read = rd && sel == Sel.Plic;    plic.regs.write = wr && sel == Sel.Plic;    plic.regs.addr = a[25:0];
-  uart.regs.read = rd && sel == Sel.Uart;    uart.regs.write = wr && sel == Sel.Uart;    uart.regs.addr = a[2:0];
-  sys.regs.read = rd && sel == Sel.Sys;      sys.regs.write = wr && sel == Sel.Sys;      sys.regs.addr = a[11:0];
-  blk.regs.read = rd && sel == Sel.Blk;      blk.regs.write = wr && sel == Sel.Blk;      blk.regs.addr = a[11:0];
-  fb.regs.read = rd && sel == Sel.FbCtl;     fb.regs.write = wr && sel == Sel.FbCtl;     fb.regs.addr = a[11:0];
-  audio.regs.read = rd && sel == Sel.Audio;  audio.regs.write = wr && sel == Sel.Audio;  audio.regs.addr = a[11:0];
-  input.regs.read = rd && sel == Sel.Input;  input.regs.write = wr && sel == Sel.Input;  input.regs.addr = a[11:0];
-  net.regs.read = rd && sel == Sel.Net;      net.regs.write = wr && sel == Sel.Net;      net.regs.addr = a[13] ++ a[11:0];
-  test.regs.wdata = core.bus.wdata;
-  clint.regs.wdata = core.bus.wdata;
-  plic.regs.wdata = core.bus.wdata;
-  uart.regs.wdata = core.bus.wdata;
-  sys.regs.wdata = core.bus.wdata;
-  blk.regs.wdata = core.bus.wdata;
-  fb.regs.wdata = core.bus.wdata;
-  audio.regs.wdata = core.bus.wdata;
-  input.regs.wdata = core.bus.wdata;
-  net.regs.wdata = core.bus.wdata;
+  // The device bus stands still, at zero, while the core talks to memories.
+  let device = core.bus.valid && sel != Sel.Ram && sel != Sel.Rom && sel != Sel.Fb;
+  let da: bits<32> = if device { a } else { 0 };
+  let dw: bits<32> = if device && w { core.bus.wdata } else { 0 };
+
+  test.regs.read = rd && sel == Sel.Test;    test.regs.write = wr && sel == Sel.Test;    test.regs.addr = da[11:0];
+  clint.regs.read = rd && sel == Sel.Clint;  clint.regs.write = wr && sel == Sel.Clint;  clint.regs.addr = da[15:0];
+  plic.regs.read = rd && sel == Sel.Plic;    plic.regs.write = wr && sel == Sel.Plic;    plic.regs.addr = da[25:0];
+  uart.regs.read = rd && sel == Sel.Uart;    uart.regs.write = wr && sel == Sel.Uart;    uart.regs.addr = da[2:0];
+  sys.regs.read = rd && sel == Sel.Sys;      sys.regs.write = wr && sel == Sel.Sys;      sys.regs.addr = da[11:0];
+  blk.regs.read = rd && sel == Sel.Blk;      blk.regs.write = wr && sel == Sel.Blk;      blk.regs.addr = da[11:0];
+  fb.regs.read = rd && sel == Sel.FbCtl;     fb.regs.write = wr && sel == Sel.FbCtl;     fb.regs.addr = da[11:0];
+  audio.regs.read = rd && sel == Sel.Audio;  audio.regs.write = wr && sel == Sel.Audio;  audio.regs.addr = da[11:0];
+  input.regs.read = rd && sel == Sel.Input;  input.regs.write = wr && sel == Sel.Input;  input.regs.addr = da[11:0];
+  net.regs.read = rd && sel == Sel.Net;      net.regs.write = wr && sel == Sel.Net;      net.regs.addr = da[13] ++ da[11:0];
+  test.regs.wdata = dw;
+  clint.regs.wdata = dw;
+  plic.regs.wdata = dw;
+  uart.regs.wdata = dw;
+  sys.regs.wdata = dw;
+  blk.regs.wdata = dw;
+  fb.regs.wdata = dw;
+  audio.regs.wdata = dw;
+  input.regs.wdata = dw;
+  net.regs.wdata = dw;
 
   reg from: Sel = Sel.Ram;                         // who answers the last read
   reg dev_rdata: bits<32> = 0;
