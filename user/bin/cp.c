@@ -42,7 +42,7 @@ int main(int argc, char **argv)
     if (argc - i > 2 && !into)
         die(1, "%s: not a directory", target);
     for (; i < argc - 1; i++) {
-        char *dest = into ? path_join(target, path_base(argv[i])) : xstrdup(target);
+        char *dest = into ? path_into(target, argv[i]) : xstrdup(target);
         status |= copy_tree(argv[i], dest, flags);
         free(dest);
     }

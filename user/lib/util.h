@@ -45,6 +45,8 @@ int write_all(int fd, const void *p, size_t n);
 
 char *path_join(const char *dir, const char *name);
 const char *path_base(const char *path);
+/* The last component without the slashes after it, as a new string ("/" for the root). */
+char *path_last(const char *path);
 /* "-" means standard input; NULL (after a warning) if it cannot be opened. */
 FILE *open_input(const char *path);
 void close_input(FILE *f);
