@@ -119,6 +119,7 @@ void pass_split_slots(struct ir_func *f)
     }
     if (!any)
         return;
+    opt_did |= DID_SPLIT;
     for (b = f->blocks; b; b = b->next)
         for (i = b->first; i; i = i->next) {
             if (!(d = slot_access(i, &off)) || d->slot >= n)
@@ -200,6 +201,7 @@ void pass_dead_stores(struct ir_func *f)
                     ;
                 if (k < npending || (r.kind == REF_SLOT && !loaded[r.id])) {
                     ir_remove(b, i);
+                    opt_did |= DID_STORES;
                     break;
                 }
                 if (npending < MAXPENDING)

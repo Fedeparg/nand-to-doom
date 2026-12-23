@@ -52,6 +52,7 @@ struct super {
     u32 dev;                    /* st_dev, assigned by vfs_mount */
     u32 root_ino;
     int readonly;
+    int counts_blocks;          /* keeps inode.blocks; otherwise st_blocks follows from the size */
     struct inode *root;
 };
 
@@ -60,6 +61,7 @@ struct inode {
     u32 ino;
     u32 ref;
     u32 mode, nlink, size;
+    u32 blocks;                 /* of 512 bytes, see counts_blocks */
     u32 rdev;                   /* character/block devices: index into the device table */
     s64 atime, mtime, ctime;
     void *priv;                 /* for the file system */

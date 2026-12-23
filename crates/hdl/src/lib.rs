@@ -1,6 +1,7 @@
 //! NHDL: parser, elaborator, NAND-level lowering and two simulators.
 //! The language is documented in `docs/hdl/LANGUAGE.md`, this crate in `docs/hdl/TOOLS.md`.
 
+mod aig;
 pub mod ast;
 pub mod bits;
 pub mod design;
@@ -22,8 +23,10 @@ mod jit;
 pub mod lexer;
 mod narrow;
 pub mod parser;
+pub mod prove;
 pub mod resolve;
 pub mod rng;
+mod sat;
 pub mod script;
 pub mod sim;
 pub mod types;

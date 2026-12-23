@@ -237,6 +237,27 @@ static void outline(const struct glyph *g, const struct tf *t)
     }
 }
 
+/* The pixels of a row that may be within reach of each segment, as [from, to): the
+ * others are out of the stroke without computing a distance, and most pairs of a
+ * pixel and a segment are. It counts where floating point is software. The point
+ * asked about in column x is (x - off, y). */
+static struct { int from, to; } span[MAXSEG];
+
+static void spans(double off, double y, double reach)
+{
+    int k;
+    for (k = 0; k < nsegs; k++) {
+        const struct seg *s = &segs[k];
+        double lo = s->y0 < s->y1 ? s->y0 : s->y1, hi = s->y0 < s->y1 ? s->y1 : s->y0;
+        span[k].from = span[k].to = 0;
+        if (y < lo - reach || y > hi + reach) continue;
+        lo = s->x0 < s->x1 ? s->x0 : s->x1;
+        hi = s->x0 < s->x1 ? s->x1 : s->x0;
+        span[k].from = (int)floor(lo - reach + off);
+        span[k].to = (int)floor(hi + reach + off) + 2;
+    }
+}
+
 static double distance(const struct seg *s, double x, double y)
 {
     double dx = s->x1 - s->x0, dy = s->y1 - s->y0, len = dx * dx + dy * dy, k = 0;
@@ -370,7 +391,12 @@ static void write_font(const char *dir)
         }
         put(f, code, 2);
         put(f, w, 1);
-        for (y = 0; y < height; y++)
+        for (y = 0; y < height; y++) {
+            if (g) {        /* offsets and reaches as below, the reach with a margin */
+                double fy = ascent - 1 - y, off = left + (face->italic ? fy * 0.21 - 0.6 : 0);
+                if (face->bold && face->mono) spans(off, fy, 1.8);
+                else spans(off + shift, fy + (face->bold ? shift : -shift), half + 0.6);
+            }
             for (x = 0; x < w; x++) {
                 int v = 0, k;
                 if (!g) v = box(code, x, y, w, height);
@@ -380,7 +406,9 @@ static void write_font(const char *dir)
                     if (face->bold && face->mono) {     /* the pen would fill small letters: strike twice */
                         double d2;
                         for (k = 0; k < nsegs; k++) {
-                            double d = distance(&segs[k], fx, fy);
+                            double d;
+                            if (x < span[k].from || x >= span[k].to) continue;
+                            d = distance(&segs[k], fx, fy);
                             d2 = distance(&segs[k], fx - 0.7, fy);
                             if (d < best) best = d;
                             if (d2 < best) best = d2;
@@ -388,14 +416,15 @@ static void write_font(const char *dir)
                         best = 0.5 + 0.5 - best;
                     } else {
                         for (k = 0; k < nsegs; k++) {
-                            double d = distance(&segs[k], fx - shift, fy + (face->bold ? shift : -shift));
+                            double d;
+                            if (x < span[k].from || x >= span[k].to) continue;
+                            d = distance(&segs[k], fx - shift, fy + (face->bold ? shift : -shift));
                             if (d < best) best = d;
                         }
                         best = half + 0.5 - best;
                     }
                     if (best > 1) best = 1;
-                    if (best < 0) best = 0;
-                    v = (int)(pow(best, 0.75) * 15 + 0.5);
+                    if (best > 0) v = (int)(pow(best, 0.75) * 15 + 0.5);
                 }
                 if (nibble < 0) nibble = v;
                 else {
@@ -403,6 +432,7 @@ static void write_font(const char *dir)
                     nibble = -1;
                 }
             }
+        }
         if (nibble >= 0) fputc(nibble, f);
     }
     if (ferror(f) || fclose(f)) die("cannot write", path);

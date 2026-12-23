@@ -204,7 +204,7 @@ static void find_global(void)
 
 static void find_liveness(void)
 {
-    int b, i, k, changed;
+    int b, i, k, n, changed;
     uint32_t *kill;
 
     words = (nnames + 31) / 32;
@@ -229,17 +229,18 @@ static void find_liveness(void)
             }
         }
     }
+    n = words;
     do {                                /* in starts as gen and only grows */
         changed = 0;
         for (b = m->nblocks - 1; b >= 0; b--) {
             struct mblock *mb = &m->blocks[b];
-            uint32_t *o = live_out + b * words, *in = live_in + b * words, *kl = kill + b * words;
+            uint32_t *o = live_out + b * n, *in = live_in + b * n, *kl = kill + b * n;
             for (k = 0; k < mb->nsucc; k++) {
-                uint32_t *s = live_in + mb->succ[k] * words;
-                for (i = 0; i < words; i++)
+                uint32_t *s = live_in + mb->succ[k] * n;
+                for (i = 0; i < n; i++)
                     o[i] |= s[i];
             }
-            for (i = 0; i < words; i++) {
+            for (i = 0; i < n; i++) {
                 uint32_t v = in[i] | (o[i] & ~kl[i]);
                 if (v != in[i]) {
                     in[i] = v;
@@ -251,8 +252,6 @@ static void find_liveness(void)
 }
 
 /* ---- segments --------------------------------------------------------- */
-
-static int *open_end;                   /* end of the segment being built backwards, or 0 */
 
 static void add_segment(int r, int start, int end)
 {
@@ -282,7 +281,7 @@ static void add_def(int r, int i, int b)
 }
 
 /* The register of the lowest bit in *set, which stands for names[*x] and up; clears it. */
-static int next_name(uint32_t *set, int *x)
+static int next_name(const int *name, uint32_t *set, int *x)
 {
     int r;
 
@@ -294,24 +293,25 @@ static int next_name(uint32_t *set, int *x)
         *set >>= 1;
         ++*x;
     }
-    r = names[*x];
+    r = name[*x];
     *set &= ~(uint32_t)1;
     return r;
 }
 
 static void build_ranges(void)
 {
-    int b, i, k, x, *live = NEWN(&bemem, int, m->nregs), nlive;
+    int b, i, k, x;
+    int *open_end = NEWN(&bemem, int, m->nregs);        /* end of the segment being built backwards, or 0 */
+    const int *name = names;
+    const int nwords = words;
 
-    open_end = NEWN(&bemem, int, m->nregs);
     for (b = m->nblocks - 1; b >= 0; b--) {
         struct mblock *mb = &m->blocks[b];
-        uint32_t *o = live_out + b * words, *in = live_in + b * words;
-        nlive = 0;
-        for (k = 0; k < words; k++) {
+        uint32_t *o = live_out + b * nwords, *in = live_in + b * nwords;
+        for (k = 0; k < nwords; k++) {
             uint32_t set = o[k];
             for (x = 32 * k; set;)
-                open_end[next_name(&set, &x)] = 2 * mb->end;
+                open_end[next_name(name, &set, &x)] = 2 * mb->end;
         }
         for (i = mb->end - 1; i >= mb->first; i--) {
             struct mins *c = &m->code[i];
@@ -331,14 +331,13 @@ static void build_ranges(void)
                     open_end[r] = 2 * i + 1;
             }
         }
-        for (k = 0; k < words; k++) {
+        for (k = 0; k < nwords; k++) {
             uint32_t set = in[k];
-            for (x = 32 * k; set;)
-                live[nlive++] = next_name(&set, &x);
-        }
-        for (k = 0; k < nlive; k++) {
-            add_segment(live[k], 2 * mb->first, open_end[live[k]]);
-            open_end[live[k]] = 0;
+            for (x = 32 * k; set;) {
+                int r = next_name(name, &set, &x);
+                add_segment(r, 2 * mb->first, open_end[r]);
+                open_end[r] = 0;
+            }
         }
     }
 }

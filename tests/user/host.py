@@ -4,7 +4,8 @@
 Every case of cases/*.t is a shell script run in an empty directory. It is run
 twice on the host: with dash and the host's coreutils (the judges), and with our
 sh and our tools, built natively with sanitizers (HBIN). Standard output and the
-exit status must agree. Cases that fail are listed; the exit status is 0 only if
+exit status must agree. Our side has only HBIN in PATH: a tool of ours that is
+missing fails its cases instead of being replaced by the host's. Cases that fail are listed; the exit status is 0 only if
 all pass. Also runs the unit tests of the pure code (unit.py)."""
 import glob
 import os
@@ -67,7 +68,7 @@ def main():
         cases = [c for c in load_cases() if not only or any(o in c[0] for o in only)]
         for name, script, want, status in expected_outputs(cases, work):
             got, gstatus, err = run(f"{hbin}/sh", script.replace("#!/bin/sh", f"#!{hbin}/sh"),
-                                    f"{hbin}:/usr/bin:/bin", work)
+                                    hbin, work)     # no host tools: a missing one of ours must show
             sanitizer = b"Sanitizer" in err or b"runtime error:" in err
             if got != want or gstatus != status or sanitizer:
                 failed.append(name)

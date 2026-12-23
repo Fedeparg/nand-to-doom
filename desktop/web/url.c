@@ -50,8 +50,12 @@ int url_parse(const char *s, struct url *u)
         colon = memchr(p, ':', (size_t)(end - p));
         if (colon) u->port = atoi(colon + 1);
         if (u->port < 0 || u->port > 65535) return -1;
-        copy(u->host, (int)sizeof u->host, p, (int)((colon ? colon : end) - p));
-        for (i = 0; u->host[i]; i++) u->host[i] = (char)tolower((unsigned char)u->host[i]);
+        host = (int)((colon ? colon : end) - p);
+        if (host >= (int)sizeof u->host) return -1;
+        for (i = 0; i < host; i++) {    /* the name goes into the request as it is */
+            if ((unsigned char)p[i] <= ' ' || p[i] == 0x7f) return -1;
+            u->host[i] = (char)tolower((unsigned char)p[i]);
+        }
         p = end;
     }
     n = (int)strcspn(p, "#");

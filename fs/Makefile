@@ -13,7 +13,7 @@ SEED    ?= 1000
 LIB_SRC := cache.c inode.c dir.c ops.c super.c check.c
 HDR     := $(wildcard *.h tests/*.h tools/*.h) ../include/n2d/abi.h
 LIB     := $(BUILD)/libn2fs.a
-WORLD   := tests/testlib.c tests/model.c tests/driver.c tests/host.c
+WORLD   := tests/testlib.c tests/model.c tests/driver.c tests/host.c tests/icheck.c
 TOOLS   := $(BIN)/mkfs.n2fs $(BIN)/fsck.n2fs $(BIN)/n2fs-tool
 TESTS   := diff crash fuzz unit
 

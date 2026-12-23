@@ -92,6 +92,7 @@ static int refresh(struct inode *ip)
     ip->mode = a.mode;
     ip->nlink = a.nlink;
     ip->size = (u32)a.size;
+    ip->blocks = a.blocks * (N2FS_BLOCK_SIZE / N2D_SECTOR_SIZE);
     ip->rdev = a.rdev;
     ip->atime = a.atime;
     ip->mtime = a.mtime;
@@ -277,5 +278,6 @@ struct super *n2fs_probe(void)
     sb->ops = &n2fs_ops;
     sb->priv = fs;
     sb->root_ino = N2FS_ROOT_INO;
+    sb->counts_blocks = 1;
     return sb;
 }

@@ -209,13 +209,15 @@ EXPECTED = {"cc-c-torture": 150, "cc-c-torture-n2d": 150, "cc-csmith": 250, "ker
 
 L_HW, L_EMU, L_CC, L_OS, L_DESK, L_DOOM = ("HDL and chip", "Emulator", "Compiler, binutils, libc",
                                            "Operating system", "Desktop", "Doom and browser")
-LAYERS = [L_HW, L_EMU, L_CC, L_OS, L_DESK, L_DOOM]
+L_EXTRA = "Extras"
+LAYERS = [L_HW, L_EMU, L_CC, L_OS, L_DESK, L_DOOM, L_EXTRA]
 
 # -- HDL and chip
 suite("hdl-tests", L_HW, "HDL language, elaboration, both simulators; chip module tests",
       "own tests (gate vs fast simulator, models)", ["crates"],
       [("cargo", "cargo test --release -p n2d-hdl -p chip-tb", 600, cargo)], quick=True)
-suite("chip-equiv", L_HW, "every chip module, random stimulus", "gate simulator vs fast simulator", ["rtl", "crates"],
+suite("chip-equiv", L_HW, "every chip module: gate netlist proven equal to the fast simulator for every state and input (SAT), "
+      "plus random simulation", "own SAT prover; gate simulator vs fast simulator", ["rtl", "crates"],
       [("equiv", BUILD_CHIP + "make -C rtl equiv", 600, counted(rtl_modules(), r"^equiv: \S+ ok:"))],
       quick=True, unit="modules")
 suite("chip-programs", L_HW, "bare-metal programs on the circuit (gate and fast)", "our emulator, in lock-step",
@@ -286,7 +288,7 @@ suite("cc-kernel", L_CC, "kernel built only with our toolchain, its tests on QEM
       CC + ["kernel", "fs", "net", "tests/kernel"], [("O0", "cc/tests/run-kernel", 900, _ktests)])
 suite("cc-cpp", L_CC, "preprocessor differential (directed, corpus, random, fuzz)", "gcc -E", ["cc/cpp"],
       [("test", "make -C cc/cpp test", 600, cpp)])
-suite("cc-as", L_CC, "assembler: encoding corpus, round trips, fuzz, self-host", "GNU as/objdump", ["cc/as", "cc/ncc1"],
+suite("cc-as", L_CC, "assembler: encoding corpus, round trips, fuzz, self-host", "GNU as/objdump", ["cc/as", "cc/ncc1", "cc/ld"],
       [("test", "make -C cc/as test", 1200, lines(r"^ok\b"))], unit="checks")
 suite("cc-ld", L_CC, "linker: recorded layout, interop matrix", "GNU ld/readelf, QEMU", CC + [],
       [("test", "make -C cc/ld test", 900, lines(r"^ok\b"))], unit="checks")
@@ -373,6 +375,16 @@ suite("desktop", L_DESK, "window server, terminal, editor, browser: on the host 
       [("test", BUILD_EMU + "make -C user install && make -C fs all && make -C kernel all && make -C desktop test",
         900, desktop)], unit="tests and steps")
 
+_sh = lines(r"^(?:gen0: \d+ files built|hello: \d+ lines as expected|gen[12]: \d+ files built inside)", r"^FAIL (.*)$")
+suite("selfhost", L_OS, "the system rebuilds itself inside itself, installs the result, boots it and rebuilds again",
+      "fixed point (cmp of every file of generations 0, 1 and 2)", SW + ["rom", "desktop", "ports", "mk", "tests/selfhost"],
+      [("gen0", BUILD_EMU + f"N2D_EMU={EMU} tests/selfhost/run gen0 hello", 600, _sh),
+       ("gen1", f"N2D_EMU={EMU} tests/selfhost/run gen1", 1450, _sh),
+       ("gen2", f"N2D_EMU={EMU} tests/selfhost/run gen2", 1450, _sh),
+       ("compare", "tests/selfhost/run compare", 60,
+        totals(r"^selfhost: (?P<passed>\d+) files identical .*, (?P<failed>\d+) differ", names=r"^FAIL (.*)$"))],
+      unit="files")
+
 # -- Doom and browser
 suite("doom", L_DOOM, "four Freedoom demos: frame, palette, state hash every tic; play and screenshots",
       "x86-64 reference build of the same game", SW + ["ports", "tests/doom"],
@@ -391,4 +403,19 @@ def e2e_doom(out):
 
 suite("e2e-doom", L_DOOM, "Doom played in the demo page: canvas against the reference build", "x86-64 reference build",
       SW + ["web", "tools", "tests/e2e", "ports", "desktop"],
-      [("doom", "make image && make -C ports/doom host && python3 -I tests/e2e/doom", 900, e2e_doom)], unit="checks")
+      [("doom", "make image && make -C ports/doom all && python3 -I tests/e2e/doom", 900, e2e_doom)], unit="checks")
+
+
+# -- Extras
+def llm(out):
+    r = lines(r"^ok ", r"^FAIL (.*)$")(out)
+    for what in re.findall(r"^SKIP\s+(.*)$", out, re.M):
+        r["skipped"] += 1
+        r["skips"].append(["llm", what])
+    return r
+
+
+suite("llm", L_EXTRA, "small language model: tokenizer, gradient check, resume, float vs integer inference, "
+      "perplexity, host vs machine token streams (docs/LLM.md)", "float reference, finite differences, n2d-emu",
+      SW + ["tools/llm", "tests/llm"],
+      [("test", BUILD_EMU + f"make -C user/llm test EMU={EMU}", 600, llm)], unit="checks")

@@ -30,6 +30,8 @@ struct style {
     struct length width, max_width, height;
 };
 
+#define LENGTH_MAX 100000               /* pixels; longer ones, also as a percentage of something, are cut */
+
 struct sheet;
 
 struct sheet *css_new(int view_width);              /* with the rules for what HTML means */

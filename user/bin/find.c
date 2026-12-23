@@ -207,9 +207,14 @@ static int eval(struct expr *e, const char *path, const struct stat *st)
     case E_AND: return eval(e->l, path, st) && eval(e->r, path, st);
     case E_OR: return eval(e->l, path, st) || eval(e->r, path, st);
     case E_NOT: return !eval(e->l, path, st);
-    case E_NAME: return pat_match(e->arg, path_base(path), 0);
+    case E_NAME: {
+        char *n = path_last(path);
+        int r = pat_match(e->arg, n, 0);
+        free(n);
+        return r;
+    }
     case E_INAME: {
-        char *p = xstrdup(e->arg), *n = xstrdup(path_base(path)), *s;
+        char *p = xstrdup(e->arg), *n = path_last(path), *s;
         int r;
         for (s = p; *s; s++)
             *s = (char)tolower((unsigned char)*s);
