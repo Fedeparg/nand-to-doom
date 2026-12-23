@@ -701,7 +701,8 @@ static void settle(struct ins *phi, struct ins *d, struct block *b)
     ir_insert_before(b, lastx->next, d);
 }
 
-/* If the only uses of d are in the latch p and in the header's phis, compute it there. */
+/* If the only uses of d are in the latch p and in what the header's phis take from it,
+ * compute it there. (Uses along other edges into the header keep it where it is.) */
 static void sink(struct ins *d, struct block *p, struct loop *l)
 {
     struct ins *i, *first = NULL;
@@ -709,7 +710,7 @@ static void sink(struct ins *d, struct block *p, struct loop *l)
 
     for (i = l->header->first; i->op == IR_PHI; i = i->next)
         for (k = 0; k < i->x.phi->n; k++)
-            n += i->x.phi->args[k] == d->dst;
+            n += i->x.phi->args[k] == d->dst && i->x.phi->preds[k] == p;
     for (i = p->first; i; i = i->next) {
         int r = i->op == IR_PHI ? 0 : reads(i, d->dst);
         if (r && !first)
