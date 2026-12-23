@@ -60,6 +60,7 @@ static u32 pointer(void)
     if (k < 12 && nareas) return areas[below(nareas)] + (one_in(2) ? below(4096) : 4096 - below(64));
     if (k == 12) return (u32)data | 4095;
     if (k == 13) return (u32)rnd & ~3u;     /* text: read-only */
+    if (k == 14) return 0x80000000u + below(0x100000) * 4;      /* the kernel, its data included */
     return any_word();
 }
 
