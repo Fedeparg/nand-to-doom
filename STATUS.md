@@ -56,6 +56,7 @@ The 5-hour usage window was exhausted at ~02:00 on 2026-12-23 with 12 agents in 
 - GNU gcc/as/ld (Docker) build the kernel, ROM, `user/mini` and librt. `kernel/compat/std{int,def}.h` until libc headers land.
 
 ## Known problems
+- Compiler review (in progress) found two silent miscompiles at -O1/-O2 that c-torture and Csmith missed (fixed on main, `cc/tests/regress/rv-escape-phi.c`, `rv-param-narrow.c`); anything built with ncc -O1/-O2 before that must be rebuilt, and more may exist until the review ends.
 - Doom in a real (headed) browser untested: first Esc probably releases pointer lock before reaching the game; nobody has listened to the audio/music.
 - Kernel lacks `link`, `chmod`, `utime`, `statfs`, process listing (follow-up in progress); `nld` writes outputs without the execute bit. Both block an in-system self-rebuild.
 - Chip: full kernel suite was run on the circuit but not in lock-step (longest lock-step kernel run: 44M records); random torture programs raise no external interrupts; riscv-arch-test not run; no write buffer (CPI ~5 with slow RAM + caches).
