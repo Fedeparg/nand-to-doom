@@ -359,6 +359,37 @@ static void test_vt(void)
     }
     screen_text(t);
     vt_free(t);
+
+    /* The other screen is entered in the way that does not keep the cursor, after one that did on a larger screen */
+    t = vt_new(20, 25, 50);
+    vt_write(t, "\033[25;1Hlast\033[?1049h\033[?1049l", 27);
+    vt_resize(t, 20, 5);
+    vt_write(t, "\033[?47h", 6);
+    vt_resize(t, 20, 4);
+    vt_write(t, "\033[?47l", 6);
+    CHECK(!strcmp(screen_text(t), "|||last|") && t->cy == 3);
+    vt_free(t);
+
+    t = vt_new(20, 6, 50);                      /* whole sequences, and many sizes */
+    for (i = 0; i < 100000; i++) {
+        static const char *const modes[] = { "47", "1047", "1049", "6", "7", "25", "4", "?4" };
+        char s[60];
+        int n = 0;
+        switch (rnd(8)) {
+        case 0: n = sprintf(s, "\033[?%s%c", modes[rnd(8)], rnd(2) ? 'h' : 'l'); break;
+        case 1: n = sprintf(s, "\033[%d;%dr", rnd(14), rnd(14)); break;
+        case 2: n = sprintf(s, "\033[%d;%dH", rnd(14), rnd(44)); break;
+        case 3: n = sprintf(s, "\033[%d%c", rnd(5) ? rnd(20) : rnd(1000000), "ABCDEFGIJKLMPSTXZ@`adeglmnrsu"[rnd(29)]); break;
+        case 4: n = sprintf(s, "\033%c", "78DEMHc=>"[rnd(9)]); break;
+        case 5: vt_resize(t, 1 + rnd(40), 1 + rnd(12)); break;
+        default: n = sprintf(s, "%.*s%s", rnd(20), "some words to write", rnd(2) ? "\r\n" : ""); break;
+        }
+        vt_write(t, s, n);
+        t->reply.len = 0;
+        CHECK(t->cx >= 0 && t->cx <= t->cols && t->cy >= 0 && t->cy < t->rows && t->region_bottom < t->rows);
+    }
+    screen_text(t);
+    vt_free(t);
 }
 
 /* ---- keymap ---- */
