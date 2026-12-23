@@ -142,6 +142,7 @@ install: $(ALLPROG:%=$(BIN)/%)
 	for p in $(COPIES); do cp $(ROOTFS)/bin/$${p#*:} "$(ROOTFS)/bin/$${p%%:*}"; done
 	cp etc/rc etc/motd etc/profile $(ROOTFS)/etc/
 	cp -r home/. $(ROOTFS)/home/
+	chmod 755 $(ROOTFS)/home/*.sh
 	cp -r $(TDIR)/include/. $(ROOTFS)/usr/include/
 	cp $(TDIR)/lib/crt0.o $(TDIR)/lib/libc.a $(TDIR)/lib/librt.a $(ROOTFS)/usr/lib/
 

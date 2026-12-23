@@ -180,7 +180,10 @@ test x; echo $?; test ""; echo $?; [ ]; echo $?
 : > empty; echo x > full; mkdir dir
 for t in empty full dir nothing; do
   r=
-  for op in -e -f -d -s; do if [ $op $t ]; then r="$r$op"; fi; done
+  for op in -e -f -d -s; do
+    # the size of a directory depends on the file system
+    if [ -d $t ] && [ $op = -s ]; then continue; fi
+    if [ $op $t ]; then r="$r$op"; fi; done
   echo "$t $r"
 done
 #### script-args

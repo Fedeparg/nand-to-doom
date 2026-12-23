@@ -1,3 +1,4 @@
+#!/bin/sh
 # Print the primes up to the first argument (default 50).
 limit=${1:-50}
 is_prime() {

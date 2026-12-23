@@ -189,7 +189,7 @@ CONSOLE = [
     # ^A to the start, insert; ^E to the end, append
     ("ctrl-a-e", "cho a$((1+1))\x01e\x05b\r", ["a2b\r\n"]),
     # left arrow twice, insert in the middle
-    ("arrows", "echo m$((2))n\x1b[D\x1b[Dz\r", ["m2zn\r\n"]),
+    ("arrows", "echo m$((2))n\x1b[Dz\r", ["m2zn\r\n"]),
     ("ctrl-u", "garbage\x15echo u$((3))\r", ["u3\r\n"]),
     ("ctrl-k", "echo k$((4))XXX\x1b[D\x1b[D\x1b[D\x0b\r", ["k4\r\n"]),
     ("backspace", "echo b$((5))q\x7f\r", ["b5\r\n"]),
@@ -219,8 +219,12 @@ def console(work, kernel_dir, rootfs):
           and m.expect("/home $ "))
     for name, keys, wanted in CONSOLE:
         m.send(keys)
-        check(name, all([m.expect(w, 10) for w in wanted]) and (wanted[-1].endswith("$ ") or
-              wanted[-1] == "> " or m.expect("$ ", 10)))
+        good = all([m.expect(w, 10) for w in wanted]) and (
+            wanted[-1].endswith("$ ") or wanted[-1] == "> " or m.expect("$ ", 10))
+        check(name, good)
+        if not good:
+            m.send("\x03")             # back to a fresh prompt for the next one
+            m.expect("$ ", 3)
     # ^C ends the foreground program and the shell goes on
     m.send("sleep 30\r")
     m.expect("sleep 30")
@@ -233,7 +237,7 @@ def console(work, kernel_dir, rootfs):
     paged = m.expect("More") and "\r\n60\r\n" not in m.text()[-600:]
     m.send("q")
     check("pager", paged and m.expect("$ ", 10))
-    m.send("cd /home/build && make && make; cd\r")
+    m.send("cd /home/build && make && make page; cd\r")
     check("make-sample", m.expect("up to date") and m.expect("$ "))
     m.send("sh /home/hello.sh there; /home/primes.sh 30\r")
     check("samples", m.expect("there") and m.expect("29") and m.expect("$ "))

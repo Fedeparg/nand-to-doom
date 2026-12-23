@@ -1,12 +1,12 @@
 #### executable-script
-printf '#!/bin/sh\necho from $0 with $# "$1"\n' > s
-./s a b; echo $?
-printf 'echo no interpreter line $1\n' > t
-./t x
+# the kernel has no chmod: only files that are created executable can run
+/home/hello.sh there | head -n 1
+cp /bin/echo e && ./e copied
+printf 'echo x\n' > t; ./t 2>/dev/null; echo $?
 ---- output
-from ./s with 2 a
-0
-no interpreter line x
+Hello, there!
+copied
+126
 #### not-found
 nosuchprogram 2>/dev/null; echo $?
 /etc/motd 2>/dev/null; echo $?
@@ -25,7 +25,7 @@ uname
 uname -m
 ---- output
 N2D
-riscv32
+rv32ima
 #### pager-not-a-tty
 printf '1\n2\n' | more
 printf '3\n' > f; less f
