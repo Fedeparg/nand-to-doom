@@ -328,9 +328,17 @@ def net(out):
 
 suite("net", L_OS, "n2net TCP/IP: protocol tests, random loss, fuzz (ASan); interop with Linux", "Linux TAP stack",
       ["net"], [("test", "make -C net test", 900, net)], unit="checks")
+def kernel_test(out):
+    """make stops at the first failing step: say what then did not run, so a small total is not read as all."""
+    r = _ktests(out)
+    if r["failed"] and "OPT=-O0" not in out:
+        r["failures"].append(["(not run)", "make stopped at the failure above: the later steps and the -O0 block did not run"])
+    return r
+
+
 suite("kernel", L_OS, "boot, in-system POSIX tests, tty, shell, panics, -O0; same on our emulator",
       "kernel tests on QEMU and n2d-emu", OS,
-      [("test", BUILD_EMU + f"make -C kernel test EMU={EMU}", 1500, _ktests)])
+      [("test", BUILD_EMU + f"make -C kernel test EMU={EMU}", 1500, kernel_test)])
 
 
 suite("kernel-fuzz", L_OS, "random system calls; the kernel survives and leaks nothing (fixed seeds)",
