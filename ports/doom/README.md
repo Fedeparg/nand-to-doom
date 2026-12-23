@@ -59,6 +59,12 @@ It links with `nld` against `crt0.o`, `libc.a` and `librt.a` only. GNU GCC is st
 | `02-defined-texture-reads` | Columns are drawn as if every texture were 128 pixels high. Shorter ones are read past their end, into whatever the heap has next: usually an allocation header with pointers. A few frames per demo then depended on addresses, even between two runs on the same host. The game now sees zeros there |
 | `03-faster-pixel-loops` | Same pixels, fewer instructions: globals in local variables, loops unrolled by four |
 
+### For a compiler without `__attribute__((packed))` (ours)
+
+The game packs its on-disk structures only for GCC. Without it (checked on the host with UBSan: demos 1 and 4 give the
+same log) the layouts are still right and the only misaligned pointer is to `maptexture_t` in `R_InitTextures`, of
+which only 16-bit fields at even addresses are read, so nothing traps on this machine.
+
 ## Tests
 
 `make check` compares demo 4 in the emulator's user mode. `make test` runs `tests/doom/run`: all four demos of the WAD
