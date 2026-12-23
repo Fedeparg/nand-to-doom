@@ -791,6 +791,7 @@ struct pattern {
 static struct target *targets[256];
 static struct pattern *patterns, **pattern_tail = &patterns;
 static char *default_goal;
+static int delete_on_error;
 
 static struct target *get_target(const char *name, int create)
 {
@@ -1081,7 +1082,7 @@ struct rulectx {
     struct vec deps, order;
     struct recipe *recipe;
     char *static_pattern;
-    int active;
+    int active, double_colon;
 };
 
 /* The rule being read is complete: record it. */
@@ -1100,6 +1101,8 @@ static void end_rule(struct rulectx *r)
                 get_target(r->deps.v[k], 1)->phony = 1;
             continue;
         }
+        if (!strcmp(name, ".DELETE_ON_ERROR"))
+            delete_on_error = 1;
         if (name[0] == '.' && !strchr(name, '/') && strchr("SPDIEN", name[1]))
             continue;           /* .SECONDARY, .PRECIOUS, .SUFFIXES, ... */
         if (!r->static_pattern && strchr(name, '%')) {
@@ -1137,6 +1140,8 @@ static void end_rule(struct rulectx *r)
                 }
             }
             /* the prerequisites of the rule with the recipe come first */
+            if (r->double_colon && t->recipe && r->recipe && r->recipe->lines.n)
+                fatal("several '::' rules with recipes for '%s' are not supported", name);
             if (r->recipe && r->recipe->lines.n) {
                 for (k = 0; k < t->deps.n; k++)
                     vec_add(&deps, xstrdup(t->deps.v[k]));
@@ -1182,6 +1187,7 @@ static void rule_line(struct rulectx *r, char *line, char *colon, const char *fi
     add_words_glob(targets_text, &r->targets);
     free(targets_text);
     r->active = 1;
+    r->double_colon = double_colon;
     r->recipe = xmalloc(sizeof *r->recipe);
     memset(r->recipe, 0, sizeof *r->recipe);
     r->recipe->file = file;
@@ -1740,6 +1746,10 @@ static int update(const char *name, const char *parent, int depth)
         a.newer = &newer;
         a.order = &order;
         failed = run_recipe(recipe, name, &a);
+        if (failed && delete_on_error && !t->phony && file_time(name, &theirs) && (!exists || theirs != mine)) {
+            fprintf(stderr, "make: *** Deleting file '%s'\n", name);
+            unlink(name);
+        }
         t->rebuilt = 1;
     }
 done:
