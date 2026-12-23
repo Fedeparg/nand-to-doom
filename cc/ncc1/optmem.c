@@ -55,20 +55,23 @@ static void escape_use(int *v, void *ctx)
 void mem_analyse(struct ir_func *f, struct defs *d)
 {
     struct escape_ctx c;
-    int k;
+    int k, round;
 
     fn = f;
     du = d;
     escapes = NEWN(&tmpmem, uint8_t, f->nslots + 1);
     slot_base = NEWN(&tmpmem, int, f->nvregs + 1);
     nbases = f->nvregs;
-    for (k = 0; k < cfg.n; k++)
-        for (c.i = cfg.rpo[k]->first; c.i; c.i = c.i->next) {
-            if (c.i->op == IR_SLOT)
-                slot_base[c.i->dst] = c.i->slot + 1;
-            else
-                ir_uses(c.i, escape_use, &c);
-        }
+    /* Twice: a phi reads values that are defined after it (around a loop), and
+     * slot_base is complete only after the first round. */
+    for (round = 0; round < 2; round++)
+        for (k = 0; k < cfg.n; k++)
+            for (c.i = cfg.rpo[k]->first; c.i; c.i = c.i->next) {
+                if (c.i->op == IR_SLOT)
+                    slot_base[c.i->dst] = c.i->slot + 1;
+                else
+                    ir_uses(c.i, escape_use, &c);
+            }
     for (k = 0; k < f->nslots; k++)
         if (f->slots[k].is_volatile || f->calls_setjmp)
             escapes[k] = 1;

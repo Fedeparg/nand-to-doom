@@ -250,10 +250,8 @@ static int narrowed(struct block *b, struct ins *store)
     if (store->mty < MT_S8 || store->mty > MT_U16)
         return store->b;
     i = store->b < nrepl ? du.def[store->b] : NULL;
-    if (i && i->op == IR_PARAM && !fn->sym->type->oldstyle) {
-        i->mty = store->mty;            /* the caller has extended it */
-        return store->b;
-    }
+    if (i && i->op == IR_PARAM && i->mty == store->mty)
+        return store->b;                /* a parameter of that type: the caller has extended it */
     i = new_ins(irmem, op[store->mty]);
     i->ty = IT_I32;
     i->dst = new_vreg(fn, IT_I32);
