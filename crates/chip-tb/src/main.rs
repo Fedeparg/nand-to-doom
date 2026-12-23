@@ -206,7 +206,10 @@ fn run<S: Memories>(sim: S, o: &Options, image: &str, profile: impl Fn(&S) -> St
         match tb.compare_memories() {
             Compared::Equal => eprintln!("RAM and framebuffer equal to the emulator's"),
             Compared::Different => status = Status::Mismatch,
-            Compared::NotReached => eprintln!("RAM and framebuffer NOT compared: the circuit did not catch up with the emulator"),
+            Compared::NotReached => {
+                tb.mismatch = "RAM and framebuffer NOT compared: the circuit did not catch up with the emulator".into();
+                status = Status::Mismatch;
+            }
         }
         // The circuit may have run on a little.
         let _ = std::io::stdout().write_all(&std::mem::take(&mut tb.uart));

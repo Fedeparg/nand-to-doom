@@ -23,7 +23,8 @@ BUGS = {
     "swapped-address-lines": ("machine.nhdl",
         "ram.addr = trunc(a[30:2]);",
         "ram.addr = trunc(a[30:23] ++ a[20] ++ a[21] ++ a[22] ++ a[19:2]);",
-        [(f"riscv-tests {QUICK}", 1, "words of memory differ")]),
+        [(f"riscv-tests {QUICK}", 1, "words of memory differ"),
+         (f"n2d-chip --lockstep {OUT}/emu-diff-quick/code.elf", 3, "words of memory differ")]),
     # The caches are right and the memory behind them wrong.
     "waiting-store-forgets-its-bytes": ("soc/memory.nhdl",
         "let w_be = if storing { r_be } else { be };",

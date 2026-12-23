@@ -342,6 +342,8 @@ at most one per cycle. The trace port, being registered, can still show the valu
 two of the assertions and the exit status, `emu-diff-quick` with latency 7 and the equivalence of the machine with caches in
 `make check`, all of `emu-diff` with latency 1 and 30 in `make test`, and `rtl/tests/seeded.py`, which repeats the seeded bugs
 of section 3 on today's design. Still to do with the buffer: the module test, `wbuf.S` and the additions to the torture generator.
+One thing to change then: a run cut by its budget is compared only in a cycle with `ram.pending` = 0, and a loop that does
+nothing but store may never have one. The comparison must then apply the entries of the buffer itself.
 The rest of this section describes the state before that.
 
 What existed helped less than it seems: of the programs in `make check` only `hello` and `devices` ran with caches. The random programs and `directed/code.S`

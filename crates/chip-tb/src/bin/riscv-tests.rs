@@ -69,6 +69,9 @@ fn run<S: Memories>(sim: S, j: &Job) -> Result<Outcome, String> {
         status = Status::Mismatch;
     }
     let mut detail = std::mem::take(&mut tb.mismatch);
+    if compared == Compared::NotReached {
+        detail = "memories not compared: the circuit did not catch up with the emulator".into();
+    }
     if let Some((c, m)) = tb.sim.failures().first() {
         detail = format!("assertion failed in cycle {c}: {m}");
     }
