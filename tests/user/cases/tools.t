@@ -178,3 +178,13 @@ for t in ../ ./ .. . ..// c/.. c/../ c/. c/./ ../b/.//; do
 done
 cd ../..; find a | sort
 rm -r a/b/; find a | sort
+#### cp-into-itself
+# how much GNU cp copies before it notices depends on the order of the directory
+mkdir -p top/k top/sub; echo 1 > top/f; echo 2 > top/k/g; cd top
+cp -r . sub 2>/dev/null; echo $?; test -e sub/sub/sub; echo $?; cat f k/g; ls
+cd ..; rm -r top/sub; mkdir -p top/sub/deep
+cp -r top top/sub/deep 2>/dev/null; echo $?; test -e top/sub/deep/top/sub/deep/top/sub; echo $?; cat top/f top/k/g
+rm -r top/sub; cp -r ./top/ top/k 2>/dev/null; echo $?; test -e top/k/top/k/top/k; echo $?; cat top/f top/k/g
+cp -r top top 2>/dev/null; echo $?; test -e top/top/top/top; echo $?; cat top/f
+#### cp-dir-onto-file
+mkdir d; echo x > f; cp -r d f 2>/dev/null; echo $?; cat f

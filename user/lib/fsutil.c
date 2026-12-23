@@ -78,7 +78,14 @@ static int copy_file(const char *from, const char *to, unsigned mode)
     return status;
 }
 
-int copy_tree(const char *from, const char *to, int flags)
+static int same_file(const struct stat *a, const struct stat *b)
+{
+    return a->st_dev == b->st_dev && a->st_ino == b->st_ino;
+}
+
+/* top: the directory that the whole copy goes to, NULL at the first level. The
+ * walk may come across it, when a tree is copied into itself. */
+static int copy_node(const char *from, const char *to, int flags, const struct stat *top)
 {
     struct stat st, dst;
 
@@ -86,25 +93,32 @@ int copy_tree(const char *from, const char *to, int flags)
         warn_errno(from);
         return 1;
     }
-    if (!stat(to, &dst) && dst.st_dev == st.st_dev && dst.st_ino == st.st_ino) {
+    if (top && same_file(top, &st)) {
+        warn("%s: not copied into itself", from);
+        return 1;
+    }
+    if (!stat(to, &dst) && same_file(&dst, &st)) {
         warn("%s and %s are the same file", from, to);
         return 1;
     }
     if (S_ISDIR(st.st_mode)) {
         struct vec names = { NULL, 0, 0 };
-        size_t n = strlen(from);
         int i, status = 0;
 
         if (!(flags & COPY_RECURSIVE)) {
             warn("%s: is a directory (not copied)", from);
             return 1;
         }
-        if (!strncmp(from, to, n) && to[n] == '/') {
-            warn("cannot copy %s into itself", from);
-            return 1;
-        }
         if (mkdir(to, (st.st_mode & 0777) | 0700) && errno != EEXIST) {
             warn_errno(to);
+            return 1;
+        }
+        if (stat(to, &dst)) {
+            warn_errno(to);
+            return 1;
+        }
+        if (!S_ISDIR(dst.st_mode)) {
+            warn("%s: not a directory", to);
             return 1;
         }
         if (list_names(from, &names)) {
@@ -113,7 +127,7 @@ int copy_tree(const char *from, const char *to, int flags)
         }
         for (i = 0; i < names.n; i++) {
             char *f = path_join(from, names.v[i]), *t = path_join(to, names.v[i]);
-            status |= copy_tree(f, t, flags);
+            status |= copy_node(f, t, flags, top ? top : &dst);
             free(f);
             free(t);
         }
@@ -130,6 +144,8 @@ int copy_tree(const char *from, const char *to, int flags)
         return 1;
     return (flags & COPY_PRESERVE) && S_ISREG(st.st_mode) ? preserve(to, &st) : 0;
 }
+
+int copy_tree(const char *from, const char *to, int flags) { return copy_node(from, to, flags, NULL); }
 
 int remove_tree(const char *path, int force)
 {
