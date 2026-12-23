@@ -123,8 +123,22 @@ static int copies(void)
     return n;
 }
 
+/* Elements of packed arrays are not aligned, whatever their type says. */
+struct __attribute__((packed)) rec { u8 tag; int v[3]; struct { short a; int b; } __attribute__((packed)) r[2]; };
+static int packed(struct rec *p, int i, int j)
+{
+    int k, s = 0;
+    p->v[i] = 0x01020304;
+    p->v[j] += p->v[i];
+    p->r[j].b = 77;
+    for (k = 0; k < 3; k++)
+        s = s * 3 + p->v[k];
+    return s + p->r[1].b + *(p->v + i);
+}
+
 int main(void)
 {
+    static struct rec rec[2];
     int x = 0, y = 0, v[8];
     char buf[16] = "";
 
@@ -138,6 +152,7 @@ int main(void)
     printf(" %d %d\n", v[3], v[2]);
     printf("%d %d %d %d\n", pointer_phi(0), pointer_phi(1), returned_part(0), returned_part(1));
     printf("%d %d %d %d\n", volatiles(), list(), uninitialised_path(0), uninitialised_path(1));
+    printf("%d %d\n", packed(&rec[0], 0, 1), packed(&rec[1], 2, 0));
     printf("%d %d %d\n", small_types((u8 *)buf, (signed char *)buf), last_wins(), copies());
     return 0;
 }
