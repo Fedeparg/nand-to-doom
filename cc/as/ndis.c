@@ -1,6 +1,7 @@
 /* ndis: disassembler and canonical object dumper.
  *
  *   ndis file        disassembly of the executable sections
+ *   ndis -r file...  the same with the relocations under their instructions
  *   ndis -s file     assembly that nas reassembles to the same words
  *   ndis -c file.o   canonical dump of a relocatable object, for comparing
  *                    the output of two assemblers */
@@ -213,7 +214,48 @@ static void symbols_at(uint32_t shndx, uint32_t addr)
     }
 }
 
-static void disassemble(int source)
+static const char *const rel_names[] = {
+    "NONE", "32", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    "BRANCH", "JAL", "CALL", "CALL_PLT", 0, 0, 0, "PCREL_HI20",
+    "PCREL_LO12_I", "PCREL_LO12_S", "HI20", "LO12_I", "LO12_S"
+};
+
+static void relocations_at(uint32_t shndx, uint32_t off)
+{
+    uint32_t i, k;
+    for (i = 0; i < nsh; i++) {
+        if (sh[i].type != SHT_RELA || sh[i].info != shndx || sh[i].link >= nsh)
+            continue;
+        for (k = 0; k < sh[i].size / RELA_SIZE; k++) {
+            const unsigned char *p = img + sh[i].off + k * RELA_SIZE, *s;
+            const struct shdr *tab = &sh[sh[i].link], *str;
+            uint32_t type = get32(p + 4) & 255, sym = get32(p + 4) >> 8, n, ndx;
+            const char *name;
+            long addend = (long)(int32_t)get32(p + 8);
+            if (get32(p) - off >= 4)
+                continue;
+            if (sym >= tab->size / SYM_SIZE || tab->link >= nsh)
+                bad("bad relocation symbol");
+            s = img + tab->off + sym * SYM_SIZE;
+            str = &sh[tab->link];
+            n = get32(s);
+            ndx = get16(s + 14);
+            name = (s[12] & 15) == STT_SECTION && ndx < nsh ? sh[ndx].name
+                   : n < str->size ? (const char *)img + str->off + n : "";
+            printf("\t\t\t%lx: R_RISCV_", (unsigned long)get32(p));
+            if (type < sizeof rel_names / sizeof *rel_names && rel_names[type])
+                printf("%s", rel_names[type]);
+            else
+                printf("%lu", (unsigned long)type);
+            printf("\t%s", name);
+            if (addend)
+                printf("%c0x%lx", addend < 0 ? '-' : '+', (unsigned long)(addend < 0 ? -addend : addend));
+            putchar('\n');
+        }
+    }
+}
+
+static void disassemble(int source, int relocs)
 {
     uint32_t i, off;
     for (i = 0; i < nsh; i++) {
@@ -233,6 +275,8 @@ static void disassemble(int source)
             } else {
                 symbols_at(i, pc);
                 printf("%8lx:\t%08lx\t%s\n", (unsigned long)pc, (unsigned long)w, text);
+                if (relocs)
+                    relocations_at(i, off);
             }
         }
     }
@@ -411,12 +455,23 @@ int main(int argc, char **argv)
 {
     int mode = 0;
     const char *path;
+    int i;
+    if (argc >= 3 && !strcmp(argv[1], "-r")) {
+        for (i = 2; i < argc; i++) {
+            load(argv[i]);
+            printf("\n%s:\n", argv[i]);
+            disassemble(0, 1);
+            free(sh);
+            free(img);
+        }
+        return 0;
+    }
     if (argc == 3 && !strcmp(argv[1], "-c"))
         mode = 'c';
     else if (argc == 3 && !strcmp(argv[1], "-s"))
         mode = 's';
     else if (argc != 2) {
-        fprintf(stderr, "usage: ndis [-c | -s] file\n");
+        fprintf(stderr, "usage: ndis [-c | -s] file\n       ndis -r file...\n");
         return 2;
     }
     path = argv[argc - 1];
@@ -424,6 +479,6 @@ int main(int argc, char **argv)
     if (mode == 'c')
         canonical();
     else
-        disassemble(mode == 's');
+        disassemble(mode == 's', 0);
     return 0;
 }
