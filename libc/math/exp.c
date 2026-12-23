@@ -1,9 +1,18 @@
 /* exp, exp2, expm1.
- * x = k ln2/64 + r, |r| <= ln2/128: e^x = 2^(k/64) (1 + r + r^2 P(r)). */
+ * With k the integer nearest to x * 32/ln2 and r = x - k ln2/32 (ln2/32 in
+ * two parts), e^x = 2^(k div 32) * 2^((k mod 32)/32) * (1 + r + r^2 P(r)),
+ * |r| <= ln2/64; the middle factor comes from a table. */
 #include "internal.h"
 #include "tables.h"
 
-#define SHIFT 0x1.8p52 /* adding it leaves the nearest integer in the low bits */
+/* nearest integer, halves away from zero; |t| < 2^30 */
+static int nearest(double t)
+{
+    return (int)(t + (is_neg(t) ? -0.5 : 0.5));
+}
+
+#define EXPPOLY(r) \
+    (EXPP0 + (r) * (EXPP1 + (r) * (EXPP2 + (r) * (EXPP3 + (r) * EXPP4))))
 
 double N2D_M(__n2d_pack)(double hi, double lo, int n)
 {
@@ -30,22 +39,18 @@ double N2D_M(__n2d_pack)(double hi, double lo, int n)
 
 int N2D_M(__n2d_exp)(double x, double xlo, dd *res)
 {
-    double t, kd, a, b, r, rt, q;
-    int k, j;
+    int k = nearest(x * EXP_PER_UNIT), j = k & 31;
+    double kd = (double)k, head, tail, r, rlo, q;
 
-    t = x * EXP_INVSTEP + SHIFT;
-    k = (int)(u32)bits(t);
-    kd = t - SHIFT;
-    a = x - kd * EXP_STEP_HI; /* exact */
-    b = kd * EXP_STEP_LO - xlo;
-    r = a - b;
-    rt = (a - r) - b;
-    q = r + (rt + rt * r
-             + r * r * (EXPP0 + r * (EXPP1 + r * (EXPP2 + r * EXPP3))));
-    j = k & 63;
-    res->hi = exp_tab[j][0];
-    res->lo = exp_tab[j][1] + exp_tab[j][0] * q;
-    return (k - j) / 64;
+    head = x - kd * EXP_STEP_HI; /* exact */
+    tail = xlo - kd * EXP_STEP_LO;
+    r = head + tail;
+    rlo = tail - (r - head);
+    /* e^(r + rlo) - 1; rlo times (1 + r) is enough */
+    q = r + (rlo + rlo * r + r * r * EXPPOLY(r));
+    res->hi = exp2_hi[j];
+    res->lo = exp2_lo[j] + exp2_hi[j] * q;
+    return (k - j) / 32;
 }
 
 double N2D_M(exp)(double x)
@@ -69,7 +74,7 @@ double N2D_M(exp)(double x)
 double N2D_M(exp2)(double x)
 {
     u64 a = abits(x);
-    double t, kd, r, z, q;
+    double r, z, q;
     int k, j;
 
     if (a > INF64)
@@ -80,16 +85,13 @@ double N2D_M(exp2)(double x)
         return 0.0;
     if (a < 0x3C90000000000000ULL)
         return 1.0 + x;
-    t = x * 64.0 + SHIFT;
-    k = (int)(u32)bits(t);
-    kd = t - SHIFT;
-    r = x - kd * 0.015625; /* exact */
+    k = nearest(x * 32.0);
+    j = k & 31;
+    r = x - (double)k * 0.03125; /* exact */
     z = r * LN2_HI;
-    q = z + (r * LN2_LO
-             + z * z * (EXPP0 + z * (EXPP1 + z * (EXPP2 + z * EXPP3))));
-    j = k & 63;
-    return N2D_M(__n2d_pack)(exp_tab[j][0], exp_tab[j][1] + exp_tab[j][0] * q,
-                             (k - j) / 64);
+    q = z + (r * LN2_LO + z * z * EXPPOLY(z));
+    return N2D_M(__n2d_pack)(exp2_hi[j], exp2_lo[j] + exp2_hi[j] * q,
+                             (k - j) / 32);
 }
 
 dd N2D_M(__n2d_expm1)(double x)
