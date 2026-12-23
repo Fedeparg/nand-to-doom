@@ -91,7 +91,9 @@ class Suite:
         # Random assembler programs ignore GCC's extra spaces at expansion
         # boundaries where nothing could paste; written files compare strictly.
         self.record(group, name or path, compare(asm, gc, gout, gerr, nc, nout, nerr,
-                                                 group == "random-asm"))
+                                                 group == "random-asm",
+                                                 # GCC gives all of a spliced line one number
+                                                 group != "random-space"))
 
 
 def gcc_only_padding(prev, cur):
@@ -109,7 +111,7 @@ def separable(prev, cur):
     return [t.group() for t in TOKEN.finditer(prev + cur)] == [prev, cur]
 
 
-def compare(asm, gc, gout, gerr, nc, nout, nerr, lenient=False):
+def compare(asm, gc, gout, gerr, nc, nout, nerr, lenient=False, lines=True):
     if nc not in (0, 1):
         return "ncpp crashed or hung (status %d): %s" % (nc, nerr[-300:])
     if (gc != 0) != (nc != 0):
@@ -118,9 +120,11 @@ def compare(asm, gc, gout, gerr, nc, nout, nerr, lenient=False):
     if gc:
         return None
     a, b = tokenize(gout), tokenize(nout)
+    if not lines:
+        a, b = [t[:1] for t in a], [t[:1] for t in b]
     width = 4 if asm else 3
     for i, (x, y) in enumerate(zip(a, b)):
-        if x[:width] != y[:width] and not (x[:3] == y[:3] and x[3] and i
+        if x[:width] != y[:width] and not (lines and x[:3] == y[:3] and x[3] and i
                                            and (gcc_only_padding(a[i - 1][0], x[0]) or
                                                 lenient and separable(a[i - 1][0], x[0]))):
             ctx = " ".join(t[0] for t in a[max(0, i - 6):i])
@@ -406,6 +410,93 @@ def macro_program(rng):
     return "\n".join(out) + "\n"
 
 
+def spacing_program(rng):
+    """Macro programs aimed at what macro_program misses: every kind of white
+    space, macros that vanish, stringified expansions (which make both spacing
+    and painting visible), "##" chains, GNU comma pasting, unbalanced bodies
+    and directives between the arguments."""
+    gap = lambda: rng.choice(["", "", " ", " ", "  ", "\t", "/* c */", "\\\n", " \\\n "])
+    wide = lambda: rng.choice([gap(), gap(), "\n", " \n ", "// c\n"])
+    shape = {"E": None, "ID": 1, "STR": 1, "XSTR": 1, "CAT": 2, "XCAT": 2, "V": -1, "XV": -1}
+    out = ["#define E", "#define ID(x) x", "#define STR(x) #x", "#define XSTR(x) STR(x)",
+           "#define CAT(a,b) a##b", "#define XCAT(a,b) CAT(a,b)", "#define V(...) #__VA_ARGS__",
+           "#define XV(...) V(__VA_ARGS__)"]
+    user = ["A", "B", "C", "F", "G", "H", "AB", "FG"]
+    plain = ["x", "y", "1", "+", "-", "[", "]", "=", "E", "E", "\"s\\n\"", "'\"'", "."]
+
+    def call(depth):
+        name = rng.choice(user + list(shape))
+        n = shape.get(name, rng.choice([None, 1, 2]))
+        if n is None:
+            return name
+        if rng.random() < 0.07:
+            return name  # function-like name without its arguments
+        count = rng.randrange(4) if n < 0 else n
+        args = ",".join(wide() + argument(depth + 1) + wide() for _ in range(count))
+        return name + (wide() if rng.random() < 0.2 else "") + "(" + args + ")"
+
+    def argument(depth):
+        parts = []
+        for _ in range(rng.choice([0, 1, 1, 2, 3])):
+            r = rng.random()
+            if r < 0.5 and depth < 4:
+                parts.append(call(depth))
+            elif r < 0.6:
+                parts.append("(" + rng.choice(["", ",", "x,y", "E"]) + ")")
+            else:
+                parts.append(rng.choice(plain + user))
+        return "".join(p + gap() for p in parts)
+
+    def define(name):
+        kind = rng.choice(["object", "function", "function", "variadic", "named"])
+        params = ["p", "q"][:rng.randrange(3)] if kind != "object" else []
+        rest = {"variadic": "__VA_ARGS__", "named": "r"}.get(kind)
+        usable = params + ([rest] if rest else [])
+        body = []
+        for _ in range(rng.randrange(6)):
+            r = rng.random()
+            if usable and r < 0.4:
+                item = rng.choice(usable)
+            elif usable and r < 0.5:
+                item = "#" + gap() + rng.choice(usable)
+            elif r < 0.7:
+                item = rng.choice(user + ["E", "ID", "XSTR", "CAT"])
+            elif r < 0.78:
+                item = rng.choice(["(", ")", ",", "ID(", "XSTR("])
+            else:
+                item = rng.choice(plain)
+            if body and rng.random() < 0.1:
+                # mostly pastes that give a token; the others end the program
+                body.append("##")
+                if rng.random() < 0.8:
+                    item = rng.choice(usable + user + ["x", "1"])
+            body.append(item)
+        if rest and rng.random() < 0.35:
+            body += [",", "##", rest] + rng.choice([[], [], [], ["x"], ["x"], ["##", "x"]])
+        if body and body[0] == "##":
+            body = body[1:]
+        text = "".join(b + gap() for b in body)
+        head = name
+        if kind != "object":
+            tail = {"variadic": ["..."], "named": ["r..."]}.get(kind, [])
+            head += "(%s)" % ",".join(params + tail)
+            shape[name] = -1 if rest and not params else len(params) + (1 if rest else 0)
+        else:
+            shape[name] = None
+        return "#undef %s\n#define %s %s" % (name, head, text)
+
+    for _ in range(rng.randrange(4, 24)):
+        r = rng.random()
+        if r < 0.45:
+            out.append(define(rng.choice(user)))
+        elif r < 0.5:
+            out.append("XSTR(%s\n#%s E\n%s\n#else\n%s\n#endif\n%s)" % (
+                argument(2), rng.choice(["ifdef", "ifndef"]), argument(2), argument(2), argument(2)))
+        else:
+            out.append(rng.choice(["XSTR(%s)", "XV([%s])", "%s", "<%s>"]) % argument(0))
+    return "\n".join(out) + "\n"
+
+
 def random_programs(s, count, seed, generate=macro_program, file="r.c", group="random"):
     """Differential testing on random macro programs. Programs that either
     side rejects are only required to be rejected by both, except that GCC's
@@ -561,6 +652,7 @@ def main():
         external(s, a.quick)
         count = a.random if a.random is not None else (300 if a.quick else 4000)
         random_programs(s, count, a.seed)
+        random_programs(s, count, a.seed, spacing_program, "s.c", "random-space")
         random_programs(s, count // 2, a.seed, asm_program, "r.S", "random-asm")
         random_expressions(s, 4 if a.quick else 40, a.seed)
     seconds = a.fuzz_seconds if a.fuzz_seconds is not None else (10 if a.quick else 45)

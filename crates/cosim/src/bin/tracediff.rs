@@ -1,4 +1,4 @@
-//! `n2d-tracediff A B [--context N]`: compare two text traces; exit 0 = identical, 1 = different, 2 = error.
+//! `n2d-tracediff A B [--context N]`: compare two text traces; exit 0 = identical, 1 = different, 2 = error or both empty.
 use n2d_cosim::{diff, read_text, Diff, TraceRecord};
 use std::{fs::File, io::BufReader, process::exit};
 
@@ -23,6 +23,10 @@ fn main() {
     match diff(open(a), open(b), context) {
         Err(e) => {
             eprintln!("{e}");
+            exit(2)
+        }
+        Ok(Diff::Same(0)) => {
+            eprintln!("n2d-tracediff: both traces are empty, nothing was compared");
             exit(2)
         }
         Ok(Diff::Same(n)) => println!("identical: {n} records"),

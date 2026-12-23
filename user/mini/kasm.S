@@ -176,3 +176,85 @@ syscall_regs:
     bne a7, t1, 1f
     li a0, 0
 1:  ret
+
+/* void enter_with_sp(u32 sp, u32 number): a system call with an arbitrary stack
+ * pointer, which signal delivery and sigreturn will use. */
+    .globl enter_with_sp
+enter_with_sp:
+    mv t0, sp
+    mv sp, a0
+    mv a7, a1
+    ecall
+    mv sp, t0
+    ret
+
+/* int catch_frame(u32 *frame): completes a forged signal frame so that sigreturn
+ * comes back here, and checks that the registers are those of the frame.
+ * Returns 0 if so. Keeps sp, ra and the callee-saved registers in .bss. */
+    .globl catch_frame
+catch_frame:
+    la t0, saved
+    sw sp, 0(t0)
+    sw ra, 4(t0)
+    sw s0, 8(t0)
+    sw s1, 12(t0)
+    sw s2, 16(t0)
+    sw s3, 20(t0)
+    sw s4, 24(t0)
+    sw s5, 28(t0)
+    sw s6, 32(t0)
+    sw s7, 36(t0)
+    sw s8, 40(t0)
+    sw s9, 44(t0)
+    sw s10, 48(t0)
+    sw s11, 52(t0)
+    sw gp, 56(t0)
+    sw tp, 60(t0)
+    sw a0, 64(t0)
+    la t1, 1f
+    sw t1, 128(a0)
+    li t1, -1                       /* everything blocked: nothing uses that sp */
+    sw t1, 132(a0)
+    mv sp, a0
+    li a7, SYS_sigreturn
+    ecall
+1:  la t0, saved
+    sw a0, 68(t0)
+    sw sp, 72(t0)
+    sw s11, 76(t0)
+    lw t1, 64(t0)                   /* the frame */
+    li a0, 1
+    lw t2, 68(t0)
+    lw t3, 40(t1)
+    bne t2, t3, 2f
+    li a0, 2
+    lw t2, 72(t0)
+    lw t3, 8(t1)
+    bne t2, t3, 2f
+    li a0, 3
+    lw t2, 76(t0)
+    lw t3, 108(t1)
+    bne t2, t3, 2f
+    li a0, 0
+2:  lw sp, 0(t0)
+    lw ra, 4(t0)
+    lw s0, 8(t0)
+    lw s1, 12(t0)
+    lw s2, 16(t0)
+    lw s3, 20(t0)
+    lw s4, 24(t0)
+    lw s5, 28(t0)
+    lw s6, 32(t0)
+    lw s7, 36(t0)
+    lw s8, 40(t0)
+    lw s9, 44(t0)
+    lw s10, 48(t0)
+    lw s11, 52(t0)
+    lw gp, 56(t0)
+    lw tp, 60(t0)
+    ret
+
+    .bss
+    .balign 4
+saved:
+    .space 80

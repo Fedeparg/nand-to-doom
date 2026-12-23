@@ -11,6 +11,26 @@ static void expect(const char *step, int got, const char *buf, const char *want)
     dprint(1, "%s - %s (%d)\n", ok ? "ok" : "not ok", step, got);
 }
 
+/* Typing far ahead of the reader: what does not fit is lost by whole lines. */
+static void flood(void)
+{
+    char b[200];
+    u32 mode = N2D_TTY_NOECHO;
+    int fl = sys_fcntl(0, N2D_F_GETFL, 0), n, torn = 0, lines = 0;
+    sys_ioctl(0, N2D_IOC_TTY_SETMODE, (u32)&mode);
+    sys_fcntl(0, N2D_F_SETFL, (u32)fl | N2D_O_NONBLOCK);
+    dprint(1, "READY flood\n");
+    for (n = 0; ints < 2 && n < 200; n++) msleep(100);      /* ^C ends it */
+    while ((n = sys_read(0, b, sizeof b)) > 0) {
+        lines++;
+        if (n != 40 || b[0] != '<' || b[38] != '>') torn++;
+    }
+    dprint(1, "%s - type-ahead (%d lines, %d torn)\n", lines >= 90 && !torn ? "ok" : "not ok", lines, torn);
+    sys_fcntl(0, N2D_F_SETFL, (u32)fl);
+    mode = 0;
+    sys_ioctl(0, N2D_IOC_TTY_SETMODE, (u32)&mode);
+}
+
 int main(void);
 int main(void)
 {
@@ -57,6 +77,7 @@ int main(void)
     dprint(1, "%s - no signal in raw mode\n", ints == 1 ? "ok" : "not ok");
     mode = 0;
     sys_ioctl(0, N2D_IOC_TTY_SETMODE, (u32)&mode);
-    dprint(1, "1..11\n");
+    flood();
+    dprint(1, "1..12\n");
     return 0;
 }

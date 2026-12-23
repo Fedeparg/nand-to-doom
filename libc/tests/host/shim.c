@@ -19,6 +19,7 @@ long n2d_write(int fd, const void *p, unsigned long n) { return ret(write(fd, p,
 int n2d_close(int fd) { return (int)ret(close(fd)); }
 long n2d_lseek(int fd, long off, int whence) { return ret(lseek(fd, off, whence)); }
 int n2d_open(const char *p, int flags, int mode) { return (int)ret(open(p, flags, mode)); }
+int n2d_fcntl(int fd, int cmd, int arg) { return (int)ret(fcntl(fd, cmd, arg)); }
 int n2d_unlink(const char *p) { return (int)ret(unlink(p)); }
 int n2d_rmdir(const char *p) { return (int)ret(rmdir(p)); }
 int n2d_isatty(int fd) { return isatty(fd); }

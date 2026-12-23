@@ -317,14 +317,14 @@ static void format_float(struct __sink *o, int flags, int width, int prec,
         put_field(o, flags & ~F_ZERO, width, sign, 0, s, 3);
         return;
     }
+    if (prec > INT_MAX - 1100)
+        prec = INT_MAX - 1100;      /* the field lengths below must fit */
     if (conv == 'a' || conv == 'A') {
         format_hexfloat(o, flags, width, prec, bits, conv, sign);
         return;
     }
     if (prec < 0)
         prec = 6;
-    else if (prec > INT_MAX - 1100)
-        prec = INT_MAX - 1100;      /* the field lengths below must fit */
     style = conv | 32;
     if (bexp == 0 && frac == 0) {
         dig[0] = '0';
