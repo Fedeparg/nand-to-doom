@@ -248,6 +248,12 @@ suite("emu-arch-test", L_EMU, "riscv-arch-test 3.10.0 on the emulator", "Sail RI
 suite("emu-web", L_EMU, "WASM build in headless Chrome", "own page tests, WASM.md exports",
       ["crates", "web", "tools"], [("web", "make -C web test", 600, lines(r"^(?:PASS\b|wasm: \d+ contract functions)"))], unit="checks")
 
+suite("emu-diff", L_EMU, "directed and 400 random programs, every trap and the data memory compared",
+      "QEMU system mode", ["crates", "tests/emu-diff"],
+      [("seeds1-400", "tests/emu-diff/run 1 400", 700,
+        totals(r"^emu-diff: (?P<passed>\d+) equal, (?P<failed>\d+) different", names=r"^DIFFERENT: (.*)$"))],
+      unit="programs")
+
 # -- compiler
 suite("cc-regress", L_CC, "curated regressions (3 configurations), diagnostics, ABI and self-compile gate",
       "output recorded from RISC-V GCC", CC,
@@ -324,6 +330,12 @@ suite("kernel", L_OS, "boot, in-system POSIX tests, tty, shell, panics, -O0; sam
       [("test", BUILD_EMU + f"make -C kernel test EMU={EMU}", 1500, _ktests)])
 
 
+suite("kernel-fuzz", L_OS, "random system calls; the kernel survives and leaks nothing (fixed seeds)",
+      "kernel's own invariants, on QEMU", OS + ["user/mini"],
+      [("qemu", "make -s -C kernel all && tools/dk python3 tests/kernel/run.py --fuzz --fuzz-long build/target", 900,
+        _ktests)], unit="runs")
+
+
 def user(out):
     r = totals(r"^user host tests: (?P<passed>\d+) passed, (?P<failed>\d+) failed",
                r"^user target cases: (?P<passed>\d+) ok, (?P<failed>\d+) not ok",
@@ -342,3 +354,14 @@ suite("doom", L_DOOM, "four Freedoom demos: frame, palette, state hash every tic
 suite("e2e", L_DOOM, "demo image booted and used in headless Chrome", "own page script (screenshots)",
       SW + ["web", "tools", "tests/e2e", "ports"],
       [("e2e", "make image && python3 -I tests/e2e/run", 900, lines(r"^ok ", r"^FAIL (.*)$"))], unit="checks")
+def e2e_doom(out):
+    r = lines(r"^ok ", r"^FAIL (.*)$")(out)
+    for what in re.findall(r"^SKIP[: ]\s*(.*)$", out, re.M):
+        r["skipped"] += 1
+        r["skips"].append(["e2e doom", what])
+    return r
+
+
+suite("e2e-doom", L_DOOM, "Doom played in the demo page: canvas against the reference build", "x86-64 reference build",
+      SW + ["web", "tools", "tests/e2e", "ports"],
+      [("doom", "make image && python3 -I tests/e2e/doom", 900, e2e_doom)], unit="checks")

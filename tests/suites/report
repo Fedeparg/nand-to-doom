@@ -21,8 +21,6 @@ DOC = os.path.join(ROOT, "docs/SUITES.md")
 SNAPSHOT = os.path.join(HERE, "results.json")
 # What no suite covers yet, so that its absence is not read as success.
 NOT_COVERED = [
-    "Emulator against QEMU instruction by instruction (the brief's second emulator judge): no trace adapter for "
-    "QEMU exists; QEMU judges behaviour only (kernel, libc and compiler suites).",
     "Desktop: no suite on this commit.",
     "riscv-arch-test 3.10.0 has no rv32 Zicsr or Sv32 tests; Sv32 is exercised by riscv-tests `-v-` and the kernel.",
 ]
@@ -126,7 +124,14 @@ def main():
             out += [f"- {cell(why)}: " + ", ".join(f"`{n}`" for n in sorted(names))
                     for why, names in sorted(groups.items())] + [""]
 
-    out += ["## Not covered", ""] + [f"- {x}" for x in NOT_COVERED]
+    out += ["## Adversarial reviews", "",
+            "Not suites: written reviews by someone other than the author; their tests are part of the suites above.", ""]
+    reviews = os.path.join(ROOT, "docs/reviews")
+    for name in sorted(os.listdir(reviews)) if os.path.isdir(reviews) else []:
+        with open(os.path.join(reviews, name)) as f:
+            title = f.readline().lstrip("# ").strip()
+        out.append(f"- [{title}](reviews/{name})")
+    out += ["", "## Not covered", ""] + [f"- {x}" for x in NOT_COVERED]
     text = "\n".join(out).rstrip() + "\n"
     if "--check" in sys.argv:
         old = open(DOC).read() if os.path.exists(DOC) else ""
