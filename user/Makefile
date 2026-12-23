@@ -5,7 +5,9 @@
 #   host    the same sources natively, with sanitizers (build/host/user/bin)
 #   check   host tests (tests/user/host.py): pure code, and differential tests
 #           against dash and coreutils
-#   test    check, plus the in-system suite on our kernel under n2d-emu
+#   test    check, plus the in-system suite on our kernel under n2d-emu (needs
+#           the emulator: cargo build --release -p n2d-emu); the machine boots
+#           from a disk image whose n2fs file system is the staging tree
 #   kernel  a kernel whose initrd is the staging tree:
 #           build/target/user-kernel/kernel.elf
 #           Variables: ROOTFS (tree to pack), KOUT (where the kernel is built),
@@ -39,7 +41,7 @@ COPIES  := [:test reboot:poweroff less:more
 SHSRC   := parse expand exec vars builtins edit main
 ALLPROG := $(PROGS) sh make init
 
-.PHONY: all host check test kernel clean install
+.PHONY: all host check test kernel kerneldisk clean install
 
 # ---- host build (tests) ----
 HOSTCC ?= gcc
@@ -76,9 +78,8 @@ all install:
 	$(ROOT)/tools/dk make -j3 -C $(CURDIR) $(MAKEOVERRIDES) $@
 kernel:
 	$(ROOT)/tools/dk make -j3 -C $(CURDIR) $(filter-out EMU=%,$(MAKEOVERRIDES)) kernel
-test: check kernel
-	N2D_EMU=$(EMU) python3 $(ROOT)/tests/user/target.py $(KOUT) $(ROOTFS)
-
+kerneldisk:
+	$(ROOT)/tools/dk make -j3 -C $(ROOT)/kernel all
 else
 
 ifeq ($(origin CC),default)
@@ -150,10 +151,15 @@ kernel: install
 	  while read -r p; do if [ -d "$$p" ]; then echo "$$p/"; else echo "$$p=$(ROOTFS)/$$p"; fi; done); \
 	$(MAKE) -C $(ROOT)/kernel -W initrd/motd OUT=$(KOUT) TREE="$$(echo $$tree) $(EXTRA_TREE)" $(KOUT)/kernel.elf
 
-test: check kernel
-	N2D_EMU=$(EMU) python3 $(ROOT)/tests/user/target.py $(KOUT) $(ROOTFS)
+kerneldisk:
+	$(MAKE) -C $(ROOT)/kernel all
 
 endif
+
+# the kernel that boots from disk, its ROM, the image tools, then both suites
+test: check install kerneldisk
+	$(MAKE) -C $(ROOT)/fs all
+	N2D_EMU=$(EMU) python3 $(ROOT)/tests/user/target.py $(TDIR) $(ROOTFS)
 
 # fixed paths under build/, whatever ROOTFS or KOUT say
 clean:
