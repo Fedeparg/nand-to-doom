@@ -50,6 +50,21 @@ status 8 "$bin/n2fs-tool" "$t/disk" cat /nope
 status 0 "$bin/n2fs-tool" "$t/disk" stat /new
 status 0 "$bin/fsck.n2fs" "$t/disk"
 
+# What fsck -y restores: either superblock, the journal header; nothing else.
+sectors=$(($(stat -c %s "$t/img") / 512))
+for sector in 0 $((sectors - 8)) 8; do
+    cp "$t/img" "$t/hurt"
+    printf 'XXXX' | dd of="$t/hurt" bs=1 seek=$((sector * 512)) conv=notrunc status=none
+    status 4 "$bin/fsck.n2fs" "$t/hurt"
+    status 1 "$bin/fsck.n2fs" -y "$t/hurt"
+    cmp "$t/img" "$t/hurt" || [ $sector = 8 ] || fail "sector $sector not restored"
+    status 0 "$bin/fsck.n2fs" "$t/hurt"
+    status 0 "$bin/fsck.n2fs" -y "$t/hurt"
+done
+rm -rf "$t/dst"
+status 0 "$bin/n2fs-tool" "$t/hurt" extract / "$t/dst"
+diff -r --no-dereference "$t/src" "$t/dst" || fail "the tree changed"
+
 # Damage is reported; too small a region is refused.
 printf 'XXXX' | dd of="$t/img" bs=1 seek=0 conv=notrunc status=none
 status 4 "$bin/fsck.n2fs" "$t/img"

@@ -157,6 +157,7 @@ struct n2net_sock {
     uint32_t irs, rcv_nxt, rcv_adv;
     struct range ooo[OOO_MAX];
     uint32_t nooo;
+    uint32_t empty_at, empty_n; /* rate limit for ACKs that answer empty segments */
     uint8_t fin_seen;           /* a FIN was received at fin_seq, perhaps ahead of data */
     uint32_t fin_seq;
     int32_t srtt, rttvar;       /* srtt * 8, rttvar * 4, ms */

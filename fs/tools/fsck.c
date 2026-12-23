@@ -1,5 +1,5 @@
 /* fsck.n2fs: check an n2fs. Exit status: 0 clean, 1 replayed the journal and
- * now clean (-r), 4 problems found, 8 could not run. It does not repair. */
+ * now clean (-r) or repaired and now clean (-y), 4 problems found, 8 could not run. */
 #include "common.h"
 
 static void print(void *ctx, const char *line)
@@ -14,7 +14,7 @@ int main(int argc, char **argv)
     struct region rg;
     struct n2fs_check_result res;
     struct n2fs *fs;
-    int i, k, verbose = 0, replay = 0, r;
+    int i, k, verbose = 0, replay = 0, repair = 0, fixed = 0, r;
 
     tool = "fsck.n2fs";
     memset(&rg, 0, sizeof rg);
@@ -23,6 +23,8 @@ int main(int argc, char **argv)
             verbose = 1;
         } else if (strcmp(argv[i], "-r") == 0) {
             replay = 1;
+        } else if (strcmp(argv[i], "-y") == 0) {
+            repair = 1;
         } else if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) {
             rg.has_offset = 1;
             rg.offset = parse_size(argv[++i]);
@@ -34,11 +36,19 @@ int main(int argc, char **argv)
         }
     }
     if (i + 1 != argc || argv[i][0] == '-') {
-        fprintf(stderr, "usage: fsck.n2fs [-v] [-r] [-o offset] [-s size] image\n"
-                        "  -v  details   -r  if clean, replay the journal and free orphans (writes)\n");
+        fprintf(stderr, "usage: fsck.n2fs [-v] [-r] [-y] [-o offset] [-s size] image\n"
+                        "  -v  details   -r  if clean, replay the journal and free orphans (writes)\n"
+                        "  -y  first restore the superblock copies and the journal header (writes)\n");
         return 8;
     }
-    image_open(&im, argv[i], &rg, replay, 0);
+    image_open(&im, argv[i], &rg, replay || repair, 0);
+    if (repair) {
+        fixed = n2fs_repair(&im.port);
+        if (fixed > 0)
+            printf("%d sectors restored\n", fixed);
+        else if (fixed < 0)
+            printf("no repair is possible\n");
+    }
     for (k = 0; ; k++) {
         r = n2fs_check(&im.port, verbose, print, 0, &res);
         if (r < 0)
@@ -68,5 +78,5 @@ int main(int argc, char **argv)
     if (res.orphans)
         printf(", %lu unlinked files to free", (unsigned long)res.orphans);
     printf("\n");
-    return k ? 1 : 0;
+    return k || fixed > 0 ? 1 : 0;
 }

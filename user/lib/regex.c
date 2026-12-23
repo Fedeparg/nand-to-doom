@@ -288,30 +288,38 @@ static struct tree *atom(struct parser *ps, int start)
     }
 }
 
-/* {m}, {m,}, {m,n}; p points after the brace. Returns 0 if it is not one. */
+/* {m}, {m,}, {m,n}; p points after the brace. Returns 0 if it is not one: an error
+ * after \{, plain characters after the { of an ERE. */
+#define RE_DUP_LIMIT 255
+
 static int interval(struct parser *ps, const char *p, int *min, int *max)
 {
     int m = 0, n;
 
+    if (!ere(ps))
+        ps->err = "invalid interval";       /* until it proves to be one */
     if (!isdigit((unsigned char)*p) && *p != ',')
         return 0;
     for (; isdigit((unsigned char)*p); p++)
-        if ((m = m * 10 + *p - '0') > 255)
-            return 0;
+        if (m <= RE_DUP_LIMIT)
+            m = m * 10 + *p - '0';
     n = m;
     if (*p == ',') {
         p++;
         n = -1;
         if (isdigit((unsigned char)*p))
             for (n = 0; isdigit((unsigned char)*p); p++)
-                if ((n = n * 10 + *p - '0') > 255)
-                    return 0;
+                if (n <= RE_DUP_LIMIT)
+                    n = n * 10 + *p - '0';
     }
     if (!ere(ps)) {
         if (*p++ != '\\')
             return 0;
     }
-    if (*p++ != '}' || (n >= 0 && n < m))
+    if (*p++ != '}')
+        return 0;
+    ps->err = m > RE_DUP_LIMIT || n > RE_DUP_LIMIT || (n >= 0 && n < m) ? "invalid interval" : NULL;
+    if (ps->err)
         return 0;
     *min = m;
     *max = n;
