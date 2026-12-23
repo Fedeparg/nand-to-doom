@@ -20,7 +20,8 @@
 # install copies over the staging tree without emptying it first; `clean` does.
 # Without the cross toolchain on PATH the target build runs itself in the
 # container (tools/dk). Wrap long runs: tools/heavy timeout 600 make -C user all
-# Toolchain: CC= AS= LD= AR= (GNU by default: a bootstrap crutch).
+# Toolchain: CC= AS= LD= AR=. CC, AS and AR are GNU by default (a bootstrap
+# crutch); LD is our nld, built from cc/ld. LD=riscv64-unknown-elf-ld for GNU ld.
 ROOT   := $(abspath ..)
 CROSS  ?= riscv64-unknown-elf-
 TDIR   := $(ROOT)/build/target
@@ -91,8 +92,9 @@ endif
 ifeq ($(origin AR),default)
 AR := $(CROSS)ar
 endif
+NLD := $(OBJ)/tools/nld
 ifeq ($(origin LD),default)
-LD := $(CROSS)ld
+LD := $(NLD)
 endif
 
 ARCHFLAGS ?= -march=rv32ima_zicsr_zifencei -mabi=ilp32 -mno-relax -msmall-data-limit=0
@@ -105,6 +107,8 @@ LDFLAGS ?= -m elf32lriscv -z separate-code -s
 endif
 CRT0 := $(TDIR)/lib/crt0.o
 LIBS := $(TDIR)/lib/libc.a $(TDIR)/lib/librt.a $(TDIR)/lib/libc.a
+# our linker is a build prerequisite of the programs when it is the one in use
+LDDEP := $(filter $(NLD),$(LD))
 # an archive, so that each program only takes what it uses
 TLIB := $(OBJ)/libuser.a
 BIN  := $(OBJ)/bin.out
@@ -119,19 +123,22 @@ $(OBJ)/%.o: %.c $(HDRS) $(TDIR)/.libc-built
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(INCLUDES) -c $< -o $@
 
+$(NLD): $(wildcard $(ROOT)/cc/ld/*.[ch]) $(wildcard $(ROOT)/cc/as/*.h $(ROOT)/cc/ar/*.h)
+	$(MAKE) -C $(ROOT)/cc/ld OUT=$(OBJ)/tools CC=$(HOSTCC) CFLAGS=-O2 all
+
 $(TLIB): $(LIBSRC:%=$(OBJ)/lib/%.o)
 	$(AR) rcs $@ $^
 
 link = @mkdir -p $(@D); echo "LD $@"; \
-       $(LD) $(LDFLAGS) -Ttext=0x10000 -e _start -o $@ $(CRT0) $(filter %.o,$^) $(TLIB) $(LIBS)
+       $(LD) $(LDFLAGS) -Ttext=0x10000 -e _start -o $@ $(CRT0) $(filter %.o,$^) $(TLIB) $(LIBS) && chmod 755 $@
 
-$(BIN)/sh: $(SHSRC:%=$(OBJ)/sh/%.o) $(TLIB)
+$(BIN)/sh: $(SHSRC:%=$(OBJ)/sh/%.o) $(TLIB) $(LDDEP)
 	$(link)
-$(BIN)/make: $(OBJ)/make/make.o $(TLIB)
+$(BIN)/make: $(OBJ)/make/make.o $(TLIB) $(LDDEP)
 	$(link)
-$(BIN)/init: $(OBJ)/init/init.o $(TLIB)
+$(BIN)/init: $(OBJ)/init/init.o $(TLIB) $(LDDEP)
 	$(link)
-$(BIN)/%: $(OBJ)/bin/%.o $(TLIB)
+$(BIN)/%: $(OBJ)/bin/%.o $(TLIB) $(LDDEP)
 	$(link)
 # keep the objects that only a pattern rule names; a bare .SECONDARY would also
 # stop a missing $(TLIB) from being built
