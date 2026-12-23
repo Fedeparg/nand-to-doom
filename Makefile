@@ -1,8 +1,8 @@
 # Top-level entry points. Heavy targets must be invoked as `tools/heavy timeout N make <target>`
 # by the caller; nothing in here calls tools/heavy.
-# TOOLCHAIN=n2d|gnu: who compiles for the target, in every directory (mk/toolchain.mk). Not inside
-# the machine, whose make has no MAKEFILE_LIST: there `make world` brings its own definitions.
-ifneq ($(MAKEFILE_LIST),)
+# TOOLCHAIN=n2d|gnu: who compiles for the target, in every directory (mk/toolchain.mk). Not for the
+# goals that the machine runs to rebuild itself: mk/world.mk has its own definitions.
+ifeq ($(filter world install,$(MAKECMDGOALS)),)
 include mk/toolchain.mk
 endif
 SUBDIRS := cc libc rom kernel fs net user desktop user/llm ports/doom rtl web tests
