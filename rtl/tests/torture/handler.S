@@ -12,7 +12,7 @@
 # every fence the specification allows: afterwards, by address or global, or before, while no translation is
 # made (M mode, MPRV off). A global one is needed if the old entry pointed to a table.
 #define ABUSE_VA 0xd0000000
-#define ABUSE_LEAF 0x80300000     /* second-level table, 16 entries used; gen.py knows these addresses */
+#define ABUSE_LEAF 0x80300000     /* second-level table, 16 entries used: leaf_slots; gen.py knows these addresses */
 #define ABUSE_EXEC 0x80310000     /* two pages of `jalr x0, 0(x1)` */
 #define PLIC 0x0c000000
 #define CLAIM_M 0x0c200004
@@ -81,16 +81,20 @@ _start:
 3:  sw   t2, 0(t0)
     addi t0, t0, 4
     bltu t0, t1, 3b
-    li   t0, ABUSE_LEAF
     la   t1, root + 832 * 4
     la   t2, leaf_values
     la   t3, root_values
+    la   a0, leaf_slots
     li   t4, 16
-4:  lw   t5, 0(t2)
+4:  lhu  t0, 0(a0)
+    slli t0, t0, 2
+    li   t5, ABUSE_LEAF
+    add  t0, t0, t5
+    lw   t5, 0(t2)
     sw   t5, 0(t0)
     lw   t5, 0(t3)
     sw   t5, 0(t1)
-    addi t0, t0, 4
+    addi a0, a0, 2
     addi t1, t1, 4
     addi t2, t2, 4
     addi t3, t3, 4
@@ -226,8 +230,12 @@ edit:                           # ebreak: change a PTE of the abused tables and 
 3:  la   x6, leaf_values        # reachable through several root entries: fences are global
     add  x6, x6, x5
     lw   x7, 0(x6)
+    la   x6, leaf_slots
+    slli x5, x28, 1
+    add  x6, x6, x5
+    lhu  x5, 0(x6)
+    slli x5, x5, 2
     li   x6, ABUSE_LEAF
-    slli x5, x28, 2
     add  x6, x6, x5
     bltz x26, 4f
     sw   x7, 0(x6)
@@ -429,8 +437,15 @@ new_block:                      # random block, random mode, random settings, ra
     call lfsr
     bltz x26, 5f                # half of the blocks look at the abused tables
     srli x9, x26, 2
-    li   x5, 0x03c0fffc
+    srli x6, x26, 13
+    andi x6, x6, 15 << 1
+    la   x7, leaf_slots
+    add  x7, x7, x6
+    lhu  x7, 0(x7)
+    slli x7, x7, 12
+    li   x5, 0x03c00ffc
     and  x9, x9, x5
+    or   x9, x9, x7
     li   x5, ABUSE_VA
     or   x9, x9, x5
 5:  call lfsr
@@ -546,3 +561,5 @@ root_values:
     ROOT_VALUES
 leaf_values:
     LEAF_VALUES
+leaf_slots:
+    LEAF_SLOTS

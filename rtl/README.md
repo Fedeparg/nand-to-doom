@@ -27,8 +27,9 @@ exactly between instructions. With one instruction in flight that is a single co
 - **Bus.** One outstanding request; `ready` = the last one has completed and its data is on `rdata`. Requests
   are checked against the physical memory attributes (`pma`) before they are made, so the bus has no error
   response and device side effects never belong to an instruction that traps.
-- **TLB.** 128 entries (`TLB_BITS` in `core/mmu.nhdl`), direct mapped, half for fetches and half for data. Permissions are checked on every
-  lookup; an access the TLB would refuse is walked again, so a fault always reflects the tables in memory.
+- **TLB.** 128 entries, direct mapped, half for fetches and half for data (`TLB_BITS` in `core/mmu.nhdl`). Permissions
+  are checked on every lookup; an access the TLB would refuse is walked again, so a fault always reflects the tables
+  in memory.
 - **Devices** answer in one cycle, except BLK commands, NET transmission and frame hand-over, which hold
   `ready` low. No instruction retires meanwhile, so no time passes.
 - **External events** enter through one port with their `mtime` stamp. The circuit itself holds the next
@@ -64,7 +65,7 @@ target/release/n2d-chip --help                    # run an image on the circuit 
 ```
 
 `nhdl equiv` only shows that the two simulators agree on a module. What says that a module is *right* is
-`crates/chip-tb/tests/modules.rs` (MulDiv, Queue, PLIC against models) and the lock-step runs of the whole machine.
+`crates/chip-tb/tests/modules.rs` (MulDiv, TLB, Queue, PLIC against models) and the lock-step runs of the whole machine.
 
 `--lockstep` compares every retired instruction and trap with `crates/emu` and stops at the first difference. The trace
 has a store as the core asked for it, with its virtual address, so at the end of the run, and before a checkpoint, all
@@ -87,7 +88,8 @@ how often they change.
 `tests/torture` changes PTEs all the time, at both levels: reserved bits in pointers, pointers at the last level,
 W without R, misaligned superpages, tables and pages outside memory or beyond 4 GiB, devices. Each edit is fenced
 in one of the ways the specification allows, because the size of a TLB is not specified: without a fence the
-emulator (1024 + 256 entries) and the chip (64 + 64) may both be right and differ. An event script raises UART, INPUT
+emulator (1024 + 256 entries) and the chip (64 + 64) may both be right and differ. The pages differ from one another in
+single address bits, so that a TLB that leaves one out of its index or tag takes the wrong entry. An event script raises UART, INPUT
 and NET interrupts at random times; vblank and audio come from the timebase, set to 1 MHz so that they happen. Priorities,
 thresholds, enables, `mideleg` and the M and S timers change at random. `--tally` prints how often each trap
 was compared and each PLIC source claimed: look at it after changing the generator.

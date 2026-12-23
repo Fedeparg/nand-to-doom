@@ -29,6 +29,9 @@ ODD = [0, 1, 2, 3, 0x7FFFFFFF, 0x80000000, 0xFFFFFFFF, 0xFFFFFFFE, 0x55555555, 0
 
 
 ABUSE_VA, ABUSE_LEAF, ABUSE_EXEC, ABUSE_DATA = 0xD0000000, 0x80300000, 0x80310000, 0x80320000    # handler.S
+# Pages of the abused range in use: one, those that differ from it in one address bit, and a few more. A TLB of any size
+# that leaves a bit out of its index or tag then finds the entry of another page.
+LEAF_SLOTS = [5] + [5 ^ 1 << b for b in range(10)] + [0, 0x3FF, 5 ^ 0xC0, 5 ^ 0x300, 5 ^ 0x3C0]
 NOWHERE = [0x0B000000, 0x1_0B00_0000, 0x3_8030_0000, 0x2_0000_0000]    # no memory; three are beyond 4 GiB
 
 
@@ -114,7 +117,7 @@ class Gen:
 
     def call(self):
         """A fetch through the abused tables: a page of returns, or a fault."""
-        va = ABUSE_VA | self.r.randrange(16) << 22 | self.r.randrange(16) << 12 | self.r.randrange(1024) << 2
+        va = ABUSE_VA | self.r.randrange(16) << 22 | self.r.choice(LEAF_SLOTS) << 12 | self.r.randrange(1024) << 2
         self.emit(f"li x5, {va:#x}")
         self.emit("jalr x1, 0(x5)")
 
@@ -254,6 +257,7 @@ class Gen:
             "MAX_EXCEPTIONS": 1000,
             "N_BLOCKS": n,
             "ROOT_VALUES": ".word " + ", ".join(hex(self.root_value()) for _ in range(64)),
+            "LEAF_SLOTS": ".half " + ", ".join(map(str, LEAF_SLOTS)),
             "LEAF_VALUES": ".word " + ", ".join(hex(self.leaf_value()) for _ in range(64)),
             "PTE_FLAGS": ".byte " + ", ".join(
                 hex(r.getrandbits(8) if r.random() < 0.4 else r.choice((0xC7, 0xD7, 0xCF, 0xDF))) for _ in range(64)),
