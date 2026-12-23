@@ -14,6 +14,7 @@ Updated by the orchestrator at every merge. A new session must be able to contin
 - Own userland (`user/`: init, a real `sh` with line editing/scripts/functions, ~55 utilities incl. grep/sed/find/diff/less, and our own `make`), linked with our `nld`: `tools/heavy timeout 590 make -C user test` (111 host differential cases vs dash/coreutils; 124 + 24 in-system cases on n2fs root under n2d-emu).
 - Own libm (`libc/math`, all C99 real functions except erf/gamma/fma; ≤ 1 ulp on sampled exact judge; table in `libc/math/ACCURACY.md`): `tools/heavy timeout 300 make -C libc/math check`. Link order: `libm.a libc.a librt.a`.
 - Own TCP/IP stack n2net + kernel sockets + emulator virtual gateway (10.0.2.2: DHCP, DNS, built-in HTTP, NAT to host sockets with `--net`): `make -C net check`; `tools/heavy timeout 590 make -C net test` (ASan, Linux TAP interop 37/37); in-system `nettest` inside `make -C kernel test`.
+- Kernel independently reviewed (`docs/reviews/kernel.md`: 0 critical/high, 4 medium + 8 low fixed with tests; in-system syscall fuzzer in `make -C kernel check/test`).
 - Emulator independently reviewed (`docs/reviews/emulator.md`): random-program differential against QEMU, 401 equal / 0 different: `tools/heavy timeout 600 tests/emu-diff/run 1 400`.
 - Own HDL "NHDL" (`docs/hdl/LANGUAGE.md`, `docs/hdl/TOOLS.md`): parser, checks, elaboration to NAND2+DFF+memory macros, `gate` and `fast` simulators (fast JITs to x86-64; ~0.9 MHz on a 50k-NAND design), `equiv`: `tools/heavy timeout 300 cargo test -p n2d-hdl --release`.
 - Own file system n2fs (journaled; 913k simulated power cuts, model-differential, corrupted-image fuzzing): `tools/heavy timeout 300 make -C fs check`. Format: `docs/contracts/FS.md`.
@@ -32,7 +33,7 @@ Wave 1, launched 2026-12-23 ~00:30, one agent per team, each on its own worktree
 - suites table + CI (Sonnet): `tests/suites`, `.github/workflows`.
 - desktop (Opus high): `desktop/`, `tests/desktop`, kernel shm/IPC/pty.
 - userland follow-up (Sonnet): kernel `link/chmod/utime/statfs/procinfo`, nld exec bit, real userland in the demo image.
-- reviewers (Opus): kernel, emulator, libc+cpp+binutils → `docs/reviews/`.
+- reviewer libc+cpp+binutils done on branch `worktree-agent-a7d326c7ff38cbfd2` (waiting for `make -C cc/cpp test` before merge); emulator reviewer doing the `--net-host` allow-list; chip follow-up (parity fix + coverage + kernel in lock-step).
 
 ## Pacing note
 The 5-hour usage window was exhausted at ~02:00 on 2026-12-23 with 12 agents in parallel; all agents were resumed at 04:40 (their transcripts survive: resume with SendMessage to the agent id, do not respawn). The three reviewers (kernel, emulator, libc+toolchain; branches with no commits yet) are held back until the producing teams report, to keep the window for the demo path.
