@@ -18,6 +18,12 @@ pub const RTC_DETERMINISTIC: u64 = 0x6500_0000;
 pub const EVENT_INPUT: u32 = 0;
 pub const EVENT_UART: u32 = 1;
 
+enum HostEvent {
+    /// `EVENT_*` and its value.
+    Word(u32, u32),
+    Frame(Vec<u8>),
+}
+
 // mstatus fields
 const SIE: u32 = 1 << 1;
 const MIE: u32 = 1 << 3;
@@ -167,7 +173,7 @@ pub struct Machine {
     shown: (Vec<u8>, u32, u32),
 
     /// Scheduled host events, keyed by (mtime, arrival order).
-    events: BTreeMap<(u64, u64), (u32, u32)>,
+    events: BTreeMap<(u64, u64), HostEvent>,
     event_serial: u64,
 
     trace: Option<Vec<TraceRecord>>,
@@ -359,7 +365,15 @@ impl Machine {
 
     /// Schedule a host event (`EVENT_INPUT` or `EVENT_UART`) for when `mtime` reaches `at`.
     pub fn event_at(&mut self, at: u64, kind: u32, value: u32) {
-        self.events.insert((at, self.event_serial), (kind, value));
+        self.schedule(at, HostEvent::Word(kind, value));
+    }
+    /// Schedule the arrival of an Ethernet frame for when `mtime` reaches `at`. Unlike `net_receive` between
+    /// two runs, the frame also competes with the other interrupts of that very instant.
+    pub fn net_receive_at(&mut self, at: u64, frame: Vec<u8>) {
+        self.schedule(at, HostEvent::Frame(frame));
+    }
+    fn schedule(&mut self, at: u64, event: HostEvent) {
+        self.events.insert((at, self.event_serial), event);
         self.event_serial += 1;
         self.dirty = true;
     }
@@ -513,9 +527,12 @@ impl Machine {
                 break;
             }
             match e.remove() {
-                (EVENT_INPUT, v) => self.input.push(v),
-                (EVENT_UART, v) => self.uart.receive(v as u8),
-                _ => {}
+                HostEvent::Word(EVENT_INPUT, v) => self.input.push(v),
+                HostEvent::Word(EVENT_UART, v) => self.uart.receive(v as u8),
+                HostEvent::Word(..) => {}
+                HostEvent::Frame(f) => {
+                    self.net.receive(f);
+                }
             }
         }
         self.fb.sync(now);
