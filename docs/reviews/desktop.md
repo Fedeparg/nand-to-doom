@@ -36,7 +36,7 @@ commit of its own, with a test that was seen failing on the sources before it. T
 | HIGH, data loss | "Delete a?" deleted what was chosen in the list when the answer came, not `a`; "Rename" and "Copy" too | files_asked_about |
 | HIGH, data loss | when the new file could not be made (full disk, too many open files) saving fell back to the old one, and emptied it first | unit save |
 | HIGH, data loss | a file that another program had changed, or that "Save as" found in its way, was replaced without a question | editor_and_other_programs, unit save |
-| HIGH, data loss | changes were lost without a word when the desktop ended, the terminal of `edit` was closed or the memory ran out. They now go to `NAME.rescue~` (`unnamed.rescue~`), and the editor says so when it opens NAME | rescued_texts |
+| HIGH, data loss | changes were lost without a word when the desktop ended, the terminal of `edit` was closed or the memory ran out. They now go to `NAME.rescue~` (`unnamed.rescue~`), and the editor says so when it opens NAME | rescued_texts (the case of the memory was only read) |
 | MEDIUM, data loss | a path of 256 letters or more was cut, and another file written | unit save |
 | MEDIUM | "Save as" quit the editor if a question about quitting had been given up before | editor_and_other_programs |
 
@@ -84,6 +84,7 @@ Window server:
 Editors:
 - Other programs' changes are noticed by inode, size and time, and times have whole seconds: a change that keeps all three is missed. So is
   one in the moment between the question and the writing.
+- Where no new file may be made next to the old one (EACCES, EPERM) saving still writes into the old one, and a full disk then loses it.
 - A rescue file replaces the one before it. A `NAME.new~` of the user's own is overwritten by saving.
 - `kill -9` and a crash still lose the changes: nothing is written while typing.
 - After a "Save as" that failed the document keeps the new name. Backspace over broken UTF-8 deletes the whole run of stray bytes (undo
