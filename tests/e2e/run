@@ -242,4 +242,5 @@ def main():
     return 0
 
 
-sys.exit(main())
+if __name__ == "__main__":  # tests/e2e/doom imports this file
+    sys.exit(main())

@@ -12,8 +12,7 @@ tdir=${N2D_TDIR:-build/target}        # what the toolchain in use has built
 rm -rf "$out.tmp"
 mkdir -p "$out.tmp"
 cp -r web/dist/. "$out.tmp/"
-cp $tdir/rom.bin "$out.tmp/"
-build/host/bin/mkdisk -k $tdir/kernel.elf -s 16 -o "$out.tmp/disk.img"
+cp "$tdir/rom.bin" "$out.tmp/"
 
 # The root file system: a disk with /bin/init is the kernel's root (kernel/main.c). The programs
 # are the throw-away set in user/mini until a real userland replaces them here.
@@ -25,6 +24,17 @@ for p in init sh echo cat ls hello ktest ttytest intest; do
 done
 install -m 755 kernel/initrd/script.sh "$tree/bin/script"
 install -m 644 kernel/initrd/motd kernel/initrd/hello.sh "$tree/etc/"
+# Doom, where `make -C ports/doom install` has put it
+staged=$tdir/root
+if [ -f "$staged/bin/doom" ] && ! [ "$tree" -ef "$staged" ]; then
+    mkdir -p "$tree/usr/share"
+    cp "$staged/bin/doom" "$tree/bin/"
+    cp -r "$staged/usr/share/doom" "$tree/usr/share/"
+fi
+
+# In MiB: the tree and a quarter more, plus room for the kernel and the user's files.
+mib=$(du -sm --apparent-size "$tree" | cut -f1)
+build/host/bin/mkdisk -k "$tdir/kernel.elf" -s $((mib + mib / 4 + 15)) -o "$out.tmp/disk.img"
 build/fs/bin/mkfs.n2fs -d "$tree" "$out.tmp/disk.img"
 build/fs/bin/fsck.n2fs "$out.tmp/disk.img"
 size=$(stat -c %s "$out.tmp/disk.img")

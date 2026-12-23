@@ -13,7 +13,7 @@ use std::process::exit;
 use std::sync::Arc;
 
 const RAM: u32 = 16 << 20;
-const TIMEBASE: u32 = 50_000_000;
+const TIMEBASE: u32 = 100_000_000;
 
 struct Outcome {
     status: Status,

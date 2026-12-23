@@ -7,7 +7,7 @@ window.addEventListener("unhandledrejection", (e) => { document.getElementById("
 // Raw interpreter speed, without the page around it.
 import { Machine } from "./js/machine.js";
 const main = async () => {
-const m = await Machine.load("n2d_emu.wasm", { ram: 16 << 20, timebase: 50000000, deterministic: true });
+const m = await Machine.load("n2d_emu.wasm", { ram: 16 << 20, timebase: 100000000, deterministic: true });
 m.loadElf(new Uint8Array(await (await fetch("spin.elf")).arrayBuffer()));
 const CHUNK = 5000000;
 m.run(CHUNK * 20); // let the JIT settle

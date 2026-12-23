@@ -40,7 +40,7 @@ GAME := dummy am_map doomdef doomstat dstrings d_event d_items d_iwad d_loop d_m
 	p_sight p_spec p_switch p_telept p_tick p_user r_bsp r_data r_draw r_main r_plane r_segs r_sky \
 	r_things sha1 sounds statdump st_lib st_stuff s_sound tables v_video wi_stuff w_checksum w_file \
 	w_main w_wad z_zone w_file_stdc i_input i_video doomgeneric
-GLUE := n2d_check n2d_sound
+GLUE := n2d_check n2d_sound n2d_music
 PATCHES := $(sort $(wildcard patches/*.patch))
 HDRS := $(wildcard *.h include/*.h)
 
@@ -114,12 +114,17 @@ $(TOBJ)/%.o: %.c $(SRC)/.stamp $(HDRS) $(TC_DEPS) | $(TOBJ)
 	$(CC) $(WARN) $(TFLAGS) -isystem $(SRC) -c $< -o $@
 
 # ---- for the image builders ----
+ifeq ($(wildcard $(WAD)),)
+install:
+	@echo "SKIP doom: no game data at $(WAD) (tools/third_party/fetch freedoom)"
+else
 install: target
 	mkdir -p $(ROOTFS)/bin $(ROOTFS)/home $(ROOTFS)/usr/share/doom
 	cp $(TOBJ)/doom $(ROOTFS)/bin/doom
 	cp $(WAD) $(ROOTFS)/usr/share/doom/$(notdir $(WAD))
 	cp $(THIRD_PARTY)/freedoom/COPYING.txt $(ROOTFS)/usr/share/doom/COPYING.freedoom
 	cp $(THIRD_PARTY)/doomgeneric/LICENSE $(ROOTFS)/usr/share/doom/COPYING.doom
+endif
 
 # ---- tests ----
 RUN := N2D_TDIR=$(TDIR) N2D_EMU=$(abspath $(EMU)) N2D_THIRD_PARTY=$(THIRD_PARTY) $(TOP)/tests/doom/run
@@ -127,7 +132,11 @@ ifeq ($(wildcard $(EMU)),)
 check test: all
 	@echo "SKIP doom tests: no emulator at $(EMU)"
 else
-check: all
+MUSICTEST := $(HOBJ)/music-test
+$(MUSICTEST): $(TOP)/tests/doom/music.c n2d_music.c n2d_music.h | $(HOBJ)
+	$(HOSTCC) $(WARN) -O2 -g -fsanitize=address,undefined -fno-sanitize-recover=all $(filter %.c,$^) -lm -o $@
+check: all $(MUSICTEST)
+	$(MUSICTEST) $(WAD)
 	$(RUN) --user --demos 4
 test: all
 	$(MAKE) -C $(TOP)/kernel all
