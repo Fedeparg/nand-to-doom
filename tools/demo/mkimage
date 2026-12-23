@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Assemble the self-contained static demo site from what `make image` has built (run that, not
 # this):  mkimage [OUTDIR]   (default build/demo)
-# OUTDIR gets the page, n2d_emu.wasm, rom.bin and disk.img (boot header, kernel with its initrd,
-# file-system region).
+# OUTDIR gets the page, n2d_emu.wasm, rom.bin and disk.img (boot header, kernel, and an
+# n2fs root file system).
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$root"
@@ -13,10 +13,19 @@ mkdir -p "$out.tmp"
 cp -r web/dist/. "$out.tmp/"
 cp build/target/rom.bin "$out.tmp/"
 build/host/bin/mkdisk -k build/target/kernel.elf -s 16 -o "$out.tmp/disk.img"
-# Once the file system is in the tree, format its region (the kernel mounts it on /mnt).
-if [ -f fs/Makefile ]; then
-    build/fs/bin/mkfs.n2fs "$out.tmp/disk.img"
-fi
+
+# The root file system: a disk with /bin/init is the kernel's root (kernel/main.c). The programs
+# are the throw-away set in user/mini until a real userland replaces them here.
+tree=build/demo-root
+rm -rf "$tree"
+mkdir -p "$tree/bin" "$tree/etc" "$tree/home" "$tree/tmp"
+for p in init sh echo cat ls hello ktest ttytest intest; do
+    install -m 755 "build/target/mini/$p" "$tree/bin/$p"
+done
+install -m 755 kernel/initrd/script.sh "$tree/bin/script"
+install -m 644 kernel/initrd/motd kernel/initrd/hello.sh "$tree/etc/"
+build/fs/bin/mkfs.n2fs -d "$tree" "$out.tmp/disk.img"
+build/fs/bin/fsck.n2fs "$out.tmp/disk.img"
 size=$(stat -c %s "$out.tmp/disk.img")
 [ $((size % 512)) -eq 0 ] || { echo "mkimage: disk size $size is not a multiple of 512" >&2; exit 1; }
 rm -rf "$out"

@@ -29,7 +29,7 @@ test: check
 image:
 	$(MAKE) -C kernel all
 	$(MAKE) -C web all
-	$(if $(wildcard fs/Makefile),$(MAKE) -C fs all)
+	$(MAKE) -C fs all
 	cargo build --release -p n2d-emu
 	tools/demo/mkimage $(DEMO)
 

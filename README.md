@@ -19,13 +19,14 @@ The commission (in Spanish): [`docs/BRIEF.md`](docs/BRIEF.md). Interfaces betwee
  Doom (third-party code + our adaptation layer)                       planned
  Desktop: windows, terminal, editor, browser          desktop/        planned
  User programs, shell                                 user/           throw-away set (user/mini)
- C library, runtime                                   libc/           libc/rt done, libc in progress
- Kernel: processes, virtual memory, VFS, tty          kernel/, rom/   works (fs/, net/ in progress)
- C compiler, preprocessor, assembler, linker          cc/             assembler and linker done
+ C library, runtime                                   libc/           works (libm in progress)
+ Kernel: processes, virtual memory, VFS, tty          kernel/, rom/   works
+ File system (journaled), network stack               fs/, net/       fs works, net in progress
+ C compiler, preprocessor, assembler, linker          cc/             compiler in progress, rest works
  ------------------------------ RV32IMA + Sv32 + devices (docs/contracts/MACHINE.md) -----------
  Fast emulator, native and WebAssembly                crates/emu      works   <- what you play on
  Chip, written in our HDL                             rtl/            in progress
- HDL: elaboration to gates, simulators                crates/hdl      in progress
+ HDL: elaboration to gates, simulators                crates/hdl      works
  NAND gates
 ```
 
@@ -38,8 +39,8 @@ is never passed off as the other.
  +------------------------------------------+
  | web/: console pane, canvas, input, audio |<-- n2d_emu.wasm (crates/emu)
  |            C ABI (docs/contracts/WASM.md)|<-- rom.bin      (rom/)
- |   emulator:  ROM -> disk -> kernel -> sh |<-- disk.img     (boot header + kernel ELF with
- +------------------------------------------+                  its initrd + file-system region)
+ |   emulator:  ROM -> disk -> kernel -> sh |<-- disk.img     (boot header + kernel ELF +
+ +------------------------------------------+                  n2fs root file system)
 ```
 
 ## Run the demo

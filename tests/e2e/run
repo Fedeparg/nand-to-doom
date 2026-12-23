@@ -82,6 +82,8 @@ def step(name):
 
 def boot(page):
     page.expect("the shell prompt", f"{CONSOLE}.includes('init: starting /bin/sh') && {CONSOLE}.endsWith('$ ')", 60)
+    if not page.js(f"{CONSOLE}.includes('root: disk')"):
+        raise Failure("the kernel did not take the disk as its root")
     if page.js('document.getElementById("status").dataset.state') != "running":
         raise Failure("the status is not 'running'")
     if not page.js('document.getElementById("display").hidden'):
@@ -105,6 +107,12 @@ def scenario(page, url):
         if not re.search(rf"^- +[1-9]\d* {name}$", got, re.M):
             raise Failure(f"ls /bin: no line for {name} in {got!r}")
     step("ls /bin")
+
+    page.command("echo on-disk > /home/note")
+    got = page.command("cat /home/note")
+    if got != "cat /home/note\non-disk\n$ ":
+        raise Failure(f"disk write and read back: got {got!r}")
+    step("a file written to the disk reads back")
 
     mark = len(page.js(CONSOLE))
     page.type("echo typo")
