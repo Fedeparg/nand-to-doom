@@ -9,6 +9,8 @@ struct sockaddr {
     char sa_data[14];
 };
 #define AF_UNSPEC 0
+#define AF_LOCAL N2D_AF_LOCAL
+#define AF_UNIX N2D_AF_LOCAL
 #define AF_INET N2D_AF_INET
 #define PF_INET N2D_AF_INET
 #define SOCK_STREAM N2D_SOCK_STREAM

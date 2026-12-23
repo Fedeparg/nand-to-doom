@@ -1,12 +1,14 @@
 //! The built-in web server: a few pages for the guest's browser, one request per connection.
 use super::tcp::Flow;
 
-const PAGES: [(&str, &str, &[u8]); 6] = [
+const PAGES: [(&str, &str, &[u8]); 8] = [
     ("/", "text/html", include_bytes!("www/index.html")),
     ("/index.html", "text/html", include_bytes!("www/index.html")),
     ("/machine.html", "text/html", include_bytes!("www/machine.html")),
     ("/network.html", "text/html", include_bytes!("www/network.html")),
     ("/elements.html", "text/html", include_bytes!("www/elements.html")),
+    ("/pictures.html", "text/html", include_bytes!("www/pictures.html")),
+    ("/nand.png", "image/png", include_bytes!("www/nand.png")),
     ("/hello.txt", "text/plain", include_bytes!("www/hello.txt")),
 ];
 

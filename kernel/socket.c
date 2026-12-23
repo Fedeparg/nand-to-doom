@@ -1,4 +1,4 @@
-/* Socket system calls: descriptors, user copies and blocking, on top of
+/* Socket system calls. AF_LOCAL goes to local.c. AF_INET: descriptors, user copies and blocking, on top of
  * whatever stack registered itself. Without one every call is -ENOSYS. */
 #include "net_if.h"
 #include "proc.h"
@@ -24,6 +24,12 @@ static int get_sock(u32 fd, struct file **f)
     *f = fd_get(fd);
     if (!*f) return -N2D_EBADF;
     return (*f)->ops == &sock_ops ? 0 : -N2D_ENOTSOCK;
+}
+
+static struct file *get_local(u32 fd)
+{
+    struct file *f = fd_get(fd);
+    return f && is_local(f) ? f : NULL;
 }
 
 static int get_addr(u32 uaddr, u32 len, struct n2d_sockaddr_in *a)
@@ -66,6 +72,7 @@ int sys_socket_k(u32 domain, u32 type, u32 proto)
     int r;
 
     (void)proto;
+    if (domain == N2D_AF_LOCAL) return local_socket(type);
     if (!net) return -N2D_ENOSYS;
     if (domain != N2D_AF_INET) return -N2D_EAFNOSUPPORT;
     if (type != N2D_SOCK_STREAM && type != N2D_SOCK_DGRAM) return -N2D_EPROTONOSUPPORT;
@@ -77,7 +84,9 @@ int sys_bind_k(u32 fd, u32 uaddr, u32 len)
 {
     struct file *f;
     struct n2d_sockaddr_in a;
-    int r = get_sock(fd, &f);
+    int r;
+    if ((f = get_local(fd)) != NULL) return local_bind(f, uaddr, len);
+    r = get_sock(fd, &f);
     if (r == 0) r = get_addr(uaddr, len, &a);
     return r < 0 ? r : net->bind(f->priv, &a);
 }
@@ -85,7 +94,9 @@ int sys_bind_k(u32 fd, u32 uaddr, u32 len)
 int sys_listen_k(u32 fd, int backlog)
 {
     struct file *f;
-    int r = get_sock(fd, &f);
+    int r;
+    if ((f = get_local(fd)) != NULL) return local_listen(f, backlog);
+    r = get_sock(fd, &f);
     return r < 0 ? r : net->listen(f->priv, backlog);
 }
 
@@ -94,8 +105,10 @@ int sys_accept_k(u32 fd, u32 uaddr, u32 ulen)
     struct file *f;
     struct ksock *s;
     struct n2d_sockaddr_in a;
-    int r = get_sock(fd, &f), nfd;
+    int r, nfd;
 
+    if ((f = get_local(fd)) != NULL) return local_accept(f);
+    r = get_sock(fd, &f);
     if (r < 0) return r;
     memset(&a, 0, sizeof a);
     while ((r = net->accept(f->priv, &s, &a)) == -N2D_EAGAIN) {
@@ -118,8 +131,10 @@ int sys_connect_k(u32 fd, u32 uaddr, u32 len)
 {
     struct file *f;
     struct n2d_sockaddr_in a;
-    int r = get_sock(fd, &f);
+    int r;
 
+    if ((f = get_local(fd)) != NULL) return local_connect(f, uaddr, len);
+    r = get_sock(fd, &f);
     if (r == 0) r = get_addr(uaddr, len, &a);
     if (r < 0) return r;
     while ((r = net->connect(f->priv, &a)) == -N2D_EAGAIN) {
@@ -191,8 +206,10 @@ int sys_sendto_k(u32 fd, u32 ubuf, u32 n, u32 flags, u32 uaddr, u32 len)
 {
     struct file *f;
     struct n2d_sockaddr_in a;
-    int r = get_sock(fd, &f);
+    int r;
 
+    if (!flags && !uaddr && get_local(fd)) return sys_write_k(fd, ubuf, n);
+    r = get_sock(fd, &f);
     if (r == 0 && flags) r = -N2D_EINVAL;
     if (r == 0 && uaddr) r = get_addr(uaddr, len, &a);
     return r < 0 ? r : do_send(f, ubuf, n, uaddr ? &a : NULL);
@@ -202,8 +219,10 @@ int sys_recvfrom_k(u32 fd, u32 ubuf, u32 n, u32 flags, u32 uaddr, u32 ulen)
 {
     struct file *f;
     struct n2d_sockaddr_in a;
-    int r = get_sock(fd, &f), e;
+    int r, e;
 
+    if (!flags && !uaddr && get_local(fd)) return sys_read_k(fd, ubuf, n);
+    r = get_sock(fd, &f);
     if (r == 0 && flags) r = -N2D_EINVAL;
     if (r < 0) return r;
     memset(&a, 0, sizeof a);
