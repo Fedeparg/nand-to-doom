@@ -23,6 +23,16 @@ static void enqueue(struct sim *s, struct frame *f)
     *pp = f;
 }
 
+static uint64_t mix(uint64_t h, uint64_t v) { return (h ^ v) * 0x100000001b3u; }    /* FNV-1a, by the word */
+
+static void trace(struct sim *s, int from, const uint8_t *f, uint32_t len)
+{
+    uint64_t h = mix(mix(mix(*s->trace, s->now), (uint64_t)from), len);
+    uint32_t i;
+    for (i = 0; i < len; i++) h = mix(h, f[i]);
+    *s->trace = h;
+}
+
 void sim_send(struct sim *s, int from, const void *data, uint32_t len)
 {
     const struct link_cfg *l = &s->link;
@@ -31,6 +41,7 @@ void sim_send(struct sim *s, int from, const void *data, uint32_t len)
     uint32_t start = s->now;
 
     s->sent++;
+    if (s->trace) trace(s, from, data, len);
     if (len < 14 || len > 1514) {
         CHECK(!"frame length");
         return;

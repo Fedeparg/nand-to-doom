@@ -2,6 +2,7 @@
  *   test              everything, with fixed seeds
  *   test quick        the same with smaller transfers
  *   test random SEED COUNT    randomised transfers and closes over random links
+ *   test bench        a table of transfer times against loss and round trip; judges nothing
  * Prints "not ok" lines for failures; exit status 0 = none. */
 #include "sim.h"
 #include <string.h>
@@ -95,6 +96,10 @@ static int make_pair(struct sim *s, uint16_t port, struct n2net_sock **a, struct
     return 1;
 }
 
+static uint32_t took;           /* the last transfer(), from the SYN to both ends of file, ms */
+static uint64_t *trace;         /* for sim.trace of the next ones */
+static int silent;
+
 static int transfer(uint64_t seed, const struct link_cfg *l, const struct n2net_config *c,
                     uint32_t ab, uint32_t ba, unsigned alloc_fail, struct n2net_stats *st)
 {
@@ -104,6 +109,7 @@ static int transfer(uint64_t seed, const struct link_cfg *l, const struct n2net_
     int ok = 0, was, up;
 
     sim_two(&s, seed, l, c);
+    s.trace = trace;
     memset(&a, 0, sizeof a);
     memset(&b, 0, sizeof b);
     start = s.now;
@@ -126,6 +132,7 @@ static int transfer(uint64_t seed, const struct link_cfg *l, const struct n2net_
         do {
             while (app_pump(&s, &a) | app_pump(&s, &b)) {}
         } while (!(a.eof && b.eof) && !a.err && !b.err && sim_step(&s, end));
+        took = s.now - start;
         s.h[0].alloc_fail = s.h[1].alloc_fail = 0;
         ok = a.eof && b.eof && !a.err && !b.err && !a.bad && !b.bad && a.rx == ba && b.rx == ab;
         if (!ok)
@@ -141,7 +148,7 @@ static int transfer(uint64_t seed, const struct link_cfg *l, const struct n2net_
         printf("  seed %lu: no connection\n", (unsigned long)seed);
     }
     if (st) *st = *n2net_get_stats(s.h[0].n);
-    if (st && ok)
+    if (st && ok && !silent)
         printf("  loss %4.1f%% dup %4.1f%% reorder %4.1f%% corrupt %4.1f%%: %8u + %8u bytes in %7.1f s of simulated time,"
                " %u retransmits (%u fast), %u timeouts\n",
                l->loss / 10.0, l->dup / 10.0, l->reorder / 10.0, l->corrupt / 10.0, ab, ba, (s.now - start - 1500000) / 1000.0,
@@ -807,7 +814,9 @@ static void peer_tap(struct sim *s, const uint8_t *f, uint32_t len)
     }
 }
 
-static void raw_ip(struct sim *s, uint32_t src, uint32_t dst, uint32_t proto, const uint8_t *l4, uint32_t len)
+/* The len bytes at offset off of what the datagram carries; more = not the last ones. */
+static void raw_frag(struct sim *s, uint32_t src, uint32_t dst, uint32_t proto, uint32_t id, uint32_t off, int more,
+                     const uint8_t *l4, uint32_t len)
 {
     uint8_t f[1514];
     memcpy(f, src == 0 ? "\377\377\377\377\377\377" : "\2\0\0\0\0\1", 6);
@@ -817,6 +826,8 @@ static void raw_ip(struct sim *s, uint32_t src, uint32_t dst, uint32_t proto, co
     memset(f + 14, 0, 20);
     f[14] = 0x45;
     put16(f + 16, 20 + len);
+    put16(f + 18, id);
+    put16(f + 20, off / 8 | (more ? 0x2000u : 0));
     f[22] = 64;
     f[23] = (uint8_t)proto;
     put32(f + 26, src);
@@ -824,6 +835,22 @@ static void raw_ip(struct sim *s, uint32_t src, uint32_t dst, uint32_t proto, co
     put16(f + 24, n2n_fold(n2n_sum(0, f + 14, 20)));
     memcpy(f + 34, l4, len);
     sim_send(s, 1, f, 34 + len);
+}
+
+static void raw_ip(struct sim *s, uint32_t src, uint32_t dst, uint32_t proto, const uint8_t *l4, uint32_t len)
+{
+    raw_frag(s, src, dst, proto, 0, 0, 0, l4, len);
+}
+
+/* One IP datagram of len bytes after the header, from 10.0.0.2 in pieces of at most `piece`
+ * bytes (a multiple of 8), in order. */
+static void raw_pieces(struct sim *s, uint32_t proto, uint32_t id, const uint8_t *l4, uint32_t len, uint32_t piece)
+{
+    uint32_t off, c;
+    for (off = 0; off < len; off += c) {
+        c = min32(piece, len - off);
+        raw_frag(s, IP_B, IP_A, proto, id, off, off + c < len, l4 + off, c);
+    }
 }
 
 #define FIN 1u
@@ -1621,6 +1648,93 @@ static void t_address_change(void)
     sim_free(&s);
 }
 
+/* ================================================================ bench */
+
+static int by_value(const void *a, const void *b)
+{
+    uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;
+    return x < y ? -1 : x > y;
+}
+
+static void bench_fragments(uint32_t size, uint32_t piece, unsigned loss)
+{
+    enum { COUNT = 200 };
+    static uint8_t d[65535], in[65535];
+    struct link_cfg l = { 0 };
+    struct sim s;
+    struct n2net_sock *a = peer_setup(&s, NULL), *u;
+    uint32_t i, got = 0;
+
+    n2net_close(a);
+    EQ(n2net_open(s.h[0].n, N2NET_DGRAM, &u), 0);
+    EQ(n2net_bind(u, 0, 7), 0);
+    l.loss = loss;
+    l.delay_ms = 1;
+    s.link = l;
+    for (i = 0; i < size; i++) d[8 + i] = pattern(size, i);
+    put16(d, 9);
+    put16(d + 2, 7);
+    put16(d + 4, 8 + size);
+    put16(d + 6, n2n_fold(n2n_sum(n2n_pseudo(IP_B, IP_A, PROTO_UDP, 8 + size), d, 8 + size)));
+    for (i = 0; i < COUNT; i++) {
+        raw_pieces(&s, PROTO_UDP, i, d, 8 + size, piece);
+        sim_run(&s, 10);
+        while (n2net_recvfrom(u, in, sizeof in, NULL, NULL) == (int)size) got += memcmp(in, d + 8, size) == 0;
+    }
+    printf("  UDP %5u bytes in pieces of %4u, loss %4.1f%% of the pieces: %3u of %u datagrams delivered\n", size, piece,
+           loss / 10.0, got, COUNT);
+    n2net_close(u);
+    sim_free(&s);
+}
+
+static void bench(void)
+{
+    enum { SEEDS = 20 };
+    static const unsigned rtts[] = { 10, 40, 100 }, loss[] = { 0, 1, 10, 30, 50, 100 };
+    struct n2net_stats st;
+    uint64_t hash = 0xcbf29ce484222325u;
+    unsigned i, j, k;
+
+    test_name = "bench";
+    silent = 1;
+    printf("1 MiB one way, median of %d seeds (quartiles); counters: mean of the sender\n", SEEDS);
+    printf("  RTT ms  loss %%    time s                  KB/s  retransmits   fast  timeouts\n");
+    for (i = 0; i < sizeof rtts / sizeof *rtts; i++) {
+        for (j = 0; j < sizeof loss / sizeof *loss; j++) {
+            struct link_cfg l = { 0 };
+            uint32_t ms[SEEDS], rx = 0, fast = 0, to = 0;
+            l.loss = loss[j];
+            l.delay_ms = rtts[i] / 2;
+            for (k = 0; k < SEEDS; k++) {
+                CHECK(transfer(9000 + k, &l, NULL, 1u << 20, 0, 0, &st));
+                ms[k] = took;
+                rx += st.tcp_retransmits;
+                fast += st.tcp_fast_retransmits;
+                to += st.tcp_timeouts;
+            }
+            qsort(ms, SEEDS, sizeof *ms, by_value);
+            printf("  %6u  %6.1f  %7.2f (%6.2f..%6.2f)  %6.0f  %11.1f  %5.1f  %8.1f\n", rtts[i], loss[j] / 10.0,
+                   (ms[SEEDS / 2 - 1] + ms[SEEDS / 2]) / 2000.0, ms[SEEDS / 4] / 1000.0, ms[SEEDS * 3 / 4] / 1000.0,
+                   (1u << 20) / 1024.0 / ((ms[SEEDS / 2 - 1] + ms[SEEDS / 2]) / 2000.0), rx / (double)SEEDS,
+                   fast / (double)SEEDS, to / (double)SEEDS);
+        }
+    }
+    trace = &hash;
+    for (i = 0; i < 2; i++) {
+        struct link_cfg l = { 0 };
+        l.delay_ms = 5 + 15 * i;
+        CHECK(transfer(1 + i, &l, NULL, 1u << 20, i << 20, 0, &st));
+    }
+    trace = NULL;
+    printf("every frame of two clean transfers, hashed: %016llx\n", (unsigned long long)hash);
+    bench_fragments(1000, 1480, 0);
+    bench_fragments(1473, 1480, 0);
+    bench_fragments(4000, 1480, 0);
+    bench_fragments(4000, 1480, 30);
+    bench_fragments(65507, 1480, 0);
+    bench_fragments(65507, 552, 0);
+}
+
 /* ================================================================ random */
 
 static void random_mode(uint64_t seed, unsigned count)
@@ -1679,6 +1793,8 @@ int main(int argc, char **argv)
     setvbuf(stdout, NULL, _IOLBF, 0);
     if (argc == 4 && strcmp(argv[1], "random") == 0) {
         random_mode(strtoull(argv[2], NULL, 0), (unsigned)atoi(argv[3]));
+    } else if (argc == 2 && strcmp(argv[1], "bench") == 0) {
+        bench();
     } else {
         quick = argc > 1 && strcmp(argv[1], "quick") == 0;
         for (i = 0; i < sizeof tests / sizeof *tests; i++) {

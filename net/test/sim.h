@@ -43,6 +43,7 @@ struct sim {
     /* if set, sees frames for a host without a stack (h[i].n == NULL) */
     void (*tap)(struct sim *s, const uint8_t *f, uint32_t len);
     void *tap_ctx;
+    uint64_t *trace;                        /* if set, a running hash of (time, sender, frame) of everything sent */
 };
 
 #define IP_A N2NET_IP(10, 0, 0, 1)
