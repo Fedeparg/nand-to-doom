@@ -30,6 +30,7 @@ image:
 	$(MAKE) -C kernel all
 	$(MAKE) -C web all
 	$(MAKE) -C fs all
+	$(MAKE) -C user all
 	cargo build --release -p n2d-emu
 	tools/demo/mkimage $(DEMO)
 

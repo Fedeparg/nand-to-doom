@@ -25,7 +25,7 @@ from chrome import Chrome  # noqa: E402
 TOTAL = 240  # seconds for the whole run
 OUT = os.path.join(ROOT, "build/e2e")
 CONSOLE = 'document.getElementById("console").textContent'
-PROMPT = "\n$ "
+PROMPT = "/home $ "     # the login shell of /etc/profile, where init starts it
 
 
 class Failure(Exception):
@@ -61,7 +61,7 @@ class Page:
         """Type a shell line; return what the console shows from its echo to the next prompt."""
         mark = len(self.js(CONSOLE))
         self.type(line + "\n")
-        done = f"{CONSOLE}.slice({mark}).includes({json.dumps(PROMPT)}) && {CONSOLE}.endsWith('$ ')"
+        done = f"{CONSOLE}.slice({mark}).includes({json.dumps(chr(10) + PROMPT)}) && {CONSOLE}.endsWith({json.dumps(PROMPT)})"
         self.expect(f"the prompt after {line!r}", done, timeout)
         return self.js(f"{CONSOLE}.slice({mark})")
 
@@ -81,7 +81,8 @@ def step(name):
 
 
 def boot(page):
-    page.expect("the shell prompt", f"{CONSOLE}.includes('init: starting /bin/sh') && {CONSOLE}.endsWith('$ ')", 60)
+    page.expect("the shell prompt",
+                f"{CONSOLE}.includes('init: starting /bin/sh') && {CONSOLE}.endsWith({json.dumps(PROMPT)})", 60)
     if not page.js(f"{CONSOLE}.includes('root: disk')"):
         raise Failure("the kernel did not take the disk as its root")
     if page.js('document.getElementById("status").dataset.state') != "running":
@@ -98,19 +99,19 @@ def scenario(page, url):
     step("boot to the shell prompt")
 
     got = page.command("echo hello-from-browser")
-    if got != "echo hello-from-browser\nhello-from-browser\n$ ":
+    if got != "echo hello-from-browser\nhello-from-browser\n" + PROMPT:
         raise Failure(f"echo: got {got!r}")
     step("echo hello-from-browser")
 
-    got = page.command("ls /bin")
+    got = page.command("ls -l /bin")
     for name in ("cat", "echo", "init", "ls", "sh"):
-        if not re.search(rf"^- +[1-9]\d* {name}$", got, re.M):
+        if not re.search(rf"^-rwxr-xr-x +\d+ +\d+ +\d+ +[1-9]\d* .* {name}$", got, re.M):
             raise Failure(f"ls /bin: no line for {name} in {got!r}")
     step("ls /bin")
 
     page.command("echo on-disk > /home/note")
     got = page.command("cat /home/note")
-    if got != "cat /home/note\non-disk\n$ ":
+    if got != "cat /home/note\non-disk\n" + PROMPT:
         raise Failure(f"disk write and read back: got {got!r}")
     step("a file written to the disk reads back")
 
@@ -163,7 +164,7 @@ def scenario(page, url):
     page.key("a", "KeyA", 65, "a")
     page.expect("the A key in the guest", events("01000004"), 10)
     page.key("Escape", "Escape", 27)
-    page.expect("intest to end", f"{CONSOLE}.slice({mark}).includes('intest: done') && {CONSOLE}.endsWith('$ ')", 10)
+    page.expect("intest to end", f"{CONSOLE}.slice({mark}).includes('intest: done') && {CONSOLE}.endsWith({json.dumps(PROMPT)})", 10)
     step("keyboard events reach the guest from the canvas")
     page.chrome.screenshot(os.path.join(OUT, "screen.png"))
 
