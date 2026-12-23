@@ -457,10 +457,60 @@ static int bf_mtype(struct member *m)
     return m->unit == 1 ? MT_U8 : m->unit == 2 ? MT_U16 : m->unit == 4 ? MT_I32 : MT_I64;
 }
 
+static int bf_itype(const struct member *m)
+{
+    return m->unit > 4 ? IT_I64 : IT_I32;
+}
+
+/* The bytes a bit-field lives in, as one unsigned value. Units of 3, 5, 6 and 7 bytes (the
+ * end of a packed record) go in pieces: nothing outside the record is touched. */
+static int bf_load(struct addr *a, struct member *m)
+{
+    int it = bf_itype(m), v = -1, p, c;
+    uint32_t off = 0, n = m->unit, sz;
+
+    if (!(n & (n - 1)))
+        return load_mem(a, 0, bf_mtype(m));
+    for (; n; n -= sz, off += sz) {
+        sz = n >= 4 ? 4 : n >= 2 ? 2 : 1;
+        p = load_mem(a, off, sz == 4 ? MT_I32 : sz == 2 ? MT_U16 : MT_U8);
+        if (it == IT_I64)
+            p = widen(p, 1);
+        if (off) {
+            c = gen_const(IT_I32, off * 8);
+            p = binop(IR_SHL, it, p, c);
+        }
+        v = v < 0 ? p : binop(IR_OR, it, v, p);
+    }
+    return v;
+}
+
+static void bf_store(struct addr *a, struct member *m, int w)
+{
+    int it = bf_itype(m), p, c;
+    uint32_t off = 0, n = m->unit, sz;
+
+    if (!(n & (n - 1))) {
+        store_mem(a, 0, bf_mtype(m), w);
+        return;
+    }
+    for (; n; n -= sz, off += sz) {
+        sz = n >= 4 ? 4 : n >= 2 ? 2 : 1;
+        p = w;
+        if (off) {
+            c = gen_const(IT_I32, off * 8);
+            p = binop(IR_SHRU, it, p, c);
+        }
+        if (it == IT_I64)
+            p = unop(IR_TRUNC, IT_I32, p);
+        store_mem(a, off, sz == 4 ? MT_I32 : sz == 2 ? MT_U16 : MT_U8, p);
+    }
+}
+
 /* Extract the field from its unit value and convert to the declared type. */
 static int bf_extract(int v, struct member *m, struct type *t)
 {
-    int it = m->unit == 8 ? IT_I64 : IT_I32, bits = it == IT_I64 ? 64 : 32;
+    int it = bf_itype(m), bits = it == IT_I64 ? 64 : 32;
     int uns = is_unsigned(t), left = bits - m->bitoff - m->bitwidth;
     int c;
 
@@ -484,7 +534,7 @@ static int bf_extract(int v, struct member *m, struct type *t)
 static int load_value(struct addr *a, struct type *t)
 {
     if (a->bf)
-        return bf_extract(load_mem(a, 0, bf_mtype(a->bf)), a->bf, t);
+        return bf_extract(bf_load(a, a->bf), a->bf, t);
     return load_mem(a, 0, mtype(t));
 }
 
@@ -499,7 +549,7 @@ static int store_value(struct addr *a, struct type *t, int v, int want)
         store_mem(a, 0, mtype(t), v);
         return v;
     }
-    it = m->unit == 8 ? IT_I64 : IT_I32;
+    it = bf_itype(m);
     mask = ~(uint64_t)0 >> (64 - m->bitwidth);
     w = v;
     if (it == IT_I64 && itype(t) == IT_I32)
@@ -507,7 +557,7 @@ static int store_value(struct addr *a, struct type *t, int v, int want)
     else if (it == IT_I32 && itype(t) == IT_I64)
         w = unop(IR_TRUNC, IT_I32, w);
     if (m->bitwidth == m->unit * 8) {
-        store_mem(a, 0, bf_mtype(m), w);
+        bf_store(a, m, w);
     } else {
         c = gen_const(it, mask);
         w = binop(IR_AND, it, w, c);
@@ -515,11 +565,11 @@ static int store_value(struct addr *a, struct type *t, int v, int want)
             c = gen_const(IT_I32, m->bitoff);
             w = binop(IR_SHL, it, w, c);
         }
-        old = load_mem(a, 0, bf_mtype(m));
+        old = bf_load(a, m);
         c = gen_const(it, ~(mask << m->bitoff));
         old = binop(IR_AND, it, old, c);
         w = binop(IR_OR, it, old, w);
-        store_mem(a, 0, bf_mtype(m), w);
+        bf_store(a, m, w);
     }
     if (want && int_kind(t)->kind != TY_BOOL) {
         int bits = itype(t) == IT_I64 ? 64 : 32;
@@ -1108,6 +1158,8 @@ static int gen_expr(struct node *n)
         v = gen_expr(n->a);
         v = unop(IR_ALLOCA, IT_I32, v);
         fn->has_alloca = 1;
+        if (has_vla)                    /* the level that blocks, labels and jumps go back to keeps this */
+            temp_store(sp_slot, emit_dst(IR_STACKSAVE, IT_I32)->dst);
         break;
     case N_BUILTIN:
         v = gen_builtin(n);

@@ -364,14 +364,24 @@ static void finish(int r)               /* write a spilled result back */
         spill_slot("sw", m->assign[r], m->copy[r], R_T6);
 }
 
-/* Caller-saved registers that keep their value across the call. Calls that were removed
- * after allocation (unreachable code) still have their entries: skip them. */
+/* First entry of m->saves for instruction 'call' or a later one. Calls that were removed
+ * after allocation (unreachable code) still have their entries: those are skipped; an
+ * entry of a call that is still there must never be. */
+static int saves_from(int call)
+{
+    while (next_save < m->nsaves && m->saves[next_save].call < call) {
+        if (m->code[m->saves[next_save].call].op != M_NOP)
+            ice("registers saved around a call that is not where it was");
+        next_save++;
+    }
+    return next_save;
+}
+
+/* Caller-saved registers that keep their value across the call. */
 static void save_for_call(int call, int after)
 {
-    int k = next_save;
+    int k = saves_from(call);
 
-    while (k < m->nsaves && m->saves[k].call < call)
-        k++;
     for (; k < m->nsaves && m->saves[k].call == call; k++)
         if (after)
             spill_slot("lw", m->saves[k].reg, m->saves[k].slot, m->saves[k].reg);
@@ -451,6 +461,8 @@ static void compute(struct mins *i, int rd)
         li(rd, i->imm);
         break;
     case M_MV:                          /* from zero */
+        if (i->rs1 != R_ZERO)
+            ice("register to compute again");
         li(rd, 0);
         break;
     case M_LUI:
@@ -471,10 +483,14 @@ static void compute(struct mins *i, int rd)
         buf_puts(out, ")\n");
         bytes += 8;
         break;
-    default:                            /* M_ADDI: address in the frame */
+    case M_ADDI:                        /* address in the frame */
+        if (i->mode == A_IMM || i->mode == A_LO)
+            ice("register to compute again");
         frame_ref(i->mode, i->slot, i->imm, &base, &off);
         add_far(rd, base, off, rd == base ? R_T6 : rd);
         break;
+    default:                            /* removed, or not something without operands */
+        ice("register to compute again");
     }
 }
 
@@ -573,6 +589,9 @@ static void emit_ins(struct mins *i)
         save_for_call((int)(i - m->code), 1);
         break;
     case M_TAIL:
+        a = saves_from((int)(i - m->code));
+        if (a < m->nsaves && m->saves[a].call == (int)(i - m->code))
+            ice("tail call with registers to load back after it");
         a = i->u.sym ? 0 : src(i->rs1, R_T5);
         if (a == R_S0 || a == R_S1 || (a >= R_S2 && a <= R_S11)) {          /* the frame may take it away */
             mv(R_T5, a);
@@ -619,6 +638,7 @@ static void emit_body(const uint8_t *targeted)
         for (i = m->blocks[b].first; i < m->blocks[b].end; i++)
             emit_ins(&m->code[i]);
     }
+    saves_from(m->ncode);
 }
 
 void emit_function(struct mfunc *mf, struct buf *o)

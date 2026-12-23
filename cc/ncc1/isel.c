@@ -589,9 +589,12 @@ static void sel_ins(struct ins *i, struct block *next)
         put_mv(R_SP, use(i->a));
         break;
     case IR_FRAMEADDR:
-        if (i->imm) {
+        if (i->imm) {                   /* from where the prologue saves ra: a call changes the register */
             m->has_calls = m->uses_ra = 1;
-            put_mv(rd, R_RA);
+            n = put(M_LW);
+            n->rd = rd;
+            n->mode = A_IN;
+            n->imm = 28 - (fn->variadic && fn->va_words < 8 ? 4 * (8 - fn->va_words) : 0);
         } else {
             n = put(M_ADDI);
             n->rd = rd;
@@ -768,4 +771,8 @@ void isel(struct mfunc *mf, struct ir_func *f)
         for (k = 0; k < mb->nsucc; k++)
             mb->succ[k] = ir_succ(b->last, k)->id;
     }
+    /* A block from alloca lies above the arguments passed on the stack, whose size is known now. */
+    for (k = 0; k < m->ncode; k++)
+        if (m->code[k].op == M_ADDI && m->code[k].mode == A_OUT)
+            m->code[k].imm = (int32_t)((m->out_size + 15) & ~15u);
 }
