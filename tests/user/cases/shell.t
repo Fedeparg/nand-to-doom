@@ -310,3 +310,8 @@ set -- ${n-a:b\ c 'd e'}; for i; do echo "[$i]"; done; IFS=:; set -- ${n-a:b\:c}
 f() { echo $#; }; f "${@}"; f "$@"; f x"$@"; f "" "$@"; f "${@}"y; set -- '' ; f "${@}"
 #### tilde-in-assignments
 HOME=/h; a=~:~/b:/c; echo $a; b=x:~; echo $b; PATH2=~; echo $PATH2; echo a:~
+#### exit-trap-subshell
+(trap 'echo bye' 0; /bin/true); echo $?
+(trap 'echo bye' EXIT; /bin/sh -c 'exit 3'); echo $?
+(trap 'echo out' 0; (echo in; /bin/true)); (trap 'echo bye' 0; (/bin/true) >f); cat f
+echo x | (trap 'echo pipe' 0; cat)

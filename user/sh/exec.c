@@ -713,9 +713,10 @@ static int run_simple(struct node *n, int flags)
         }
         restore(&saved);
     } else {
-        pid_t pid = (flags & RUN_EXEC) ? 0 : do_fork();
+        int here = (flags & RUN_EXEC) && !traps[0];      /* an EXIT trap still has to run */
+        pid_t pid = here ? 0 : do_fork();
         if (pid == 0) {
-            if (!(flags & RUN_EXEC))
+            if (!here)
                 child_signals(0);
             if (redirect(n->redirs, NULL))
                 _exit(2);
@@ -957,6 +958,8 @@ int run_node(struct node *n, int flags)
         check = 1;
         break;
     case N_SUBSHELL:
+        if (traps[0])
+            flags &= ~RUN_EXEC;
         pid = (flags & RUN_EXEC) ? 0 : do_fork();
         if (pid == 0) {
             if (!(flags & RUN_EXEC))
