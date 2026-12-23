@@ -1002,7 +1002,7 @@ static void t_fast_retransmit(void)
     struct tseg g;
     struct n2net_sock *a = peer_connect(&s, &g, 1000, 60000, NULL);
     static uint8_t b[14600];
-    uint32_t t = g.sport, una = g.seq, i, now;
+    uint32_t t = g.sport, una = g.seq, i, now, cwnd;
 
     EQ(n2net_send(a, b, sizeof b), sizeof b);
     for (i = 0; i < 3; i++) {                   /* initial window: the default MSS of 536, so 4 */
@@ -1017,17 +1017,87 @@ static void t_fast_retransmit(void)
     for (i = 0; i < 5; i++) CHECK(next_seg(&s, &g, 1));         /* slow start: one more */
     CHECK(!next_seg(&s, &g, 1));
     now = s.now;
-    for (i = 0; i < 2; i++) raw_tcp(&s, t, ACKF, 1001, una, 60000, NULL, 0);
-    CHECK(!next_seg(&s, &g, 1));                /* two duplicates are not enough */
+    cwnd = a->cwnd;
+    EQ(cwnd, 5 * 536);
+    for (i = 0; i < 2; i++) {                   /* two duplicates repeat nothing: each lets a new one out (RFC 3042) */
+        raw_tcp(&s, t, ACKF, 1001, una, 60000, NULL, 0);
+        CHECK(next_seg(&s, &g, 1));
+        EQ(g.seq, una + (5 + i) * 536);
+        EQ(g.len, 536);
+        CHECK(!next_seg(&s, &g, 1));
+        EQ(a->cwnd, cwnd);
+    }
     raw_tcp(&s, t, ACKF, 1001, una, 60000, NULL, 0);
     CHECK(next_seg(&s, &g, 1));
     EQ(g.seq, una);
     EQ(g.len, 536);
+    EQ(a->ssthresh, 5 * 536 / 2);               /* the two extra ones do not count (RFC 5681 3.2) */
+    EQ(a->recover, una + 7 * 536);              /* but recovery lasts until they have arrived too */
+    CHECK(!next_seg(&s, &g, 1));
     CHECK(s.now - now < 10);                    /* long before the timer */
     /* partial ACK: the next hole at once (NewReno) */
     raw_tcp(&s, t, ACKF, 1001, una + 536, 60000, NULL, 0);
     do CHECK(next_seg(&s, &g, 1)); while (g.seq != una + 536 && g.len);
     EQ(g.seq, una + 536);
+    raw_tcp(&s, t, ACKF, 1001, una + 536, 60000, NULL, 0);      /* recovery has its own rule for duplicates */
+    CHECK(!next_seg(&s, &g, 1));
+    CHECK(a->snd_max - a->snd_una <= a->cwnd);
+    n2net_close(a);
+    sim_free(&s);
+}
+
+/* When a duplicate ACK must not let anything new out. */
+static void t_limited_transmit(void)
+{
+    struct sim s;
+    struct tseg g;
+    struct n2net_sock *a;
+    static uint8_t b[14600];
+    uint32_t t, una, i, k;
+
+    for (k = 0; k < 4; k++) {
+        /* k = 0: the peer's window is full; 1: half a segment is left of it; 2: nothing more to send;
+         * 3: the timer has gone back to the first byte */
+        static const uint32_t wnd[] = { 4 * 536, 4 * 536 + 268, 60000, 60000 };
+        a = peer_connect(&s, &g, 1000, wnd[k], NULL);
+        t = g.sport;
+        una = g.seq;
+        i = k == 2 ? 4 * 536 : sizeof b;
+        EQ(n2net_send(a, b, i), i);
+        for (i = 0; i < 4; i++) CHECK(next_seg(&s, &g, 1));
+        CHECK(!next_seg(&s, &g, 1));
+        if (k == 3) {
+            CHECK(next_seg(&s, &g, 5000));
+            EQ(g.seq, una);
+        }
+        for (i = 0; i < 2; i++) {
+            raw_tcp(&s, t, ACKF, 1001, una, wnd[k], NULL, 0);
+            CHECK(!next_seg(&s, &g, 1));
+        }
+        EQ(a->snd_max, una + 4 * 536);
+        n2net_close(a);
+        sim_free(&s);
+    }
+    /* After a timeout no recovery starts until everything sent before it has arrived: two
+     * duplicates let two new segments out, and those that follow, none. */
+    a = peer_connect(&s, &g, 1000, 60000, NULL);
+    t = g.sport;
+    una = g.seq;
+    EQ(n2net_send(a, b, sizeof b), sizeof b);
+    for (i = 0; i < 5; i++) CHECK(next_seg(&s, &g, 5000));
+    EQ(g.seq, una);
+    for (i = 1; i <= 2; i++) {
+        raw_tcp(&s, t, ACKF, 1001, una + i * 536, 60000, NULL, 0);
+        while (next_seg(&s, &g, 1)) {}
+    }
+    EQ(a->snd_nxt, una + 4 * 536);
+    EQ(a->snd_max, una + 4 * 536);
+    for (i = 1; i <= 6; i++) {
+        raw_tcp(&s, t, ACKF, 1001, una + 2 * 536, 60000, NULL, 0);
+        sim_run(&s, 1);
+        EQ(a->snd_max, una + (4 + min32(i, 2)) * 536);
+    }
+    EQ(a->in_recovery, 0);
     n2net_close(a);
     sim_free(&s);
 }
@@ -2516,7 +2586,7 @@ int main(int argc, char **argv)
     static const struct { const char *name; void (*fn)(void); } tests[] = {
 #define T(n) { #n, t_##n }
         T(refused_and_errors), T(listen_accept), T(eof_epipe_poll), T(loopback), T(udp_ping), T(arp),
-        T(rto_backoff), T(fast_retransmit), T(segments_in), T(data_after_fin), T(blind_attacks), T(ack_war), T(blind_ack), T(syn_flood), T(simultaneous),
+        T(rto_backoff), T(fast_retransmit), T(limited_transmit), T(segments_in), T(data_after_fin), T(blind_attacks), T(ack_war), T(blind_ack), T(syn_flood), T(simultaneous),
         T(reset_every_state), T(nagle_sws), T(fin_and_window), T(icmp_and_garbage), T(zero_window), T(dead_peer),
         T(big_echo), T(frag_orders), T(frag_mixed), T(frag_timeout),
         T(frag_consumers), T(frag_no_memory), T(frag_overlap), T(frag_malformed), T(frag_limits), T(frag_transfers),

@@ -170,6 +170,7 @@ struct n2net_sock {
     struct ring snd, rcv;
     uint32_t iss, snd_una, snd_nxt, snd_max, snd_wnd, snd_wl1, snd_wl2, max_wnd;
     uint32_t recover;
+    uint32_t lt_from;           /* snd_max at the first duplicate ACK */
     uint32_t cwnd, ssthresh, mss;
     uint32_t irs, rcv_nxt, rcv_adv;
     struct range ooo[OOO_MAX];
