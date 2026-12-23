@@ -10,6 +10,8 @@ import re
 
 ROOT = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../.."))
 EMU = os.path.join(ROOT, "target/release/n2d-emu")
+# what the default toolchain (or TOOLCHAIN=) builds for the machine, as in mk/toolchain.mk
+TDIR = "build/target" if os.environ.get("TOOLCHAIN", "n2d") == "gnu" else "build/target-n2d"
 
 
 def result(passed=0, failed=0, skipped=0, failures=(), exclusions=(), skips=()):
@@ -235,8 +237,8 @@ suite("chip-arch-test", L_HW, "riscv-arch-test 3.10.0 on the circuit", "Sail RIS
         900, arch("chip"))])
 suite("chip-kernel", L_HW, "our kernel booted from ROM and disk on the circuit, quick in-system suite",
       "kernel's own tests (not in lock-step)", HW + ["kernel", "fs", "net", "libc/rt"],
-      [("boot", BUILD_CHIP + "make -s -C kernel all && build/host/bin/mkdisk -k build/target/kernel-quick.elf -s 16 "
-        "-o build/suites/chip-quick.img && target/release/n2d-chip --stats --rom build/target/rom.bin "
+      [("boot", BUILD_CHIP + "make -s -C kernel all && build/host/bin/mkdisk -k " + TDIR + "/kernel-quick.elf -s 16 "
+        "-o build/suites/chip-quick.img && target/release/n2d-chip --stats --rom " + TDIR + "/rom.bin "
         "--disk build/suites/chip-quick.img --max-cycles 2000000000 -", 1200, chip_kernel)])
 
 # -- emulator
@@ -343,7 +345,7 @@ suite("kernel", L_OS, "boot, in-system POSIX tests, tty, shell, panics, -O0; sam
 
 suite("kernel-fuzz", L_OS, "random system calls; the kernel survives and leaks nothing (fixed seeds)",
       "kernel's own invariants, on QEMU", OS + ["user/mini"],
-      [("qemu", "make -s -C kernel all && tools/dk python3 tests/kernel/run.py --fuzz --fuzz-long build/target", 900,
+      [("qemu", "make -s -C kernel all && tools/dk python3 tests/kernel/run.py --fuzz --fuzz-long " + TDIR, 900,
         _ktests)], unit="runs")
 
 

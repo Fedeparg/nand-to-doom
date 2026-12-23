@@ -157,6 +157,9 @@ echo 'HERE := $(lastword $(MAKEFILE_LIST))' > mk/part.mk
 printf 'include mk/part.mk\nall:\n\t@echo $(HERE) $(dir $(HERE)) $(words $(MAKEFILE_LIST)) $(firstword $(MAKEFILE_LIST))\n' > Makefile
 make
 make -f Makefile
+#### make-goals
+printf 'ifeq ($(filter b install,$(MAKECMDGOALS)),)\nX := yes\nelse\nX := no\nendif\na b c:\n\t@echo $@ $(X) "[$(MAKECMDGOALS)]"\n' > Makefile
+make; make a c; make c V=1 b
 #### make-force
 printf 'all: out hdr.o\nout: FORCE\n\t@echo build; touch out\nFORCE:\nhdr.o: gone.h\n\t@echo hdr; touch hdr.o\ngone.h:\n' > Makefile; make; make
 #### make-force-nested

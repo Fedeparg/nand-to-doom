@@ -1,4 +1,4 @@
-# Math library: build/target/lib/libm.a (N2D-C, soft-float through librt).
+# Math library: $(TDIR)/lib/libm.a (N2D-C, soft-float through librt).
 #   all    the target library (CC= AR= select the cross toolchain)
 #   check  tables up to date, host libm comparison (short), exact judge on a
 #          sample, target symbols and qemu smoke test
@@ -7,29 +7,28 @@ ROOT := $(abspath ../..)
 SRCS := basic.c fmod.c sqrt.c exp.c log.c trig.c atan.c hyper.c floatv.c
 HDRS := n2d_math.h internal.h tables.h
 
-# Cross tools: GNU from the toolchain image (crutch until our own is ready).
+include ../../mk/toolchain.mk
 ifeq ($(origin CC),default)
-CC := $(ROOT)/tools/dk riscv64-unknown-elf-gcc
+CC := $(TC_CC)
 endif
 ifeq ($(origin AR),default)
-AR := $(ROOT)/tools/dk riscv64-unknown-elf-ar
+AR := $(TC_AR)
 endif
-NM ?= $(ROOT)/tools/dk riscv64-unknown-elf-nm
-QEMU ?= $(ROOT)/tools/dk qemu-riscv32
+NM ?= $(TC_NM)
 PYTHON ?= python3
 
 STD := -std=c99 -pedantic -Wall -Wextra -Werror
 ARCH ?= -march=rv32ima_zicsr_zifencei -mabi=ilp32 -mno-relax
-OPT ?= -O2
+OPT ?= $(or $(TC_OPT),-O2)
 TFLAGS := $(ARCH) $(STD) -ffreestanding -fno-builtin -nostdinc $(OPT)
 
 HOSTCC ?= cc
 OBJCOPY ?= objcopy
 HFLAGS := $(STD) -O2 -ffp-contract=off -fno-builtin -I.
 
-LIB := $(ROOT)/build/target/lib/libm.a
-LIBRT := $(ROOT)/build/target/lib/librt.a
-TOBJ := $(ROOT)/build/target/obj/math
+LIB := $(TDIR)/lib/libm.a
+LIBRT := $(TDIR)/lib/librt.a
+TOBJ := $(TDIR)/obj/math
 HOBJ := $(ROOT)/build/host/test/math
 OBJS := $(SRCS:%.c=$(TOBJ)/%.o)
 HOBJS := $(SRCS:%.c=$(HOBJ)/%.o)
@@ -46,7 +45,7 @@ $(TOBJ) $(HOBJ) $(dir $(LIB)):
 	mkdir -p $@
 
 # one compiler run for all files: a container start costs more than a file
-$(TOBJ)/.objs: $(SRCS) $(HDRS) | $(TOBJ)
+$(TOBJ)/.objs: $(SRCS) $(HDRS) $(TC_DEPS) | $(TOBJ)
 	cd $(TOBJ) && $(CC) $(TFLAGS) -c $(addprefix $(CURDIR)/,$(SRCS))
 	touch $@
 
@@ -92,20 +91,20 @@ check-host: $(HOBJ)/host_test
 check-target: $(TOBJ)/smoke.elf
 	$(CC) $(TFLAGS) -I. -I../include -fsyntax-only test/header.c
 	sh test/symbols.sh "$(NM)" $(LIB) $(LIBRT) n2d_math.h ../include/math.h
-	$(QEMU) $(TOBJ)/smoke.elf
+	$(TC_USER) $(TOBJ)/smoke.elf
 
 check: check-gen check-host check-target
 
-# GCC emits different code at other levels: repeat the target checks there.
+# Other levels give different code: repeat the target checks there.
 test: check-gen check-target $(HOBJ)/host_test
 	$(HOBJ)/host_test $(TEST_N) $(HOBJ)/samples $(TEST_S) > $(HOBJ)/test.md
 	$(PYTHON) -B test/adjudicate.py $(HOBJ)/samples > $(HOBJ)/test-exact.md
 	cat test/accuracy_head.md $(HOBJ)/test-exact.md > ACCURACY.md
 	echo >> ACCURACY.md
 	cat $(HOBJ)/test.md >> ACCURACY.md
-	for o in -O0 -Os; do \
+	for o in $(TC_LEVELS); do \
 		$(MAKE) check-target OPT=$$o TOBJ=$(TOBJ)$$o LIB=$(TOBJ)$$o/libm.a || exit 1; \
 	done
 
 clean:
-	rm -rf $(TOBJ) $(TOBJ)-O0 $(TOBJ)-Os $(HOBJ) $(LIB)
+	rm -rf $(TOBJ) $(TOBJ)-O* $(HOBJ) $(LIB)

@@ -11,6 +11,9 @@ use std::io::{self, Read, Write};
 const RAM_BASE: u32 = 0x8000_0000;
 /// Records shown before a mismatch.
 const CONTEXT: usize = 8;
+/// Ticks the emulator runs at a time. It is this far ahead of the circuit at most, which `Tb::compare_memories`
+/// has to make up for.
+const AHEAD: u32 = 512;
 
 pub struct Golden {
     m: Machine,
@@ -73,8 +76,8 @@ impl Golden {
 
     /// Runs the emulator until it has produced something, or cannot.
     fn refill(&mut self) {
-        for _ in 0..100_000 {
-            let status = self.m.run(4096);
+        for _ in 0..1_000_000 {
+            let status = self.m.run(AHEAD);
             self.ahead.extend(self.m.take_trace(usize::MAX));
             if !self.ahead.is_empty() || status != Status::Budget {
                 return;
@@ -134,6 +137,15 @@ impl Golden {
             }
         }
         (self.m.fb.seq == n).then(|| self.m.frame())
+    }
+
+    /// Records of the emulator that the circuit has still to match.
+    pub fn ahead(&self) -> usize {
+        self.ahead.len()
+    }
+    /// Bytes of RAM or framebuffer, as they are after the last of those records.
+    pub fn memory(&self, addr: u32, len: usize) -> Option<&[u8]> {
+        self.m.peek(addr, len)
     }
 
     /// Compares one record of the circuit with the next of the emulator.

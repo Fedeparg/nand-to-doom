@@ -109,25 +109,25 @@ pr41935 GNU: struct member of variable size
 pr82210 GNU: struct member of variable size
 pr84748 __int128
 pr93213 __int128
-pr92904 automatic objects aligned to 32 bytes or more: not implemented
+pr92904 GNU aligned(32) on automatic objects: alignment above 16 is rejected with a diagnostic
 pr80692 decimal floating point
 20021127-1 defines its own llabs and expects the compiler to ignore it (GCC builtin folding)
-ieee/fp-cmp-7 expects x > infinity to be folded away: needs the optimiser
-pr105777 includes a file from gcc.dg that we do not fetch
-pr109938 includes a file from gcc.dg that we do not fetch
-pr109986 includes a file from gcc.dg that we do not fetch
-pr30314 includes a file from gcc.dg that we do not fetch
-pr98304-2 includes a file from gcc.dg that we do not fetch
+ieee/fp-cmp-7 expects x > infinity to be folded away at compile time (link_error): not done at any -O level
+pr105777 GNU __builtin_mul_overflow_p (in the gcc.dg file it includes, which we do not fetch)
+pr109938 GNU vector types (in the gcc.dg file it includes, which we do not fetch)
+pr109986 GNU vector types (in the gcc.dg file it includes, which we do not fetch)
+pr30314 GNU __builtin_mul_overflow_p (in the gcc.dg file it includes, which we do not fetch)
+pr98304-2 includes a file from gcc.dg that we do not fetch (passes at -O0/-O1/-O2 when the file is supplied)
 990413-2 inline assembly for another machine (x87)
 eeprof-1 needs -finstrument-functions
-20010122-1 needs __builtin_return_address(1) (fails with the reference GCC too)
-fprintf-2 needs fscanf/freopen: enable when libm is merged
-printf-2 needs fscanf/freopen: enable when libm is merged
-user-printf needs fscanf/freopen: enable when libm is merged
-loop-2f needs mmap: enable when libm is merged
-loop-2g needs mmap: enable when libm is merged
-980709-1 needs pow: enable when libm is merged
-ieee/mzero4 needs tan, atan: enable when libm is merged
-ieee/cdivchkd needs fmax, ilogb, scalbn: enable when libm is merged
-ieee/cdivchkf needs fmax, ilogb, scalbn: enable when libm is merged
-ieee/cdivchkld needs fmaxl, ilogbl, scalbnl: enable when libm is merged
+20010122-1 GNU __builtin_return_address(1) and alloca (fails with the reference GCC too)
+fprintf-2 needs fscanf/freopen, which the test support library lacks
+printf-2 needs fscanf/freopen, which the test support library lacks
+user-printf needs fscanf/freopen, which the test support library lacks
+loop-2f needs sys/mman.h and mmap
+loop-2g needs sys/mman.h and mmap
+980709-1 needs pow: the test support library has no libm (passes when libc/math is linked)
+ieee/mzero4 needs tan, atan: the test support library has no libm (passes when libc/math is linked)
+ieee/cdivchkd GNU __builtin_fmax/ilogb/scalbn; with libc/math supplied it aborts: wants the extended-range complex division of libgcc, ours is the plain scaled formula
+ieee/cdivchkf GNU __builtin_fmaxf/ilogbf/scalbnf; with libc/math supplied it aborts: wants the extended-range complex division of libgcc, ours is the plain scaled formula
+ieee/cdivchkld GNU __builtin_fmaxl/ilogbl/scalbnl, long double functions we do not have (see cdivchkd)

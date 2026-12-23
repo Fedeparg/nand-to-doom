@@ -33,3 +33,19 @@ status=0
 "$bin/nar" t bad.a 2>/dev/null || status=$?
 [ $status = 1 ]
 echo "ok nar must-fail cases"
+
+# nnm: names, kinds, members; -g, -u and -A.
+printf '.text\n.globl f\nf: call g\nl: ret\n.data\n.globl d\nd: .word 1\n.bss\nb: .zero 4\n.section .rodata\nr: .word 2\n.weak w\n' > nm.s
+"$bin/nas" nm.s -o nm.o
+"$bin/nnm" nm.o > got
+printf '00000000 b b\n00000000 D d\n00000000 T f\n         U g\n00000008 t l\n00000000 r r\n         w w\n' | diff - got
+"$bin/nar" rcs nm.a nm.o a_rather_long_member_name.o
+"$bin/nnm" -A -g nm.a > got
+printf 'nm.a:nm.o:00000000 D d\nnm.a:nm.o:00000000 T f\nnm.a:nm.o:         U g\nnm.a:nm.o:         w w\n' > want
+printf 'nm.a:a_rather_long_member_name.o:00000000 %s\n' 'W three' 'T two' >> want
+# "three" and "two" are at different offsets
+sed 's/00000000 W three/00000004 W three/' want | diff - got
+status=0
+"$bin/nnm" bad.a 2>/dev/null || status=$?
+[ $status = 1 ]
+echo "ok nnm"

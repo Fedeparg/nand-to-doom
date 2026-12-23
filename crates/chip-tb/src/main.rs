@@ -1,6 +1,6 @@
 //! `n2d-chip`: runs programs on the simulated circuit.
 use chip_tb::checkpoint::{leaves, save, Reader, Writer};
-use chip_tb::{compile_machine, events, Config, Golden, Status, Tb};
+use chip_tb::{compile_machine, events, Compared, Config, Golden, Memories, Status, Tb};
 use n2d_hdl::design::Target;
 use n2d_hdl::{FastSim, GateSim, Sim, Vcd};
 use std::io::Write;
@@ -25,16 +25,17 @@ usage: n2d-chip [options] IMAGE       run an ELF file (or a flat image, loaded a
   --save FILE       when the budget is exhausted, write a checkpoint
   --resume FILE     continue from a checkpoint; all other options as in the run that wrote it
   --trace FILE      write the execution trace
-  --lockstep        compare every retired instruction and trap with the emulator (crates/emu)
+  --lockstep        compare every retired instruction and trap with the emulator (crates/emu), and at the end
+                    (before --save, too) all of RAM and the framebuffer
   --screenshot OUT  write the last presented frame as PPM; with --lockstep, also compare it with the emulator's
   --tohost          stop when the ELF's `tohost` symbol is written (riscv-tests convention)
   --vcd FILE        waveform of all signals
-  --stats           cycles, instructions, speed
+  --stats           cycles, instructions, cycles per instruction (CPI, without idle time), speed
   --activity N      before the run, count for N cycles (after --resume) how often each signal changes
 
 IMAGE may be `-` to start from the ROM alone.
 Exit status: 0 = halted OK (or tohost = 1); 1 = halted with failure; 2 = usage; 3 = lock-step mismatch;
-124 = budget exhausted.";
+4 = an assertion in the design failed, however the run ended otherwise (3 goes first); 124 = budget exhausted.";
 
 fn die(m: impl std::fmt::Display) -> ! {
     eprintln!("n2d-chip: {m}");
@@ -115,7 +116,7 @@ fn main() {
     exit(code)
 }
 
-fn run<S: Sim>(sim: S, o: &Options, image: &str, profile: impl Fn(&S) -> String) -> i32 {
+fn run<S: Memories>(sim: S, o: &Options, image: &str, profile: impl Fn(&S) -> String) -> i32 {
     let mut tb = Tb::new(sim);
     let rom = o.rom.as_deref().map(read);
     let bytes = (image != "-").then(|| read(image));
@@ -166,7 +167,7 @@ fn run<S: Sim>(sim: S, o: &Options, image: &str, profile: impl Fn(&S) -> String)
     let start = Instant::now();
     let mut left = o.max_cycles.unwrap_or(20_000_000);
     let mut cycles = 0;
-    let status = loop {
+    let mut status = loop {
         let n = left.min(100_000);
         let before = tb.sim.cycle();
         let s = tb.run(n);
@@ -174,11 +175,7 @@ fn run<S: Sim>(sim: S, o: &Options, image: &str, profile: impl Fn(&S) -> String)
         left -= n;
         let _ = std::io::stdout().write_all(&std::mem::take(&mut tb.uart));
         let _ = std::io::stdout().flush();
-        if let Some(t) = &mut trace {
-            for r in tb.records.drain(..) {
-                writeln!(t, "{r}").unwrap_or_else(|e| die(e));
-            }
-        }
+        write_trace(&mut trace, &mut tb.records);
         let late = o.max_seconds.is_some_and(|m| start.elapsed().as_secs() >= m);
         if s != Status::Budget || left == 0 || late {
             break s;
@@ -188,14 +185,14 @@ fn run<S: Sim>(sim: S, o: &Options, image: &str, profile: impl Fn(&S) -> String)
     if let Some(v) = tb.vcd.take() {
         v.finish().unwrap_or_else(|e| die(e));
     }
-    for (c, m) in tb.sim.failures() {
-        eprintln!("assertion failed in cycle {c}: {m}");
-    }
     if o.stats {
         let retired = tb.sim.peek("core.csr.minstret").wrapping_sub(first_retired);
+        // Every tick that is not an instruction is a clock cycle asleep in WFI, which says nothing about the core.
+        let time = tb.mtime();
+        let idle = (time - first_time).saturating_sub(retired);
         eprintln!(
-            "{cycles} cycles, {retired} instructions retired (minstret), mtime {first_time} to {}, CPI {:.3}, {seconds:.2} s, {:.1} kHz",
-            tb.mtime(), cycles as f64 / retired.max(1) as f64, cycles as f64 / seconds / 1e3
+            "{cycles} cycles, {retired} instructions retired (minstret), mtime {first_time} to {time}, CPI {:.3} without {idle} cycles idle in WFI, {seconds:.2} s, {:.1} kHz",
+            cycles.saturating_sub(idle) as f64 / retired.max(1) as f64, cycles as f64 / seconds / 1e3
         );
     }
     if o.stats {
@@ -205,6 +202,20 @@ fn run<S: Sim>(sim: S, o: &Options, image: &str, profile: impl Fn(&S) -> String)
         let (reads, misses) = (tb.sim.peek("ram.reads"), tb.sim.peek("ram.misses"));
         eprintln!("caches: {reads} reads, {misses} misses ({:.2} %)", misses as f64 * 100.0 / reads.max(1) as f64);
     }
+    if o.lockstep && status != Status::Mismatch {
+        match tb.compare_memories() {
+            Compared::Equal => eprintln!("RAM and framebuffer equal to the emulator's"),
+            Compared::Different => status = Status::Mismatch,
+            Compared::NotReached => {
+                tb.mismatch = "RAM and framebuffer NOT compared: the circuit did not catch up with the emulator".into();
+                status = Status::Mismatch;
+            }
+        }
+        // The circuit may have run on a little.
+        let _ = std::io::stdout().write_all(&std::mem::take(&mut tb.uart));
+        write_trace(&mut trace, &mut tb.records);
+    }
+    let broken = assertions(&tb.sim);
     if let (Status::Budget, Some(p)) = (status, &o.save) {
         // Never leave half a checkpoint under the final name.
         let tmp = format!("{p}.tmp");
@@ -234,7 +245,7 @@ fn run<S: Sim>(sim: S, o: &Options, image: &str, profile: impl Fn(&S) -> String)
     if frame_differs {
         return 3;
     }
-    match status {
+    let code = match status {
         Status::HaltOk | Status::ToHost(1) => 0,
         Status::Budget => {
             eprintln!("n2d-chip: cycle budget exhausted at pc {:08x}", tb.sim.peek("core.pc"));
@@ -248,7 +259,24 @@ fn run<S: Sim>(sim: S, o: &Options, image: &str, profile: impl Fn(&S) -> String)
             eprintln!("n2d-chip: {s:?}");
             1
         }
+    };
+    if broken && code != 3 { 4 } else { code }
+}
+
+fn write_trace(to: &mut Option<impl Write>, records: &mut Vec<n2d_cosim::TraceRecord>) {
+    if let Some(t) = to {
+        for r in records.drain(..) {
+            writeln!(t, "{r}").unwrap_or_else(|e| die(e));
+        }
     }
+}
+
+/// Prints the violated assertions; true if there are any.
+fn assertions(sim: &impl Sim) -> bool {
+    for (c, m) in sim.failures() {
+        eprintln!("assertion failed in cycle {c}: {m}");
+    }
+    !sim.failures().is_empty()
 }
 
 /// The same run on both simulators.
@@ -310,6 +338,14 @@ fn equivalent(design: std::sync::Arc<n2d_hdl::Design>, o: &Options, image: &str)
     }
     eprintln!("equal for {cycles} cycles (mtime {first} to {}), {} registers and outputs, {:.1} s: {status:?}",
         fast.mtime(), state.len(), clock.elapsed().as_secs_f64());
+    if fast.sim.failures() != gate.sim.failures() {
+        eprintln!("the simulators disagree about assertions; on fast:");
+        assertions(&fast.sim);
+        return 3;
+    }
+    if assertions(&fast.sim) {
+        return 4;
+    }
     match status {
         Status::HaltOk => 0,
         Status::Budget => 124,

@@ -4,10 +4,11 @@
   run.py [--boot] [--quick] [--tty] [--shell] [--full] [--panic]
          [--fuzz] [--fuzz-long] [--n2d] OUTDIR
 
-OUTDIR holds kernel.elf, kernel-quick.elf and kernel-full.elf. The machine is
-QEMU unless N2D_MACHINE gives another command; '{kernel}' in it is replaced by
-the kernel path. It must connect the UART to stdin/stdout and exit with the
-finisher's code. TEST_LOG=dir keeps the UART logs. Exit status 0 = all passed.
+OUTDIR holds kernel.elf, kernel-quick.elf, kernel-full.elf and, for --panic,
+kernel-crash.elf. The machine is QEMU unless N2D_MACHINE gives another command;
+'{kernel}' in it is replaced by the kernel path. It must connect the UART to
+stdin/stdout and exit with the finisher's code. TEST_LOG=dir keeps the UART
+logs. Exit status 0 = all passed.
 
 --n2d needs our emulator (N2D_EMU=path) and tests what QEMU lacks: the devices,
 the boot ROM (OUTDIR/rom.bin) and the disk (HOSTBIN=dir with mkdisk, FSBIN=dir
@@ -140,6 +141,8 @@ def shell(out_dir):
         ("sh -c 'exit 3'; echo done", "done\n", None),
         ("nothing", "sh: nothing: not found\n", None),
         ("cat /nope", "cat: /nope: error 2\n", None),
+        # only kernel-crash.elf (--panic) crashes on request
+        ("echo panic > /dev/kstat; echo refused", "refused\n", None),
     ]
     m = Machine(f"{out_dir}/kernel.elf", 60)
     ok = m.expect("$ ")
@@ -168,11 +171,16 @@ def tty(out_dir):
     steps = [("line", "hello\n"), ("edit", "bad\x15goox\x7fd\n"), ("partial", "abcdef\n"), ("eof", "xyz\x04"),
              ("eof2", "\x04"), ("intr", "\x03"), ("raw", "a\x03\x04\r\x7f"),
              ("flood", ("<" + "x" * 37 + ">\n") * 160 + "\x03")]
-    m = Machine(f"{out_dir}/kernel.elf", 60)
+    # In real time: with --fast the 20 seconds that ttytest waits for the flood are over at once,
+    # before a busy host has typed it.
+    kernel = f"{out_dir}/kernel.elf"
+    m = Machine(kernel, 60, [a.replace("{kernel}", kernel) for a in shlex.split(MACHINE) if a != "--fast"])
     ok = m.expect("$ ")
     m.send("ttytest\n")
     for name, text in steps:
         ok = ok and m.expect(f"READY {name}\r\n")
+        if name == "intr":      # a ^C that comes before the read leaves nothing to interrupt
+            time.sleep(0.2)
         m.send(text)
     ok = ok and m.expect("1..12") and m.expect("$ ")
     m.send("poweroff\n")
@@ -184,7 +192,7 @@ def tty(out_dir):
 def panics(out_dir):
     for word, want, codes in (("panic", "kernel panic: requested", 101), ("fault", "exception in kernel mode", 101),
                               ("overflow", "kernel stack overflow", 103)):
-        m = Machine(f"{out_dir}/kernel.elf", 30)
+        m = Machine(f"{out_dir}/kernel-crash.elf", 30)
         m.expect("$ ")
         m.send(f"echo {word} > /dev/kstat\n")
         code = m.finish()

@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+"""The same sources built by our toolchain and by GCC + binutils must behave the same.
+
+  run [--no-build] [libc] [fs] [kernel] [user] [doom]      (default: all)
+
+Builds each part twice, TOOLCHAIN=n2d into build/target-n2d and TOOLCHAIN=gnu into
+build/target (that one in the container), runs both on our emulator and compares what
+they print, not only whether they pass:
+
+libc    every program of libc/tests/qemu, and the self-checks of librt and libm: output, status
+fs      the workload of fs/tests/smoke32.c; the image that mkfs.n2fs makes; fsck and a
+        file read back from an image
+kernel  the full in-system suite, the shell and tty programs in a scripted session, nettest over
+        loopback: every result line
+user    the in-system cases of tests/user (kernel, init, sh and utilities from the same
+        toolchain): every result line
+doom    demo 4 with a hash of frame, palette and game state at every tic
+
+Heavy: tools/heavy timeout 900 tests/toolchains/run"""
+import difflib
+import glob
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+ROOT = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../.."))
+EMU = os.environ.get("N2D_EMU") or f"{ROOT}/target/release/n2d-emu"
+TDIR = {"n2d": f"{ROOT}/build/target-n2d", "gnu": f"{ROOT}/build/target"}
+OUT = f"{ROOT}/build/toolchains"
+failures = []
+
+
+def make(toolchain, directory, *goals):
+    p = subprocess.run(["make", "-s", "-C", f"{ROOT}/{directory}", f"TOOLCHAIN={toolchain}", *goals],
+                       stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if p.returncode:
+        sys.exit(f"building {directory} with {toolchain} failed:\n{p.stdout.decode('latin-1')[-3000:]}")
+
+
+def run(cmd, stdin=b"", limit=300, cwd=None, env=None):
+    """(exit status, output)"""
+    try:
+        p = subprocess.run(cmd, input=stdin, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=limit, cwd=cwd,
+                           env=env)
+        return p.returncode, p.stdout.decode("latin-1").replace("\r", "")
+    except subprocess.TimeoutExpired as e:
+        return "timeout", (e.stdout or b"").decode("latin-1").replace("\r", "")
+
+
+def compare(name, results, minimum=1, status=0):
+    """results: {toolchain: (exit status, output)}; both must be good and equal."""
+    a, b = results["gnu"], results["n2d"]
+    for toolchain, (_, text) in results.items():
+        with open(f"{OUT}/{name}.{toolchain}", "w") as f:
+            f.write(text)
+    count = len(a[1].splitlines())
+    if a == b and (status is None or a[0] == status) and count >= minimum:
+        print(f"PASS {name}: {count} lines equal", flush=True)
+        return
+    failures.append(name)
+    print(f"FAIL {name}: exit gnu {a[0]}, n2d {b[0]}; {count} lines", flush=True)
+    diff = difflib.unified_diff(a[1].splitlines(), b[1].splitlines(), "gnu", "n2d", lineterm="", n=1)
+    print("\n".join(list(diff)[:40]), flush=True)
+
+
+def both(function):
+    return {t: function(t, TDIR[t]) for t in TDIR}
+
+
+def user(*args, **more):
+    return run([EMU, "--max-instr", "60000000000", *args], **more)
+
+
+def libc():
+    for source in sorted(glob.glob(f"{ROOT}/libc/tests/qemu/*.c")):
+        name = os.path.basename(source)[:-2]
+        given = source[:-2] + ".in"
+        stdin = open(given, "rb").read() if os.path.exists(given) else b""
+        with tempfile.TemporaryDirectory() as work:     # both see the same arguments
+            compare(f"libc-{name}", both(lambda t, d: user("--env", "N2D_TEST=hello", "--user", f"{d}/libc-tests/{name}",
+                                                          "one", "two words", work, stdin=stdin)), 1, None)
+    for part in ("rt", "math"):
+        compare(f"lib{part}", both(lambda t, d: user("--user", f"{d}/obj/{part}/smoke.elf")))
+
+
+def fs():
+    compare("fs-workload", both(lambda t, d: user("--user", f"{d}/fs/smoke")))
+    with tempfile.TemporaryDirectory() as work:
+        images = {}
+
+        def tools(t, d):
+            image = f"{work}/image"
+            if os.path.exists(image):
+                os.remove(image)
+            code, said = user("--user", f"{d}/fs/mkfs.n2fs", "-s", "2M", image)
+            images[t] = open(image, "rb").read()
+            for args in (("fsck.n2fs", "-v", image), ("n2fs-tool", image, "ls", "-R", "/")):
+                more = user("--user", f"{d}/fs/{args[0]}", *args[1:])
+                code, said = code or more[0], said + more[1]
+            return code, said
+        compare("fs-tools", both(tools))
+        compare("fs-image", {t: (0, str(hash(i)) + f" {len(i)} bytes\n") for t, i in images.items()})
+
+
+def results(text):
+    """The result lines of a TAP stream and the kernel's complaints; numbers that measure time are not kept."""
+    return "\n".join(re.sub(r" #.*", "", line) for line in text.splitlines()
+                     if re.match(r"(not )?ok |1\.\.\d|kernel panic", line)) + "\n"
+
+
+def kernel():
+    def suite(t, d):
+        code, text = run([EMU, "--fast", "--kernel", f"{d}/kernel-full.elf"])
+        return code, results(text)
+
+    def session(t, d):
+        with tempfile.NamedTemporaryFile("w", suffix=".events") as f:
+            script = ("ls /bin", "echo a b | cat", "script", "sh /etc/hello.sh", "cat /etc/motd /nope",
+                      "nettest local", "nothing", "poweroff")
+            f.write("".join(f"{'+' if i else ''}{200_000_000 * (i or 2)} text {line}\\n\n" for i, line in enumerate(script)))
+            f.flush()
+            code, text = run([EMU, "--fast", "--deterministic", "--events", f.name, "--kernel", f"{d}/kernel.elf",
+                              "--max-instr", "20000000000"])
+        # sizes of programs, free memory and measured rates are the toolchain's
+        text = re.sub(r"^-\s+\d+ ", "- SIZE ", text, flags=re.M)
+        text = re.sub(r"^(initrd: \d+ entries), \d+ bytes", r"\1", text, flags=re.M)
+        return code, "\n".join(x for x in text.splitlines() if not re.match(r"# |paging on", x)) + "\n"
+    compare("kernel-suite", both(suite), 50)
+    compare("kernel-session", both(session), 30)
+
+
+def userland():
+    def cases(t, d):
+        logs = f"{OUT}/user-{t}"
+        env = dict(os.environ, TEST_LOG=logs, N2D_EMU=EMU)
+        code, _ = run([sys.executable, "-B", f"{ROOT}/tests/user/target.py", d, f"{d}/root"], limit=800, env=env)
+        with open(f"{logs}/batch.log", encoding="latin-1") as f:
+            return code, results(f.read().replace("\r", ""))
+    compare("user-cases", both(cases), 100)
+
+
+def doom():
+    common = subprocess.run(["git", "-C", ROOT, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                            check=True, stdout=subprocess.PIPE).stdout.decode().strip()
+    third = os.environ.get("N2D_THIRD_PARTY") or f"{os.path.dirname(common)}/third_party"
+
+    def demo(t, d):
+        with tempfile.TemporaryDirectory() as home:
+            code, text = user("--user", f"{d}/ports/doom/doom", "-iwad", f"{third}/freedoom/freedoom1.wad", "-timedemo",
+                              "demo4", "-check", "1", limit=600, cwd=home)
+        return code, "".join(line + "\n" for line in text.splitlines() if re.match(r"[FE] ", line))
+    compare("doom-demo4", both(demo), 1000, None)
+
+
+PARTS = {"libc": (libc, [("libc", ["user-progs"]), ("libc/rt", ["check-target"]), ("libc/math", ["check-target"])]),
+         "fs": (fs, [("fs", ["target-test"])]),
+         "kernel": (kernel, [("kernel", ["all"])]),
+         "user": (userland, [("kernel", ["all"]), ("user", ["all"]), ("fs", ["all"])]),
+         "doom": (doom, [("ports/doom", ["target"])])}
+
+
+def main():
+    args = sys.argv[1:]
+    chosen = [a for a in args if a != "--no-build"] or list(PARTS)
+    if any(a not in PARTS for a in chosen):
+        sys.exit(__doc__)
+    os.makedirs(OUT, exist_ok=True)
+    for name in chosen:
+        part, needs = PARTS[name]
+        if "--no-build" not in args:
+            for directory, goals in needs:
+                for t in TDIR:
+                    make(t, directory, *goals)
+        part()
+    print(f"toolchains: {'FAIL ' + ' '.join(failures) if failures else 'PASS'}")
+    return bool(failures)
+
+
+sys.exit(main())

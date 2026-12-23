@@ -26,6 +26,6 @@ if [ "$tools" = n2d ]; then
     link=(LD="$bin/nld" LDFLAGS=)
 fi
 export NCC_DK=none
-make -s -j3 -C "$top/kernel" "$goal" CC="$bin/ncc" AS="$bin/ncc" "${link[@]}" OPT="$opt" OUT="$out" \
+make -s -j3 -C "$top/kernel" "$goal" TOOLCHAIN=gnu CC="$bin/ncc" AS="$bin/ncc" "${link[@]}" OPT="$opt" OUT="$out" \
     HOUT="$top/build/cctest/kernel/host"
 echo "kernel: $goal with ncc $opt and $tools binutils passed"

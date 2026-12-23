@@ -105,7 +105,7 @@ void image_open(struct image *im, const char *path, const struct region *rg, int
 {
     unsigned char hdr[512];
     unsigned long bytes, size;
-    long end;
+    long end = -1;
 
     memset(im, 0, sizeof *im);
     im->f = fopen(path, writable ? "r+b" : "rb");
@@ -113,7 +113,9 @@ void image_open(struct image *im, const char *path, const struct region *rg, int
         im->f = fopen(path, "w+b");
     if (!im->f)
         die("cannot open", path);
-    if (fseek(im->f, 0, SEEK_END) || (end = ftell(im->f)) < 0)
+    if (fseek(im->f, 0, SEEK_END) == 0)
+        end = ftell(im->f);
+    if (end < 0)
         die("cannot seek (image too large for this system?)", path);
     bytes = (unsigned long)end;
     if (rg->has_offset || rg->has_size) {

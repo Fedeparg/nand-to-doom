@@ -1,0 +1,41 @@
+--- a/rtl/core/mmu.nhdl
++++ b/rtl/core/mmu.nhdl
+@@ -43,28 +43,29 @@
+ // ---- TLB ----
+ // Direct mapped, half for instruction fetches and half for data, 4 KiB granularity (superpages are entered
+ // one page at a time). Only usable leaves are entered, and permissions are checked at every lookup.
+-struct TlbEntry { tag: bits<16>, leaf: Leaf }
++const TLB_BITS: nat = 6;                          // log2 of the entries per half
++struct TlbEntry { tag: bits<(20 - TLB_BITS)>, leaf: Leaf }
+ 
+ module Tlb(
+   in va: bits<32>, in fetch: bit, out hit: bit, out leaf: Leaf,
+   in fill: bit, in fill_va: bits<32>, in fill_fetch: bit, in fill_leaf: Leaf,
+   in flush: bit,
+ ) {
+-  mem entries: [TlbEntry; 32];
+-  reg valid: bits<32> = 0;
++  mem entries: [TlbEntry; (2 << TLB_BITS)];
++  reg valid: [bits<(1 << TLB_BITS)>; 2] = zero();
+ 
+-  let index = fetch ++ va[15:12];
++  let index = fetch ++ va[11 + TLB_BITS:12];
+   let e = entries[index];
+-  hit = valid[index] && e.tag == va[31:16];
++  hit = valid[fetch][va[11 + TLB_BITS:12]] && e.tag == va[31:12 + TLB_BITS];
+   leaf = e.leaf;
+ 
+-  let fill_index = fill_fetch ++ fill_va[15:12];
++  let fill_index = fill_fetch ++ fill_va[11 + TLB_BITS:12];
+   logic {
+     if flush {
+-      valid <- 0;
++      valid <- zero();
+     } else if fill {
+-      entries[fill_index] <- TlbEntry(tag: fill_va[31:16], leaf: fill_leaf);
+-      valid[fill_index] <- 1;
++      entries[fill_index] <- TlbEntry(tag: fill_va[31:12 + TLB_BITS], leaf: fill_leaf);
++      valid[fill_fetch][fill_va[11 + TLB_BITS:12]] <- 1;
+     }
+   }
+ }

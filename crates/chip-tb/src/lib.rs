@@ -11,7 +11,7 @@ pub mod tb;
 
 pub use events::Event;
 pub use lockstep::Golden;
-pub use tb::{compile_machine, Config, Status, Tb};
+pub use tb::{compile_machine, Compared, Config, Memories, Status, Tb};
 
 use n2d_hdl::Design;
 use std::path::PathBuf;

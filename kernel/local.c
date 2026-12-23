@@ -205,7 +205,7 @@ static int local_read(struct file *f, u32 ubuf, u32 n)
 static int local_write(struct file *f, u32 ubuf, u32 n)
 {
     struct local *s = f->priv, *to;
-    u32 done = 0;
+    u32 done = 0, told = 0;
     int r = 0;
 
     if (s->state != L_OPEN) return -N2D_ENOTCONN;
@@ -222,7 +222,10 @@ static int local_write(struct file *f, u32 ubuf, u32 n)
                 r = -N2D_EAGAIN;
                 break;
             }
-            changed(to);
+            /* Only news is told: a peer that waits for room as well would wake
+             * us in return, and neither would ever sleep. */
+            if (done != told) changed(to);
+            told = done;
             r = sleep_on(s);
             if (r < 0) break;
             continue;

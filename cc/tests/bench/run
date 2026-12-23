@@ -5,7 +5,7 @@ programs in this directory, of ncc1 (a fixed version) compiling one of its own f
 usage: bench/run [--doom] [--gcc] [--only NAME,...] [--levels 0,1,2] [--write]
   --gcc     rebuild the GCC columns (one container; they are kept in build/bench)
   --no-gcc  only our columns (no container)
-  --doom    also Doom (needs make -C ports/doom; see doom() for what is built)
+  --doom    also Doom (needs make -C ports/doom TOOLCHAIN=gnu; see doom() for what is built)
   --write   replace the tables in cc/docs/PERF.md
 Every program prints a checksum; different output between compilers is an error.
 All code is measured: the program, the test libc (support/lib.c) and libc/rt, each built by the
