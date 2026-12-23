@@ -64,6 +64,9 @@ read-only, all through the journal and in transactions that leave the image no w
 Until then the way out is a read-only mount and a copy (`n2fs-tool IMAGE extract`).
 
 ## Open
+- The kernel fuzz timeout (`fuzz 1 10`, seen once at seed 9): not reproduced. Seed 9 alone passed 10 of 10 runs in 0.4 to 0.7 s, seeds 1 to 10
+  passed 4 of 4 in about 4 s, at a load of 8 to 12. Load does not stretch 4 s to a 60 s limit, so take it for a rare real hang. One of the
+  ten runs made 701 calls instead of 941: the same seed does not always do the same, which fits a dependence on timing.
 - fsck is stricter than FS.md in places (uncleared free slots, `parent` of a regular file, bytes after a short symlink). FS.md should say so.
 - n2net: the sequence-number choice and ports depend on the port's `random`; not judged here.
 - There is no `expr`, and no umask anywhere (new files are 0666). `tests/user/host.py` does not notice a missing tool: it falls back to the
