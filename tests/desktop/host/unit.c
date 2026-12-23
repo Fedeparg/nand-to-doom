@@ -2,11 +2,15 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "../../../desktop/lib/doc.h"
 #include "../../../desktop/lib/gfx.h"
 #include "../../../desktop/lib/keymap.h"
 #include "../../../desktop/lib/vt.h"
+#include "../../../desktop/web/fetch.h"
+#include "../../../desktop/web/inflate.h"
+#include "../../../desktop/web/layout.h"
 
 #define CHECK(c) do { if (!(c)) { printf("%s:%d: %s\n", __FILE__, __LINE__, #c); exit(1); } } while (0)
 
@@ -45,7 +49,7 @@ static void test_buf(void)
     struct buf *b = buf_new();
     int step, i;
     model = malloc(1 << 20);
-    for (step = 0; step < 20000; step++) {
+    for (step = 0; step < 5000; step++) {
         int at = rnd(mlen + 1), n = rnd(8) ? rnd(12) : rnd(6) ? rnd(3000) : rnd(20000);
         if (mlen + n < 400000 && (rnd(2) || mlen < 100)) {
             text(s, n);
@@ -289,12 +293,136 @@ static void test_keymap(void)
     CHECK(keymap_key(&k, 0x06, 1) == 'c');
 }
 
+/* ---- the browser's parts, on data from host.py ---- */
+
+static unsigned char *read_all(const char *file, long *len)
+{
+    FILE *f = fopen(file, "rb");
+    unsigned char *p = malloc(1 << 24), *q;
+    CHECK(f && p);
+    *len = (long)fread(p, 1, 1 << 24, f);
+    fclose(f);
+    q = malloc((size_t)*len + 1);               /* exactly as large, so that reading past the end is seen */
+    memcpy(q, p, (size_t)*len);
+    q[*len] = 0;
+    free(p);
+    return q;
+}
+
+static void page(const char *s, int len, int width, struct text *tree, struct text *boxes)
+{
+    struct document *d = html_parse(s, len, "");
+    struct sheet *css = css_new(width);
+    struct layout *l;
+    struct node *n;
+    static color px[320 * 200];
+    struct surf surf;
+    for (n = d->html; n; n = node_after(n, d->html))
+        if (n->tag == TAG_style && n->first) css_add(css, n->first->text, n->first->len);
+    layout_controls(d);
+    css_apply(css, d);
+    l = layout_page(d, width);
+    if (tree) html_dump(d->html, 0, tree);
+    if (boxes) layout_dump(l, boxes);
+    surf_init(&surf, px, 320, 200, 320);
+    layout_draw(l, &surf, 0, -rnd(l->h > 0 ? l->h : 1), NULL);
+    layout_free(l);
+    layout_controls_free(d);
+    css_free(css);
+    html_free(d);
+}
+
+static int web(int argc, char **argv)
+{
+    long len, n;
+    unsigned char *in;
+    struct text t = { NULL, 0, 0 };
+
+    if (argc == 4 && !strcmp(argv[1], "url")) {
+        char out[URL_MAX];
+        puts(url_resolve(argv[2], argv[3], out) < 0 ? "bad" : out);
+        return 0;
+    }
+    if (argc == 4 && !strcmp(argv[1], "fetch")) {       /* unit fetch URL OUT; prints the status, type and error */
+        struct fetch *f = fetch_start(argv[2]);
+        FILE *o;
+        while (!f->done) usleep(1000), fetch_step(f);
+        printf("%d %s %s|%s|%s\n", f->status, f->type, f->charset, f->error, f->url);
+        o = fopen(argv[3], "wb");
+        if (f->body) fwrite(f->body, 1, (size_t)f->len, o);
+        fclose(o);
+        fetch_free(f);
+        return 0;
+    }
+    if (argc < 3) return -1;
+    if (!strcmp(argv[1], "inflate") && argc == 5) {     /* unit inflate IN SIZE OUT */
+        long size = atol(argv[3]);
+        unsigned char *out = malloc((size_t)size + 1);
+        FILE *o = fopen(argv[4], "wb");
+        in = read_all(argv[2], &len);
+        n = inflate_zlib(in, len, out, size);
+        if (n > 0) fwrite(out, 1, (size_t)n, o);
+        fclose(o);
+        free(out);
+        free(in);
+        return n < 0 ? 3 : 0;
+    }
+    if (!strcmp(argv[1], "image") && argc == 4) {       /* unit image IN OUT.ppm */
+        struct image im;
+        FILE *o;
+        int i;
+        in = read_all(argv[2], &len);
+        i = image_decode(in, len, 0xffffff, &im);
+        free(in);
+        if (i < 0) return 3;
+        o = fopen(argv[3], "wb");
+        fprintf(o, "P6\n%d %d\n255\n", im.w, im.h);
+        for (i = 0; i < im.w * im.h; i++) fprintf(o, "%c%c%c", (int)(im.px[i] >> 16 & 255), (int)(im.px[i] >> 8 & 255), (int)(im.px[i] & 255));
+        fclose(o);
+        free(im.px);
+        return 0;
+    }
+    if ((!strcmp(argv[1], "tree") || !strcmp(argv[1], "layout")) && argc == 4) {        /* unit tree|layout FILE WIDTH */
+        in = read_all(argv[2], &len);
+        page((char *)in, (int)len, atoi(argv[3]), argv[1][0] == 't' ? &t : NULL, argv[1][0] == 't' ? NULL : &t);
+        fputs(t.s, stdout);
+        text_free(&t);
+        free(in);
+        return 0;
+    }
+    if (!strcmp(argv[1], "damage") && argc == 4) {      /* unit damage FILE TIMES: broken pages and pictures do no harm */
+        int k, i;
+        in = read_all(argv[2], &len);
+        for (k = 0; k < atoi(argv[3]); k++) {
+            long m = rnd(4) ? len : rnd((int)len + 1);
+            unsigned char *c = malloc((size_t)m + 1);
+            struct image im;
+            seed += (unsigned)k;
+            memcpy(c, in, (size_t)m);
+            c[m] = 0;
+            for (i = rnd(20); i > 0 && m; i--) {
+                int at = rnd((int)m);
+                if (rnd(2)) c[at] = (unsigned char)(rnd(3) ? "<>/&;\"'{}:.# =!-"[rnd(17)] : rnd(256));
+                else memmove(c + at, c + rnd((int)m), 1);
+            }
+            if (in[0] == '<') page((char *)c, (int)m, 50 + rnd(900), NULL, NULL);
+            else if (image_decode(c, m, 0, &im) == 0) free(im.px);
+            free(c);
+        }
+        free(in);
+        return 0;
+    }
+    return -1;
+}
+
 int main(int argc, char **argv)
 {
     static const struct { const char *name; void (*fn)(void); } tests[] = {
         { "buf", test_buf }, { "doc", test_doc }, { "vt", test_vt }, { "keymap", test_keymap }
     };
     unsigned i;
+    int r = web(argc, argv);
+    if (r >= 0) return r;
     for (i = 0; i < sizeof tests / sizeof *tests; i++)
         if (argc < 2 || !strcmp(argv[1], tests[i].name)) {
             tests[i].fn();

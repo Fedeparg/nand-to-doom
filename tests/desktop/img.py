@@ -45,6 +45,29 @@ def write_png(path, w, h, rgb):
                 chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
 
 
+def read_png(path):
+    """Only what write_png makes."""
+    data, at, body, plte = open(path, "rb").read(), 8, b"", None
+    while at < len(data):
+        n, kind = struct.unpack(">I4s", data[at:at + 8])
+        chunk = data[at + 8:at + 8 + n]
+        at += 12 + n
+        if kind == b"IHDR":
+            w, h, _, colour = struct.unpack(">IIBB", chunk[:10])
+        elif kind == b"PLTE":
+            plte = [chunk[i:i + 3] for i in range(0, n, 3)]
+        elif kind == b"IDAT":
+            body += chunk
+    raw, stride = zlib.decompress(body), w if colour == 3 else w * 3
+    if colour == 3:
+        return w, h, b"".join(plte[p] for y in range(h) for p in raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+    rows, prev = [], bytes(stride)
+    for y in range(h):
+        prev = bytes((a + b) & 255 for a, b in zip(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)], prev))
+        rows.append(prev)
+    return w, h, b"".join(rows)
+
+
 def crop(w, rgb, x, y, cw, ch):
     return b"".join(rgb[((y + r) * w + x) * 3:((y + r) * w + x + cw) * 3] for r in range(ch))
 

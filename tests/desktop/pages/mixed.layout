@@ -1,0 +1,94 @@
+page 526 599 #ffffff
+text 8 24 194 31 #000080 h31 "A bigger test"
+text 44 81 34 16 #0b57a4 h16 u "Start" -> index.html
+text 90 81 61 16 #0b57a4 h16 u "Elements" -> elements.html
+text 163 81 24 16 #0b57a4 h16 u "End" -> #end
+rect 48 115 504 100 #eeeeff
+text 59 147 87 16 #1c1f22 h16 "In a box, with"
+text 150 147 32 16 #1c1f22 h16 "bold"
+text 182 147 4 16 #1c1f22 h16 ","
+text 190 147 32 16 #1c1f22 h16 "italic"
+text 226 147 24 16 #1c1f22 h16 "and"
+text 254 149 32 14 #1c1f22 h14 "small"
+text 290 147 45 16 #1c1f22 h16 "text; H"
+text 335 152 7 14 #1c1f22 h14 "2"
+text 342 147 85 16 #1c1f22 h16 "O and E = mc"
+text 427 144 7 14 #1c1f22 h14 "2"
+text 434 147 92 16 #1c1f22 h16 ". El niño comió"
+text 59 170 151 16 #1c1f22 h16 "piñones — ¿verdad? €5"
+rect 48 115 504 1 #9999cc
+rect 551 115 1 100 #9999cc
+rect 48 214 504 1 #9999cc
+rect 48 115 1 100 #9999cc
+text 16 235 43 16 #1c1f22 h16 "Layer"
+text 71 235 72 16 #1c1f22 h16 "Language"
+text 155 235 40 16 #1c1f22 h16 "Lines"
+text 16 267 39 16 #1c1f22 h16 "Gates"
+text 71 267 58 16 #1c1f22 h16 "N2D-HDL"
+text 163 267 32 16 #1c1f22 h16 "1200"
+text 16 315 43 16 #1c1f22 h16 "Kernel"
+text 71 299 9 16 #1c1f22 h16 "C"
+text 163 299 32 16 #1c1f22 h16 "8000"
+rect 66 324 134 30 #ffffee
+text 71 331 89 16 #1c1f22 h16 "both columns"
+rect 11 228 53 1 #9aa0a6
+rect 63 228 1 30 #9aa0a6
+rect 11 257 53 1 #9aa0a6
+rect 11 228 1 30 #9aa0a6
+rect 66 228 82 1 #9aa0a6
+rect 147 228 1 30 #9aa0a6
+rect 66 257 82 1 #9aa0a6
+rect 66 228 1 30 #9aa0a6
+rect 150 228 50 1 #9aa0a6
+rect 199 228 1 30 #9aa0a6
+rect 150 257 50 1 #9aa0a6
+rect 150 228 1 30 #9aa0a6
+rect 11 260 53 1 #9aa0a6
+rect 63 260 1 30 #9aa0a6
+rect 11 289 53 1 #9aa0a6
+rect 11 260 1 30 #9aa0a6
+rect 66 260 82 1 #9aa0a6
+rect 147 260 1 30 #9aa0a6
+rect 66 289 82 1 #9aa0a6
+rect 66 260 1 30 #9aa0a6
+rect 150 260 50 1 #9aa0a6
+rect 199 260 1 30 #9aa0a6
+rect 150 289 50 1 #9aa0a6
+rect 150 260 1 30 #9aa0a6
+rect 11 292 53 1 #9aa0a6
+rect 63 292 1 62 #9aa0a6
+rect 11 353 53 1 #9aa0a6
+rect 11 292 1 62 #9aa0a6
+rect 66 292 82 1 #9aa0a6
+rect 147 292 1 30 #9aa0a6
+rect 66 321 82 1 #9aa0a6
+rect 66 292 1 30 #9aa0a6
+rect 150 292 50 1 #9aa0a6
+rect 199 292 1 30 #9aa0a6
+rect 150 321 50 1 #9aa0a6
+rect 150 292 1 30 #9aa0a6
+rect 66 324 134 1 #9aa0a6
+rect 199 324 1 30 #9aa0a6
+rect 66 353 134 1 #9aa0a6
+rect 66 324 1 30 #9aa0a6
+rect 8 225 195 1 #9aa0a6
+rect 202 225 1 132 #9aa0a6
+rect 8 356 195 1 #9aa0a6
+rect 8 225 1 132 #9aa0a6
+text 8 375 47 16 #1c1f22 h16 "picture"
+text 59 375 127 16 #1c1f22 h16 "a picture in the line"
+text 190 375 59 16 #1c1f22 h16 "[missing]"
+control 8 409 204 26
+control 220 415 14 14
+text 242 414 41 16 #1c1f22 h16 "Check"
+control 287 409 41 26
+text 219 453 85 16 #1c1f22 h16 "Centred text"
+rect 306 453 76 16 #ffff00
+text 308 453 72 16 #1c1f22 h16 "highlighted"
+text 44 489 26 16 #1c1f22 h16 "One"
+text 25 489 11 16 #1c1f22 h16 "a."
+text 44 509 28 16 #1c1f22 h16 "Two"
+text 25 509 11 16 #1c1f22 h16 "b."
+text 80 529 33 16 #1c1f22 h16 "Deep"
+text 61 529 11 16 #1c1f22 h16 "1."
+text 8 565 56 16 #1c1f22 h16 "The end."

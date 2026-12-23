@@ -1,0 +1,595 @@
+#!/usr/bin/env python3
+"""Tests of the desktop on the build machine: host.py HDIR [name...]
+
+HDIR is build/host/desktop (make -C desktop host): the same sources, with address and
+undefined-behaviour sanitizers, on a simulated screen (desk.py). UPDATE=1 rewrites the expected
+files in pages/ and golden/; look at the difference before committing it. SHOTS=dir keeps pictures."""
+import functools
+import http.server
+import os
+import random
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import traceback
+import zlib
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import img  # noqa: E402
+from desk import Desk, Failure  # noqa: E402
+
+HDIR = os.path.abspath(sys.argv[1])
+UNIT = HDIR + "/bin/unit"
+UPDATE = os.environ.get("UPDATE")
+os.environ["N2D_FONTS"] = HDIR + "/fonts"
+os.environ.setdefault("ASAN_OPTIONS", "hard_rss_limit_mb=1000:quarantine_size_mb=16")      # an endless loop must not eat the machine
+CONF = ("size 1024 768\nlayout us\nmenu Terminal = terminal\nmenu Text editor = editor\nmenu Files = files\n"
+        "menu Not installed = no-such-program\nmenu About this computer = about\n")
+TESTS = []
+
+
+def test(f):
+    TESTS.append(f)
+    return f
+
+
+def unit(*args, status=0):
+    r = subprocess.run([UNIT, *map(str, args)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=100)
+    if r.returncode != status:
+        raise Failure(f"unit {args}: status {r.returncode}\n{r.stdout.decode(errors='replace')[-3000:]}")
+    return r.stdout.decode()
+
+
+def equal(got, want, what):
+    if got != want:
+        raise Failure(f"{what}: got {got!r:.300}, wanted {want!r:.300}")
+
+
+def expected(name, text):
+    path = f"{HERE}/pages/{name}"
+    if UPDATE:
+        open(path, "w").write(text)
+        return
+    want = open(path).read()
+    if text != want:
+        pairs = [(a, b) for a, b in zip(text.splitlines() + [""], want.splitlines() + [""]) if a != b]
+        raise Failure(f"{name} differs, first at\n  got  {pairs[0][0]}\n  want {pairs[0][1]}")
+
+
+def picture(name, w, h, rgb):
+    """Equal to golden/NAME.png, pixel by pixel"""
+    path = f"{HERE}/golden/{name}.png"
+    if UPDATE:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        img.write_png(path, w, h, rgb)
+        return
+    gw, gh, want = img.read_png(path)
+    if (w, h) != (gw, gh) or rgb != want:
+        bad = sum(rgb[i:i + 3] != want[i:i + 3] for i in range(0, min(len(rgb), len(want)), 3))
+        out = os.path.join(tempfile.gettempdir(), f"n2d-{name}.png")
+        img.write_png(out, w, h, rgb)
+        raise Failure(f"{name}: {bad} pixels differ from golden/{name}.png (got {out})")
+
+
+# ---- pure code ----
+for part in "buf", "doc", "vt", "keymap":
+    def run_part(tmp, part=part):
+        unit(part)
+    run_part.__name__ = f"unit_{part}"
+    TESTS.append(run_part)
+
+
+@test
+def inflate(tmp):
+    rng = random.Random(1)
+    texts = [b"", b"a", b"abc" * 5000, bytes(rng.randrange(256) for _ in range(70000)), open(__file__, "rb").read() * 3,
+             bytes(rng.choice(b"aab") for _ in range(100000)), bytes(300000)]
+    for i, text in enumerate(texts):
+        for level, strategy in (0, 0), (1, 0), (6, 0), (9, 0), (9, 2), (6, 3), (6, 4):
+            c = zlib.compressobj(level, zlib.DEFLATED, 15, 8, strategy)
+            data = c.compress(text) + c.flush()
+            open(tmp + "/in", "wb").write(data)
+            unit("inflate", tmp + "/in", len(text), tmp + "/out")
+            equal(open(tmp + "/out", "rb").read(), text, f"text {i} level {level} strategy {strategy}")
+    data = bytearray(zlib.compress(texts[4]))
+    for k in range(60):             # damage is noticed, by the checksum at the latest
+        bad = bytearray(data)
+        bad[rng.randrange(2, len(bad))] ^= 1 << rng.randrange(8)
+        open(tmp + "/in", "wb").write(bad if k % 2 else data[:rng.randrange(len(data))])
+        unit("inflate", tmp + "/in", len(texts[4]), tmp + "/out", status=3)
+
+
+def png(w, h, depth, kind, rows, extra=b"", interlace=0):
+    def chunk(k, b):
+        return struct.pack(">I", len(b)) + k + b + struct.pack(">I", zlib.crc32(k + b))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, depth, kind, 0, 0, interlace)) + extra +
+            chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+def filtered(rows, bpp, rng):
+    """Each row with a filter chosen at random"""
+    out, prev = b"", bytes(len(rows[0]))
+    for row in rows:
+        f = rng.randrange(5)
+        line = bytearray()
+        for i, v in enumerate(row):
+            a = row[i - bpp] if i >= bpp else 0
+            b, c = prev[i], prev[i - bpp] if i >= bpp else 0
+            p = a + b - c
+            paeth = min((abs(p - a), 0, a), (abs(p - b), 1, b), (abs(p - c), 2, c))[2]
+            line.append((v - (0, a, b, (a + b) // 2, paeth)[f]) & 255)
+        out += bytes([f]) + line
+        prev = row
+    return out
+
+
+@test
+def images(tmp):
+    rng = random.Random(2)
+
+    def check(data, want, what):
+        open(tmp + "/in", "wb").write(data)
+        unit("image", tmp + "/in", tmp + "/out")
+        equal(img.read_ppm(tmp + "/out"), want, what)
+
+    w, h = 13, 9
+    rgb = [[tuple(rng.randrange(256) for _ in range(3)) for _ in range(w)] for _ in range(h)]
+    flat = b"".join(bytes(p) for row in rgb for p in row)
+    check(png(w, h, 8, 2, filtered([b"".join(map(bytes, r)) for r in rgb], 3, rng)), (w, h, flat), "rgb")
+    check(png(w, h, 8, 6, filtered([b"".join(bytes(p) + b"\xff" for p in r) for r in rgb], 4, rng)), (w, h, flat), "rgba")
+    check(png(w, h, 16, 2, filtered([b"".join(bytes(v for c in p for v in (c, 7)) for p in r) for r in rgb], 6, rng)), (w, h, flat), "rgb16")
+    adam = [(0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2)]
+    rows = b""
+    for x0, y0, dx, dy in adam:
+        part = [b"".join(bytes(rgb[y][x]) for x in range(x0, w, dx)) for y in range(y0, h, dy)]
+        if part and part[0]:
+            rows += filtered(part, 3, rng)
+    check(png(w, h, 8, 2, rows, interlace=1), (w, h, flat), "interlaced")
+    for depth in 1, 2, 4, 8:
+        index = [[rng.randrange(1 << depth) for _ in range(w)] for _ in range(h)]
+        palette = [tuple(rng.randrange(256) for _ in range(3)) for _ in range(1 << depth)]
+
+        def pack(row):
+            bits = "".join(f"{v:0{depth}b}" for v in row)
+            bits += "0" * (-len(bits) % 8)
+            return bytes(int(bits[i:i + 8], 2) for i in range(0, len(bits), 8))
+        plte = b"".join(map(bytes, palette))
+        extra = struct.pack(">I", len(plte)) + b"PLTE" + plte + struct.pack(">I", zlib.crc32(b"PLTE" + plte))
+        body = filtered([pack(r) for r in index], 1, rng)
+        check(png(w, h, depth, 3, body, extra), (w, h, b"".join(bytes(palette[v]) for r in index for v in r)), f"palette {depth}")
+        grey = b"".join(bytes([v * 255 // ((1 << depth) - 1)] * 3) for r in index for v in r)
+        check(png(w, h, depth, 0, body), (w, h, grey), f"grey {depth}")
+    check(png(2, 1, 8, 6, b"\0\0\0\0\0\x0a\x14\x1e\xff"), (2, 1, b"\xff\xff\xff\x0a\x14\x1e"), "transparent")
+    stride = (w * 3 + 3) // 4 * 4
+    body = b"".join(b"".join(bytes(p[::-1]) for p in r).ljust(stride, b"\0") for r in reversed(rgb))
+    check(b"BM" + struct.pack("<IHHI", 54 + len(body), 0, 0, 54) + struct.pack("<IiiHHIIiiII", 40, w, h, 1, 24, 0, len(body), 0, 0, 0, 0) + body,
+          (w, h, flat), "bmp")
+    # GIF: codes of 3 bits with a clear before they would grow
+    codes = []
+    for y in range(4):
+        codes += [4, y % 4, (y + 1) % 4]
+    codes.append(5)
+    bits = "".join(f"{c:03b}"[::-1] for c in codes)
+    bits += "0" * (-len(bits) % 8)
+    data = bytes(int(bits[i:i + 8][::-1], 2) for i in range(0, len(bits), 8))
+    pal = [(0, 0, 0), (255, 0, 0), (0, 255, 0), (0, 0, 255)]
+    gif = (b"GIF89a" + struct.pack("<HHBBB", 2, 4, 0x81, 0, 0) + b"".join(map(bytes, pal)) + b"," + struct.pack("<HHHHB", 0, 0, 2, 4, 0) + b"\2" +
+           bytes([len(data)]) + data + b"\0;")
+    check(gif, (2, 4, b"".join(bytes(pal[y % 4]) + bytes(pal[(y + 1) % 4]) for y in range(4))), "gif")
+    open(tmp + "/in", "wb").write(png(w, h, 8, 2, filtered([b"".join(map(bytes, r)) for r in rgb], 3, rng)))
+    unit("damage", tmp + "/in", 3000)
+    open(tmp + "/in", "wb").write(gif)
+    unit("damage", tmp + "/in", 3000)
+
+
+@test
+def urls(tmp):
+    base = "http://a/b/c/d?q"           # the examples of RFC 3986, section 5.4
+    for link, want in {"g": "/b/c/g", "./g": "/b/c/g", "g/": "/b/c/g/", "/g": "/g", "?y": "/b/c/d?y", "g?y": "/b/c/g?y", "#s": "/b/c/d?q#s",
+                       "g#s": "/b/c/g#s", "g?y#s": "/b/c/g?y#s", "": "/b/c/d?q", ".": "/b/c/", "./": "/b/c/", "..": "/b/", "../": "/b/",
+                       "../g": "/b/g", "../..": "/", "../../": "/", "../../g": "/g", "../../../g": "/g", "/./g": "/g", "/../g": "/g", "g.": "/b/c/g.",
+                       "..g": "/b/c/..g", "./../g": "/b/g", "./g/.": "/b/c/g/", "g/./h": "/b/c/g/h", "g/../h": "/b/c/h"}.items():
+        equal(unit("url", base, link).strip(), "http://a" + want, link)
+    equal(unit("url", base, "//g").strip(), "http://g/", "//g")
+    equal(unit("url", base, "HTTP://Host:81/x y").strip(), "http://host:81/x%20y", "absolute")
+    equal(unit("url", "file:///home/a.html", "b.png").strip(), "file:///home/b.png", "file")
+
+
+@test
+def pages(tmp):
+    for file in sorted(os.listdir(HERE + "/pages")):
+        if file.endswith(".html"):
+            path = f"{HERE}/pages/{file}"
+            expected(file[:-5] + ".tree", unit("tree", path, 600))
+            expected(file[:-5] + ".layout", unit("layout", path, 600))
+            unit("damage", path, 700)
+
+
+class Handler(http.server.SimpleHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        answers = {
+            "/chunked": b"Content-Type: text/plain; charset=UTF-8\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nWiki\r\n6;x=y\r\npedia \r\n0\r\n\r\n",
+            "/close": b"Content-Type: text/html\r\n\r\n<p>until the end",
+            "/moved": b"Location: chunked\r\nContent-Length: 0\r\n\r\n",
+            "/loop": b"Location: /loop\r\nContent-Length: 0\r\n\r\n",
+            "/short": b"Content-Length: 5\r\n\r\nhelloEXTRA"}
+        path = self.path.split("?")[0]
+        if path not in answers:
+            super().do_GET()
+            return
+        code = b"302 Found" if path in ("/moved", "/loop") else b"200 OK"
+        data = b"HTTP/1.1 " + code + b"\r\n" + answers[path]
+        for i in range(0, len(data), 40):       # in pieces
+            self.wfile.write(data[i:i + 40])
+            self.wfile.flush()
+            time.sleep(0.002)
+        self.close_connection = True
+
+
+class Site:
+    def __init__(self, directory):
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Handler, directory=directory))
+        self.url = f"http://127.0.0.1:{self.server.server_port}/"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+@test
+def fetching(tmp):
+    os.mkdir(tmp + "/www")
+    big = os.urandom(300000)
+    open(tmp + "/www/big.bin", "wb").write(big)
+    site = Site(tmp + "/www")
+    try:
+        for path, line, body in (("chunked", "200 text/plain utf-8||chunked", b"Wikipedia "), ("moved", "200 text/plain utf-8||chunked", b"Wikipedia "),
+                                 ("close", "200 text/html ||close", b"<p>until the end"), ("short", "200 text/html ||short", b"hello"),
+                                 ("big.bin", "200 application/octet-stream ||big.bin", big)):
+            got = unit("fetch", site.url + path, tmp + "/out").strip().replace("|" + site.url, "|")
+            equal(got, line, path)
+            equal(open(tmp + "/out", "rb").read(), body, path)
+        assert "round in circles" in unit("fetch", site.url + "loop", tmp + "/out")
+        assert unit("fetch", site.url + "none", tmp + "/out").startswith("404 text/html")
+        assert "|" in unit("fetch", "http://127.0.0.1:1/", tmp + "/out")
+        assert "does not know" in unit("fetch", "https://example.org/", tmp + "/out")
+        unit("fetch", f"file://{tmp}/www/", tmp + "/out")
+        assert b'href="./big.bin"' in open(tmp + "/out", "rb").read()
+    finally:
+        site.close()
+
+
+# ---- the whole desktop ----
+def desktop(**kw):
+    """Decorator: the test gets a running desktop, which must end without complaints."""
+    def wrap(f):
+        def run(tmp):
+            d = Desk(HDIR, CONF + kw.get("conf", ""), env={"PS1": "$ ", "ENV": "", "LC_ALL": "C.UTF-8"})
+            try:
+                f(d, tmp)
+                if os.environ.get("SHOTS"):
+                    d.shot(f"{os.environ['SHOTS']}/{f.__name__}.png")
+            finally:
+                text = d.close()
+            if "ERROR" in text or "runtime error" in text:
+                raise Failure(text[-3000:])
+        run.__name__ = f.__name__
+        TESTS.append(run)
+        return run
+    return wrap
+
+
+def window_picture(d, name, title):
+    """The window at the top, away from the pointer"""
+    d.move(1020, 5)
+    w = d.see("window", title)
+    sw, _, rgb = d.screen()
+    x, y, cw, ch = w.x - 1, w.y - 24, w.w + 2, w.h + 25
+    picture(name, cw, ch, img.crop(sw, rgb, x, y, cw, ch))
+
+
+@desktop()
+def windows(d, tmp):
+    equal([i.text for i in d.dump().all("window")], [], "windows at the start")
+    d.move(1020, 5)
+    w, _, rgb = d.screen()
+    picture("wallpaper", 400, 120, img.crop(w, rgb, 0, 648, 400, 120))
+    d.click(d.see("button", "N2D"))
+    items = [i.text for i in d.dump().all("menu")]
+    equal(items, ["Terminal", "Text editor", "Files", "About this computer", "Close the desktop"], "menu")
+    d.click(d.see("menu", "About this computer"))
+    a = d.see("window", "About this computer")
+    d.drag(a.x + 50, a.y - 10, a.x + 350, a.y + 90)         # move
+    b = d.see("window")
+    equal((b.x, b.y, b.w), (a.x + 300, a.y + 100, a.w), "moved")
+    d.ctl("run", "editor")
+    e = d.see("window", re.compile("Editor"))
+    assert "focused" in e.flags
+    d.drag(e.x + 200, e.y - 10, e.x + 200, e.y + 300)       # uncovers the other
+    d.click(b.x + 200, b.y - 10)
+    d.wait(lambda: d.dump().all("window")[0].text == "About this computer", "raised")
+    d.key("alt+tab")
+    d.wait(lambda: d.dump().all("window")[0].text != "About this computer", "next window")
+    d.drag(e.x + 100, e.y + 290, e.x + 100, e.y - 10)
+    e = d.see("window", re.compile("Editor"))
+    d.drag(e.x + e.w, e.y + e.h, e.x + e.w - 100, e.y + e.h - 50)   # resize by the corner
+    d.wait(lambda: d.dump().find("window").w == e.w - 100, "resized")
+    equal(d.dump().find("window").h, e.h - 50, "height")
+    d.click(e.x + e.w - 100 - 36, e.y - 12)                 # maximize, and back
+    d.wait(lambda: d.dump().find("window").w == 1022, "maximized")
+    d.click(1022 - 36, 12)
+    d.wait(lambda: d.dump().find("window").w == e.w - 100, "restored")
+    e = d.dump().find("window")
+    d.click(e.x + e.w - 60, e.y - 12)                       # minimize; its task brings it back
+    d.wait(lambda: "hidden" in d.dump().find("window", re.compile("Editor")).flags, "hidden")
+    d.click(d.see("task", re.compile("Editor")))
+    d.wait(lambda: "focused" in d.dump().find("window", re.compile("Editor")).flags, "back")
+    d.key("alt+f4")
+    d.gone("window", re.compile("Editor"))
+    d.click(d.see("button", "Close"))
+    d.gone("window")
+
+
+@desktop(conf="autostart terminal\n")
+def terminal(d, tmp):
+    d.see("line", "$")
+    d.type("echo Hello, $((6 * 7)); stty size\n")
+    d.see("line", "Hello, 42")
+    d.see("line", "25 80")
+    w = d.see("window", "Terminal")
+    window_picture(d, "terminal", "Terminal")
+    d.type("cat\n")
+    d.type("one\n")
+    d.wait(lambda: len(d.dump().all("line", "one")) == 2, "cat's echo")
+    d.key("ctrl+c")
+    d.wait(lambda: d.dump().text.count('line "$"') == 1, "the prompt after ^C")
+    d.drag(w.x + w.w, w.y + w.h, w.x + w.w + 80, w.y + w.h + 32)
+    d.wait(lambda: d.dump().find("window").w == w.w + 80, "resized")
+    d.type("stty size\n")
+    d.see("line", "27 90")
+    d.type("seq 1 100\n")
+    d.see("line", "100")
+    d.key("shift+pgup")
+    d.see("line", "60")
+    line = d.see("line", "60")
+    d.click(line.x + 4, line.y + 8)                         # double click, copy, paste
+    d.button(1)
+    d.button(0)
+    d.key("ctrl+shift+c")
+    d.type("echo x")
+    d.key("ctrl+shift+v")
+    d.type("\n")
+    d.see("line", "x60")
+    d.type("printf '\\033]0;New title\\007'\n")
+    d.see("window", "New title")
+    d.type("exit\n")
+    d.gone("window")
+
+
+@desktop()
+def editor(d, tmp):
+    d.ctl("run", "editor", "notes.c")
+    d.see("status", "New file")
+    d.type("/* A note */\nint main(void)\n{\nreturn 42;\n}\n")
+    d.key("up")
+    d.key("up")
+    d.type("\t")
+    d.see("line", "    return 42;")
+    window_picture(d, "editor", re.compile("Editor"))
+    d.key("ctrl+s")
+    d.see("status", "Saved")
+    text = "/* A note */\nint main(void)\n{\n    return 42;\n}\n"
+    equal(open(d.home + "/notes.c").read(), text, "the file")
+    d.key("ctrl+f")
+    d.see("question", "Find:")
+    d.type("main\n")
+    d.wait(lambda: "selected 4" in d.dump().text, "found")
+    d.type("start")
+    d.see("line", "int start(void)")
+    d.key("ctrl+z")
+    d.see("line", "int main(void)")
+    d.key("ctrl+y")
+    d.see("line", "int start(void)")
+    d.key("ctrl+a")
+    d.key("ctrl+c")
+    d.key("end")
+    d.key("ctrl+v")
+    d.wait(lambda: len(d.dump().all("line", "int start(void)")) == 2, "pasted")
+    d.menu("File", "Quit")
+    d.see("question")
+    d.key("esc")
+    d.gone("question")
+    d.menu("File", "Quit")
+    d.click(d.see("button", "Save"))
+    d.gone("window")
+    equal(open(d.home + "/notes.c").read(), text.replace("main", "start") * 2, "the file")
+    # a file of several megabytes opens and goes to its end at once
+    with open(d.home + "/big.c", "w") as f:
+        for i in range(150000):
+            f.write(f"int variable_{i} = {i}; /* number {i} */\n")
+    d.ctl("run", "editor", "big.c")
+    d.see("line", re.compile("variable_0 "))
+    begun = time.monotonic()
+    d.key("ctrl+g")
+    d.see("question")
+    d.type("150000\n")
+    d.see("line", re.compile("variable_149999 "))
+    for i in range(40):
+        d.type("x\n")
+    d.wait(lambda: "cursor line 150040" in d.dump().text, "typed")
+    if time.monotonic() - begun > 15:
+        raise Failure("the editor is slow with a big file")
+
+
+@desktop(conf="autostart terminal\n")
+def edit_in_terminal(d, tmp):
+    d.see("line", "$")
+    d.type("edit list.txt\n")
+    d.see("line", re.compile("New file"))
+    d.type("first\nsecond\nthird")
+    d.key("home")
+    d.key("shift+up")
+    d.key("ctrl+x")
+    d.key("end")
+    d.type("\n")
+    d.key("ctrl+v")
+    d.see("line", re.compile("  3 second"))
+    d.key("ctrl+s")
+    d.see("line", re.compile("Saved"))
+    d.key("ctrl+q")
+    d.see("line", "$ edit list.txt")
+    d.type("cat list.txt\n")
+    d.see("line", "second")
+    equal(open(d.home + "/list.txt").read(), "first\nthird\nsecond\n", "the file")
+
+
+@desktop()
+def browser(d, tmp):
+    os.mkdir(tmp + "/www")
+    for f in os.listdir(HERE + "/pages"):
+        shutil.copy(f"{HERE}/pages/{f}", tmp + "/www")
+    for f in "index.html", "machine.html", "elements.html", "network.html", "hello.txt":
+        shutil.copy(f"{HERE}/../../crates/emu/src/net/www/{f}", tmp + "/www")
+    img.write_png(tmp + "/www/a.png", 120, 60, bytes(v for y in range(60) for x in range(120) for v in (x * 2, y * 4, 128)))
+    site = Site(tmp + "/www")
+    try:
+        d.ctl("run", "browser", site.url + "mixed.html")
+        d.see("window", "Test \u2014 page - Browser")
+        d.wait(lambda: "ready" in d.dump().find("image").flags, "the picture")
+        p = d.see("page")
+        d.move(1020, 5)
+        w, _, rgb = d.screen()
+        picture("page", p.w, p.h, img.crop(w, rgb, p.x, p.y, p.w, p.h))
+        d.click(d.see("link", "End"))                       # within the page
+        d.see("words", "The end.")
+        d.key("home")
+        d.click(d.see("input", "search"))
+        d.key("backspace")
+        d.type("ch & co")
+        d.click(d.see("check"))
+        d.click(d.see("submit", "Go"))
+        d.see("page", site.url + "elements.html?q=searcch+%26+co")
+        d.click(d.see("link", "a relative link"))
+        d.see("page", site.url + "machine.html")
+        d.key("alt+left")
+        d.see("page", site.url + "elements.html?q=searcch+%26+co")
+        d.click(d.see("button", "\u2192"))
+        d.see("page", site.url + "machine.html")
+        d.key("ctrl+l")
+        d.type(site.url + "hello.txt\n")
+        d.see("page", site.url + "hello.txt")
+        d.key("ctrl+l")
+        d.type(site.url + "not-there\n")
+        d.see("words", re.compile("404"))
+        d.key("ctrl+l")
+        d.type("https://example.org\n")
+        d.see("words", re.compile("does not know"))
+        d.key("backspace")
+        d.see("words", re.compile("404"))
+    finally:
+        site.close()
+
+
+@desktop()
+def files(d, tmp):
+    os.mkdir(d.home + "/letters")
+    open(d.home + "/letters/a.txt", "w").write("alpha\n")
+    img.write_png(d.home + "/p.png", 30, 20, bytes(1800))
+    d.ctl("run", "files")
+    d.see("row", "p.png")
+    equal([i.text for i in d.dump().all("row")], ["letters/", "p.png"], "rows")
+    d.key("enter")
+    row = d.see("row", "a.txt")
+    d.click(row)
+    d.menu("File", "Copy...")
+    d.see("question", "Copy to:")
+    d.type("b.txt\n")
+    d.see("row", "b.txt")
+    equal(open(d.home + "/letters/b.txt").read(), "alpha\n", "the copy")
+    d.click(d.see("row", "a.txt"))
+    d.key("delete")
+    d.see("question", "Delete a.txt?")
+    d.click(d.see("button", "Delete"))
+    d.gone("row", "a.txt")
+    d.menu("File", "Rename...")
+    d.type("c.txt\n")
+    d.see("row", "c.txt")
+    d.menu("File", "New directory...")
+    d.type("sub\n")
+    d.see("row", "sub/")
+    d.key("c")
+    d.key("enter")
+    d.see("line", "alpha")                                  # the editor
+    d.key("alt+f4")
+    d.gone("line")
+    d.key("backspace")
+    d.click(d.see("row", "p.png"))
+    d.key("enter")
+    d.see("status", re.compile("30x20"))                    # the viewer
+    d.key("esc")
+    d.gone("picture")
+    d.click(d.see("row", "letters/"))
+    d.key("delete")
+    d.click(d.see("button", "Delete"))
+    d.gone("row", "letters/")
+    assert not os.path.exists(d.home + "/letters")
+
+
+@desktop()
+def rude_programs(d, tmp):
+    """Neither nonsense nor a program that hangs or dies disturbs the server."""
+    import socket
+    d.ctl("run", "about")
+    d.see("label", "N2D")
+    for data in b"\xff" * 64, struct.pack("<8i", 1, 1, 50, 50, 0, 0, 0, 0), struct.pack("<8i", 99, 0, 0, 0, 0, 0, 0, 0), b"abc", b"":
+        s = socket.socket(socket.AF_UNIX)
+        s.connect(d.dir + "/wm")
+        s.sendall(data)
+        d.dump()
+        s.close()
+    s = socket.socket(socket.AF_UNIX)                       # never reads its answers
+    s.connect(d.dir + "/wm")
+    s.setblocking(False)
+    try:
+        for _ in range(3000):
+            s.sendall(struct.pack("<8i", 7, 0, 0, 0, 0, 0, 0, 0))
+    except (BlockingIOError, BrokenPipeError, ConnectionResetError):
+        pass
+    d.see("label", "N2D")
+    s.close()
+    assert "unknown command" in d.ctl("nonsense", check=False)
+    d.ctl("layout", "es")
+    assert "layout es" in d.ctl("dump")
+
+
+def main():
+    names, failed = sys.argv[2:], 0
+    chosen = [t for t in TESTS if not names or t.__name__ in names]
+    for t in chosen:
+        tmp = tempfile.mkdtemp(prefix="n2desk-test-")
+        begun = time.monotonic()
+        try:
+            t(tmp)
+            print(f"ok   {t.__name__} ({time.monotonic() - begun:.1f} s)", flush=True)
+        except Exception as e:  # noqa: BLE001: any trouble is a failed test
+            failed += 1
+            text = str(e) if isinstance(e, Failure) else traceback.format_exc()
+            print(f"FAIL {t.__name__}\n    " + text[-4000:].replace("\n", "\n    "), flush=True)
+        shutil.rmtree(tmp, ignore_errors=True)
+    print(f"desktop, host: {len(chosen) - failed} of {len(chosen)} passed")
+    sys.exit(failed > 0)
+
+
+main()

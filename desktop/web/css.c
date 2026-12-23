@@ -418,7 +418,7 @@ static struct decl *declarations(struct sheet *s, struct in *p)
             continue;
         }
         name = p->s;
-        while (p->s < p->end && !strchr(":;}", *p->s)) p->s++;
+        while (p->s < p->end && *p->s != ':' && *p->s != ';' && *p->s != '}') p->s++;
         nlen = (int)(p->s - name);
         while (nlen && isspace((unsigned char)name[nlen - 1])) nlen--;
         if (p->s >= p->end || *p->s != ':') continue;

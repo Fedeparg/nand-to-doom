@@ -25,7 +25,9 @@ void prompt_place(struct window *win);
 static struct conn server;
 static int connected, running, status, next_id, min_w, min_h;
 static struct window *windows;
-static struct widget *paste_to;
+static struct widget *paste_to;         /* waits for the clipboard */
+static struct wmsg held[64];            /* keys pressed meanwhile */
+static int nheld;
 
 static struct { int fd, events; void (*fn)(int, int, void *); void *data; } watch[MAX_WATCH];
 static int nwatch;
@@ -272,6 +274,7 @@ static void on_mouse(struct window *win, const struct wmsg *m)
 {
     static unsigned last;
     static struct widget *last_w;
+    static int last_x, last_y;
     struct widget *w = win->grab ? win->grab : widget_at(win, m->a, m->b);
     struct mouse ev;
 
@@ -283,7 +286,9 @@ static void on_mouse(struct window *win, const struct wmsg *m)
     if (ev.kind == M_DOWN) {
         win->held |= 1 << m->d;
         ev.clicks = 1;
-        if (w && w == last_w && ui_ms() - last < DOUBLE_MS) ev.clicks = 2;
+        if (w && w == last_w && ui_ms() - last < DOUBLE_MS && abs(m->a - last_x) < 5 && abs(m->b - last_y) < 5) ev.clicks = 2;
+        last_x = m->a;
+        last_y = m->b;
         last = ev.clicks == 2 ? 0 : ui_ms();
         last_w = w;
         if (win->popup && w != (struct widget *)win->popup && w != (struct widget *)win->menubar) {
@@ -319,8 +324,15 @@ static void on_message(const struct wmsg *m, char *payload)
 
     if (m->type == S_CLIP) {
         struct widget *w = paste_to;
+        int i;
         paste_to = NULL;
         if (w && w->paste && m->len) w->paste(w, payload, m->len);
+        for (i = 0; i < nheld; i++) on_message(&held[i], payload);
+        nheld = 0;
+        return;
+    }
+    if (paste_to && m->type == S_KEY && nheld < 64) {
+        held[nheld++] = *m;
         return;
     }
     for (win = windows; win && win->id != m->win; win = win->next) {}

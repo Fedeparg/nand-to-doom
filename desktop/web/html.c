@@ -251,7 +251,7 @@ static void prepare(struct parser *p, int tag)
     }
 }
 
-static int name_char(int c) { return c > ' ' && c != '>' && c != '/' && c != '='; }
+static int name_char(int c) { return !isspace(c) && c != '>' && c != '/' && c != '='; }
 
 /* p->s is after "<name". Returns the attributes and leaves p->s after ">". */
 static struct attr *attributes(struct parser *p, int *self_closing)
