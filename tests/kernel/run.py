@@ -173,6 +173,8 @@ def tty(out_dir):
     m.send("ttytest\n")
     for name, text in steps:
         ok = ok and m.expect(f"READY {name}\r\n")
+        if name == "intr":      # a ^C that comes before the read leaves nothing to interrupt
+            time.sleep(0.2)
         m.send(text)
     ok = ok and m.expect("1..12") and m.expect("$ ")
     m.send("poweroff\n")
