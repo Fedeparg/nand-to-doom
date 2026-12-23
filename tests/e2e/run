@@ -151,18 +151,15 @@ def scenario(page, url):
     x, y = page.click_on("screen")
     events = lambda pattern: f"/event {pattern}/.test({CONSOLE}.slice({mark}))"
     page.expect("the screen to have the focus", 'document.activeElement.id === "screen"', 5)
-    locked = page.chrome.wait('document.pointerLockElement?.id === "screen"', 5)
-    if locked:
-        page.mouse("mouseMoved", x + 7, y + 5)
-        page.expect("a mouse move in the guest", events("03007005"), 10)
-        page.mouse("mousePressed", x + 7, y + 5, button="left", buttons=1, clickCount=1)
-        page.mouse("mouseReleased", x + 7, y + 5, button="left", clickCount=1)
-        # MACHINE.md: bit 8 = pressed, low bits = button (0 = left).
-        page.expect("a button press in the guest", events("04000100"), 10)
-        page.expect("a button release in the guest", events("04000000"), 10)
-        step("pointer lock: mouse motion and buttons reach the guest")
-    else:
-        print("WARN pointer lock refused by this Chrome: mouse capture NOT tested", flush=True)
+    page.expect("pointer lock on the canvas", 'document.pointerLockElement?.id === "screen"', 5)
+    page.mouse("mouseMoved", x + 7, y + 5)
+    page.expect("a mouse move in the guest", events("03007005"), 10)
+    page.mouse("mousePressed", x + 7, y + 5, button="left", buttons=1, clickCount=1)
+    page.mouse("mouseReleased", x + 7, y + 5, button="left", clickCount=1)
+    # MACHINE.md: bit 8 = pressed, low bits = button (0 = left).
+    page.expect("a button press in the guest", events("04000100"), 10)
+    page.expect("a button release in the guest", events("04000000"), 10)
+    step("pointer lock: mouse motion and buttons reach the guest")
     page.key("a", "KeyA", 65, "a")
     page.expect("the A key in the guest", events("01000004"), 10)
     page.key("Escape", "Escape", 27)
@@ -176,6 +173,13 @@ def scenario(page, url):
     page.expect("the reload", "window.before_reset === undefined && window.n2d !== undefined", 30)
     boot(page)
     step("Reset boots again")
+
+    # Nothing in the guest clears the screen yet, so feed the terminal the sequences directly.
+    for clear in ("\\x1b[H\\x1b[2J", "\\x1bc"):
+        page.js(f"n2d.serial.write(new TextEncoder().encode('junk\\r\\n{clear}after'))")
+        if page.js(CONSOLE) != "after":
+            raise Failure(f"clear screen {clear}: the console shows {page.js(CONSOLE)!r}")
+    step("clear screen and terminal reset empty the console")
 
     page.js(f"location.href = {json.dumps(url + 'index.html?rom=missing.bin')}")
     page.expect("the error panel", '!!document.getElementById("error") && !document.getElementById("error").hidden && '

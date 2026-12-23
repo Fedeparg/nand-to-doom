@@ -9,9 +9,12 @@ WebAssembly, to an interactive shell. Doom does not run yet.
 
 ![The kernel's shell running in the browser tab](docs/img/shell.png)
 
-What works, what is in progress and the command that proves each claim: [`STATUS.md`](STATUS.md).
 The commission (in Spanish): [`docs/BRIEF.md`](docs/BRIEF.md). Interfaces between layers:
 [`docs/contracts/`](docs/contracts/).
+
+## Status
+
+What works, what is in progress and the command that proves each claim: [`STATUS.md`](STATUS.md).
 
 ## Layers
 
@@ -73,6 +76,8 @@ make serve                             # light: serve build/demo
 ```
 
 ## Tests
+
+The external suites need their sources once: `tools/third_party/fetch`.
 
 ```sh
 tools/heavy timeout 900 make check                      # merge gate (fast tests of every layer)
