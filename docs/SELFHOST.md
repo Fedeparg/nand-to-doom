@@ -56,37 +56,40 @@ system, with other process numbers, paths, times and directory order.
 
 ## Results
 
-Measured at commit da0c937, `n2d-emu --fast`, 128 MiB of RAM, on a shared host:
+Measured at commit 8fd7c90, `n2d-emu --fast`, 128 MiB of RAM, on a shared host:
 
 | | |
 |---|---|
 | Sources | 663 files in `/usr/src`, 177 of them the Doom game |
 | Compiled or assembled | 396 files per generation |
-| Produced | 160 files, 7 679 916 bytes: 105 built (85 programs, 4 libraries, kernel, ROM, 14 fonts) and 55 copied (headers, configuration) |
+| Produced | 160 files, 7 589 156 bytes: 105 built (85 programs, 4 libraries, kernel, ROM, 14 fonts) and 55 copied (headers, configuration) |
 | The seed (-O1) against generation 0 (-O2) | 90 files differ |
 | **Generation 1 against 2** | **160 identical, 0 differ** |
 | Generation 0 (built on the host) against 1 | 160 identical, 0 differ |
-| Making generation 1, with the seed's -O1 tools | 61.4 G instructions, 214 s on the host at 287 MIPS |
-| Making generation 2, with generation 1's -O2 tools | 41.1 G instructions, 152 s on the host at 271 MIPS |
+| Making generation 1, with the seed's -O1 tools | 57.4 G instructions, 189 s on the host at 304 MIPS |
+| Making generation 2, with generation 1's -O2 tools | 37.3 G instructions, 119 s on the host at 313 MIPS |
 
-So the system rebuilds itself in seven minutes of a 100 MHz machine. By component, in seconds of the machine's own
-clock (100 M instructions each, plus the time asleep), all of it compiled at -O2:
+So the system rebuilds itself in a little over six minutes of a 100 MHz machine that retires one instruction per cycle. By component, in
+seconds of the machine's own clock (100 M instructions each, plus the time asleep). The output is the same -O2 code in both
+columns; what differs is how the tools that make it were compiled. The second column was measured at an earlier commit,
+with a slower compiler (that build took 42.3 G instructions in all), because generation 2 is now built with a single
+command and not timed by component:
 
-| Component | -O1 tools (da0c937) | -O2 tools (91db8bf) | |
+| Component | -O1 tools, 8fd7c90 | -O2 tools, 91db8bf | |
 |---|---|---|---|
-| headers, files | 1 | 1 | |
-| libs | 21 | 19 | libc, librt, libm |
-| toolchain | 66 | 59 | |
-| fs | 12 | 10 | file system and image tools |
+| headers, files | 2 | 1 | |
+| libs | 18 | 19 | libc, librt, libm |
+| toolchain | 54 | 59 | |
+| fs | 10 | 10 | file system and image tools |
 | rom | 1 | 1 | |
-| kernel | 60 | 54 | with n2fs, n2net and the initrd |
-| userland | 40 | 34 | |
-| desktop | 335 | 179 | most of it is `mkfont`, drawing the fonts in software floating point: about 147 of the 179 |
-| doom | 69 | 60 | |
+| kernel | 54 | 54 | with n2fs, n2net and the initrd |
+| userland | 34 | 34 | |
+| desktop | 329 | 179 | most of it is `mkfont`, drawing the fonts in software floating point: about 147 of the 179 |
+| doom | 63 | 60 | |
 
-Some sizes in bytes: `ncc1` 397 964, `kernel.elf` 549 004, `doom` 604 696, `sh` 153 192, `libc.a` 143 326, `rom.bin` 4 140.
+Some sizes in bytes: `ncc1` 373 836, `kernel.elf` 540 936, `doom` 596 624, `sh` 149 280, `libc.a` 140 906, `rom.bin` 4 140.
 
-The demo image was tried once by hand at the same commit. Its kernel and userland are built by GCC; `make world` inside it
+The demo image was tried once by hand, at commit da0c937. Its kernel and userland are built by GCC; `make world` inside it
 took 35.1 G instructions and gave the same files as generation 0, Doom apart, whose sources it does not carry.
 
 ## What is in and what is out
@@ -107,7 +110,7 @@ suites; and everything in Rust, that is, the hardware language, the simulators a
   point shows that GCC leaves no trace in the result, not that a compiler was never needed.
 - A fixed point is not a proof of correctness: a compiler that miscompiles itself consistently would reach one too.
   The suites in `docs/SUITES.md` are what speaks for correctness.
-- The runs use the emulator, not the circuit, which would need days for each generation (42 G instructions at about 1 M cycles per second).
+- The runs use the emulator, not the circuit, which would need days for each generation (37 G instructions at about 1 M cycles per second).
 - The desktop and Doom of generations 1 and 2 are compared, not run, by this test. The tests of `tests/desktop` and `tests/doom`
   run builds of the same sources.
 - The fonts of generation 0 are drawn with the host's floating point and `libm`, the others with ours. They come out
