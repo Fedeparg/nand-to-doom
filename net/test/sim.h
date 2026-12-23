@@ -11,6 +11,10 @@ struct link_cfg {
     unsigned loss, dup, reorder, corrupt;   /* per 1000 frames */
     unsigned delay_ms, jitter_ms;           /* reordered frames get jitter on top */
     unsigned kbps, queue;                   /* 0 = unlimited; frames waiting to be sent */
+    /* A router on the way with this MTU (0 = none, else at least 68) cuts longer IP packets.
+     * Loss and corruption strike a packet once, before it, or the loss of a segment would
+     * grow with the number of pieces; the rest, and piece_loss, strike each piece. */
+    unsigned mtu, piece_loss;
 };
 
 struct sim;

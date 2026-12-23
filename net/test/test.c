@@ -1848,6 +1848,275 @@ static void t_frag_no_memory(void)
     sim_free(&s);
 }
 
+/* Overlaps and contradictions: the datagram is lost, late pieces included, in silence. */
+static void t_frag_overlap(void)
+{
+    /* what is there first, then what does not go with it: from, to, is it the last one? */
+    static const struct { uint32_t a, b; int last; uint32_t c, d; int last2; } cases[] = {
+        { 1600, 2400, 0, 1200, 1608, 0 },       /* 8 bytes at its front */
+        { 1600, 2400, 0, 2392, 3000, 0 },       /* and at its back */
+        { 1600, 2400, 0, 1800, 1808, 0 },       /* inside */
+        { 1600, 2400, 0, 1592, 2408, 0 },       /* around */
+        { 1600, 2400, 0, 1600, 2392, 0 }, { 1600, 2400, 0, 1600, 2408, 0 }, { 1600, 2400, 0, 1608, 2400, 0 },
+        { 1600, 2400, 0, 1600, 2400, 1 },       /* the same bytes, but now they are the last */
+        { 0, 800, 0, 0, 8, 0 },                 /* another transport header */
+        { 2960, 4008, 1, 2960, 3960, 1 },       /* two ends */
+        { 2960, 4008, 1, 1480, 2000, 1 }, { 1480, 2000, 1, 2960, 4008, 1 },
+        { 2960, 4008, 1, 4008, 4408, 0 },       /* data beyond the end, after it and before it */
+        { 4008, 4408, 0, 2960, 4008, 1 }, { 1480, 2000, 1, 2960, 3600, 0 },
+    };
+    struct sim s;
+    struct n2net_sock *u = frag_setup(&s, NULL);
+    const struct n2net_stats *st = n2net_get_stats(s.h[0].n);
+    enum { N = sizeof cases / sizeof *cases };
+    uint32_t i, len;
+
+    for (i = 0; i <= N; i++) {
+        make_udp(5000, i);
+        len = make_udp(4000, i);
+        if (i < N) {
+            raw_frag(&s, IP_B, IP_A, PROTO_UDP, i, cases[i].a, !cases[i].last, whole + cases[i].a, cases[i].b - cases[i].a);
+            raw_frag(&s, IP_B, IP_A, PROTO_UDP, i, cases[i].c, !cases[i].last2, whole + cases[i].c, cases[i].d - cases[i].c);
+        } else {                                /* the same place, one byte different */
+            piece(&s, i, 1480, 2960, len);
+            whole[2959] ^= 1;
+            piece(&s, i, 1480, 2960, len);
+            whole[2959] ^= 1;
+        }
+        sim_run(&s, 1);
+        EQ(st->ip_frag_overlaps, i + 1);
+        EQ(s.h[0].live, idle_bytes);            /* only the slot is taken */
+        raw_pieces(&s, PROTO_UDP, i, whole, len, 1480);         /* the honest one, too late */
+        sim_run(&s, 1);
+        NOTHING(u);
+        EQ(s.h[0].live, idle_bytes);
+        raw_pieces(&s, PROTO_UDP, 1000 + i, whole, len, 1480);  /* the next one is not affected */
+        sim_run(&s, 1);
+        CHECK(got_udp(u, 4000, i));
+    }
+    sim_run(&s, 61000);
+    EQ(peer.n, 0);
+    frag_idle(&s);
+    raw_pieces(&s, PROTO_UDP, 0, whole, make_udp(4000, 1), 1480);       /* the tombstones are gone */
+    sim_run(&s, 1);
+    CHECK(got_udp(u, 4000, 1));
+    n2net_close(u);
+    sim_free(&s);
+}
+
+/* What no correct sender sends takes no slot and gets no answer. */
+static void t_frag_malformed(void)
+{
+    static const struct { uint32_t proto, off, len; int more; } cases[] = {
+        { PROTO_UDP, 0, 0, 1 }, { PROTO_UDP, 80, 0, 1 }, { PROTO_UDP, 80, 0, 0 },       /* nothing in it */
+        { PROTO_UDP, 0, 12, 1 }, { PROTO_UDP, 80, 1, 1 }, { PROTO_UDP, 80, 1479, 1 },   /* not a multiple of 8 */
+        { PROTO_UDP, 65528, 8, 0 }, { PROTO_UDP, 65528, 7, 0 },                         /* past 65535 */
+        { PROTO_ICMP, 65528, 1480, 1 }, { PROTO_UDP, 65512, 4, 0 }, { PROTO_UDP, 64800, 720, 0 },
+        { PROTO_TCP, 0, 16, 1 }, { PROTO_TCP, 0, 8, 1 }, { PROTO_TCP, 8, 1000, 1 }, { PROTO_TCP, 8, 12, 0 },
+        { 99, 80, 80, 1 },
+    };
+    struct sim s;
+    struct n2net_sock *u = frag_setup(&s, NULL);
+    const struct n2net_stats *st = n2net_get_stats(s.h[0].n);
+    uint32_t i, d = st->rx_dropped;
+
+    tcp_bytes(whole, 99, SYN, 7, 0, 100, NULL, 0);
+    for (i = 0; i < sizeof cases / sizeof *cases; i++) {
+        raw_frag(&s, IP_B, IP_A, cases[i].proto, i, cases[i].off, cases[i].more, whole, cases[i].len);
+        sim_run(&s, 1);
+        frag_idle(&s);
+        EQ(st->ip_frag_dropped, i + 1);
+        EQ(st->rx_dropped, d + i + 1);
+    }
+    /* not for us, or before there is an address */
+    raw_frag(&s, IP_B, N2NET_IP(10, 0, 0, 77), PROTO_UDP, 1, 0, 1, whole, 80);
+    raw_frag(&s, N2NET_LOOPBACK, IP_A, PROTO_UDP, 1, 0, 1, whole, 80);
+    sim_run(&s, 1);
+    frag_idle(&s);
+    n2net_set_static(s.h[0].n, 0, 0, 0, 0);
+    raw_frag(&s, IP_B, BROADCAST, PROTO_UDP, 1, 0, 1, whole, 80);
+    sim_run(&s, 1);
+    frag_idle(&s);
+    EQ(peer.n, 0);
+    /* the last place there is */
+    n2net_set_static(s.h[0].n, IP_A, 0xffffff00u, 0, 0);
+    raw_frag(&s, IP_B, IP_A, PROTO_UDP, 1, 65504, 0, whole, 11);
+    sim_run(&s, 1);
+    EQ(s.h[0].n->frag_cost, 31 + PKT_COST);
+    n2net_close(u);
+    sim_free(&s);
+}
+
+static void t_frag_limits(void)
+{
+    struct sim s;
+    struct n2net_config c;
+    struct n2net_sock *u = frag_setup(&s, NULL), *l, *k;
+    const struct n2net_stats *st = n2net_get_stats(s.h[0].n);
+    const size_t table = FRAG_SLOTS * sizeof(struct frag);
+    size_t before;
+    uint32_t i, j, len;
+
+    /* one more datagram than there are slots: the first one makes room */
+    len = make_udp(2000, 1);
+    for (i = 0; i <= FRAG_SLOTS; i++) {
+        piece(&s, i, 0, 1480, len);
+        sim_run(&s, 5);
+    }
+    EQ(st->ip_frag_evicted, 1);
+    for (i = 1; i <= FRAG_SLOTS; i++) {
+        piece(&s, i, 1480, len, len);
+        sim_run(&s, 1);
+        CHECK(got_udp(u, 2000, 1));
+    }
+    frag_idle(&s);
+
+    /* 128 pieces and not one more */
+    for (i = 0; i < FRAG_PIECES + 1; i++) raw_frag(&s, IP_B, IP_A, PROTO_UDP, 50, 8 * i, 1, whole, 8);
+    sim_run(&s, 1);
+    EQ(st->ip_frag_overlaps, 1);
+    EQ(s.h[0].n->frag_cost, 0);
+    len = make_udp(FRAG_PIECES * 8 - 8, 2);
+    raw_pieces(&s, PROTO_UDP, 51, whole, len, 8);
+    sim_run(&s, 1);
+    CHECK(got_udp(u, FRAG_PIECES * 8 - 8, 2));
+
+    /* A flood from many sources: full first pieces, tiny ones, middles. The limit holds, as the
+     * allocator sees it (the header of each block is within PKT_COST), and the rest of the
+     * traffic goes on: a connection, whole datagrams, and one in pieces that arrive together. */
+    EQ(n2net_open(s.h[0].n, N2NET_STREAM, &l), 0);
+    EQ(n2net_bind(l, 0, 99), 0);
+    EQ(n2net_listen(l, 4), 0);
+    raw_tcp(&s, 99, SYN, 1000, 0, 60000, NULL, 0);
+    sim_run(&s, 1);
+    EQ(peer.n, 1);
+    raw_tcp(&s, 99, ACKF, 1001, get32(peer.f[0] + 38) + 1, 60000, NULL, 0);
+    sim_run(&s, 1);
+    EQ(n2net_accept(l, &k, NULL, NULL), 0);
+    peer.n = 0;
+    raw_tcp(&s, 99, ACKF, 1001, k->snd_una, 60000, "x", 1);     /* the ring appears before we count */
+    sim_run(&s, 100);
+    before = s.h[0].live;
+    s.h[0].peak = 0;
+    for (i = 0; i < 10000; i++) {
+        static const uint32_t lens[] = { 1480, 8, 1480, 720 };
+        memset(whole, (int)i, 1480);
+        raw_frag(&s, N2NET_IP(192, 168, i >> 8, i), IP_A, i % 5 ? PROTO_UDP : PROTO_ICMP, i * 7, i % 3 * 1480, 1, whole, lens[i % 4]);
+        if (i % 100 == 0) {
+            uint8_t b[4];
+            len = make_udp(4000, i);
+            raw_pieces(&s, PROTO_UDP, 1000 + i, whole, len, 1480);
+            raw_udp(&s, IP_B, 9, IP_A, 7, (const uint8_t *)"hello", 5);
+            raw_tcp(&s, 99, ACKF, 1002 + i / 100, k->snd_una, 60000, "y", 1);
+            sim_run(&s, 1);
+            CHECK(got_udp(u, 4000, i));
+            EQ(n2net_recvfrom(u, b, 4, NULL, NULL), 4);
+            EQ(n2net_recvfrom(k, b, 4, NULL, NULL), i ? 1 : 2);
+        }
+        if (s.h[0].n->frag_cost > s.h[0].n->cfg.ip_frag_bytes) break;
+    }
+    EQ(i, 10000);
+    CHECK(s.h[0].peak <= before + s.h[0].n->cfg.ip_frag_bytes + 2 * 4100);      /* + the whole one, twice */
+    CHECK(s.h[0].live > before);
+    sim_run(&s, 61000);
+    EQ(s.h[0].live, before);
+    EQ(s.h[0].n->frag_cost, 0);
+    n2net_close(k);
+    n2net_close(l);
+    n2net_close(u);
+    sim_free(&s);
+
+    /* Floods that fill the memory before the slots: long datagrams that never end */
+    n2net_default_config(&c);
+    for (j = 0; j < 2; j++) {
+        c.ip_frag_bytes = j ? 1 : 100000;       /* 1 is raised to 8192 */
+        u = frag_setup(&s, &c);
+        st = n2net_get_stats(s.h[0].n);
+        s.h[0].peak = 0;
+        for (i = 0; i < 3000; i++) {
+            raw_frag(&s, IP_B, IP_A, PROTO_UDP, i % 3, i / 3 % 40 * 1480, 1, whole, 1480);
+            sim_run(&s, 1);
+            CHECK(s.h[0].n->frag_cost <= s.h[0].n->cfg.ip_frag_bytes);
+        }
+        CHECK(s.h[0].peak <= idle_bytes + s.h[0].n->cfg.ip_frag_bytes);
+        CHECK(idle_bytes >= table);
+        CHECK(st->ip_frag_evicted > 0);
+        /* more than the limit all by itself: lost, alone */
+        sim_run(&s, 61000);
+        frag_idle(&s);
+        if (j) {
+            i = st->ip_frag_overlaps;
+            raw_pieces(&s, PROTO_UDP, 100, whole, make_udp(9000, 1), 1480);
+            raw_pieces(&s, PROTO_UDP, 101, whole, make_udp(7000, 2), 1480);
+            sim_run(&s, 1);
+            EQ(st->ip_frag_overlaps, i + 1);
+            CHECK(got_udp(u, 7000, 2));
+            NOTHING(u);
+        }
+        n2net_close(u);
+        sim_free(&s);
+    }
+}
+
+/* Connections through a router with a small MTU: everything arrives in pieces. */
+static void t_frag_transfers(void)
+{
+    static const unsigned mtu[] = { 576, 68 }, loss[] = { 0, 10, 50, 100 };
+    static const unsigned pieces[][2] = { { 576, 1 }, { 576, 10 }, { 576, 30 }, { 68, 1 } };
+    struct n2net_stats st;
+    unsigned i, j;
+
+    for (i = 0; i < 2; i++) {
+        for (j = 0; j < 4; j++) {
+            struct link_cfg l = { 0 };
+            uint32_t size = quick ? 200000 : 1u << 20;
+            l.mtu = mtu[i];
+            l.loss = loss[j];
+            l.delay_ms = 5;
+            CHECK(transfer(400 + 10 * i + j, &l, NULL, size, size, 0, &st));
+            CHECK(st.ip_reassembled > 100);
+            if (!loss[j]) EQ(st.tcp_retransmits + st.ip_frag_dropped, 0);
+            l.dup = 50;
+            l.reorder = 200;
+            l.jitter_ms = 30;
+            l.corrupt = loss[j] / 2;
+            CHECK(transfer(500 + 10 * i + j, &l, NULL, size / 2, size / 2, 0, &st));
+            CHECK(st.ip_reassembled > 60);
+            EQ(st.ip_frag_overlaps, 0);
+        }
+    }
+    for (i = 0; i < 4; i++) {           /* datagrams that never become whole */
+        struct link_cfg l = { 0 };
+        l.mtu = pieces[i][0];
+        l.piece_loss = pieces[i][1];
+        l.delay_ms = 5;
+        CHECK(transfer(600 + i, &l, NULL, 500000, 500000, 0, &st));
+        CHECK(st.ip_frag_timeouts > 0);
+    }
+}
+
+/* The same seed gives the same frames at the same times, whatever the link does. */
+static void t_deterministic(void)
+{
+    unsigned i, k;
+    for (i = 0; i < 4; i++) {
+        uint64_t h[2] = { 1, 1 };
+        struct link_cfg l = { 0 };
+        l.loss = l.dup = l.reorder = i ? 40 : 0;
+        l.jitter_ms = 30;
+        l.delay_ms = 5;
+        l.mtu = i == 2 ? 576 : i == 3 ? 68 : 0;
+        silent = 1;
+        for (k = 0; k < 2; k++) {
+            trace = &h[k];
+            CHECK(transfer(700 + i, &l, NULL, 200000, 100000, i == 3 ? 20 : 0, NULL));
+        }
+        trace = NULL;
+        silent = 0;
+        CHECK(h[0] != 1 && h[0] == h[1]);
+    }
+}
+
 /* ================================================================ DHCP and DNS */
 
 struct dhcpd { int offers, requests, nak_next, silent; uint32_t last_dst, lease; };
@@ -2183,6 +2452,7 @@ static void random_mode(uint64_t seed, unsigned count)
             l.kbps = 200 + rnd(&r) % 20000;
             l.queue = 5 + rnd(&r) % 50;
         }
+        l.mtu = i % 4 == 1 ? 576 : i % 16 == 3 ? 68 : 0;
         n2net_default_config(&c);
         c.tcp_rcvbuf = 2048 + rnd(&r) % 63000;
         c.tcp_sndbuf = 2048 + rnd(&r) % 63000;
@@ -2191,8 +2461,8 @@ static void random_mode(uint64_t seed, unsigned count)
         ba = rnd(&r) % 300000;
         if (!transfer(sub, &l, &c, ab, ba, rnd(&r) % 4 ? 0 : 20, NULL)) {
             /* seven SYNs in a row, or thirteen copies of a segment, can get lost: not at these rates twice */
-            printf("not ok random: case %u of seed %lu (loss %u reorder %u kbps %u)\n", i, (unsigned long)seed,
-                   l.loss, l.reorder, l.kbps);
+            printf("not ok random: case %u of seed %lu (loss %u reorder %u kbps %u mtu %u)\n", i, (unsigned long)seed,
+                   l.loss, l.reorder, l.kbps, l.mtu);
             failures++;
         }
         close_case(sub, l.loss, (int)(rnd(&r) % 2), (int)(rnd(&r) % 3), rnd(&r) % 400, rnd(&r) % 400, (int)(rnd(&r) % 2));
@@ -2211,7 +2481,8 @@ int main(int argc, char **argv)
         T(rto_backoff), T(fast_retransmit), T(segments_in), T(blind_attacks), T(ack_war), T(blind_ack), T(syn_flood), T(simultaneous),
         T(reset_every_state), T(nagle_sws), T(fin_and_window), T(icmp_and_garbage), T(zero_window), T(dead_peer),
         T(big_echo), T(frag_orders), T(frag_mixed), T(frag_timeout),
-        T(frag_consumers), T(frag_no_memory), T(time_wait_reuse), T(time_wait_limit), T(address_change), T(dhcp), T(dns), T(close_orders), T(bulk_configs),
+        T(frag_consumers), T(frag_no_memory), T(frag_overlap), T(frag_malformed), T(frag_limits), T(frag_transfers),
+        T(deterministic), T(time_wait_reuse), T(time_wait_limit), T(address_change), T(dhcp), T(dns), T(close_orders), T(bulk_configs),
         T(bulk_no_memory), T(bulk_one_way), T(bulk),
     };
     unsigned i;

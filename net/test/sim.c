@@ -34,6 +34,51 @@ static void trace(struct sim *s, int from, const uint8_t *f, uint32_t len)
     *s->trace = h;
 }
 
+/* The copies of one frame that leave the link at `start`. */
+static void deliver_later(struct sim *s, int from, const uint8_t *data, uint32_t len, uint32_t start, int copies,
+                          unsigned corrupt)
+{
+    const struct link_cfg *l = &s->link;
+    while (copies--) {
+        struct frame *f = calloc(1, sizeof *f);
+        f->to = 1 - from;
+        f->len = len;
+        memcpy(f->data, data, len);
+        f->at = start + l->delay_ms;
+        if (chance(s, l->reorder)) f->at += 1 + rnd(s) % (l->jitter_ms + 1);
+        /* ARP has no checksum (a real link has the FCS): only IP is damaged. One
+         * flipped bit is always detectable by the Internet checksum. */
+        if (len > 34 && data[13] == 0 && chance(s, corrupt)) {
+            f->data[14 + rnd(s) % (len - 14)] ^= (uint8_t)(1u << rnd(s) % 8);
+            s->corrupted++;
+        }
+        enqueue(s, f);
+    }
+}
+
+static void router(struct sim *s, int from, const uint8_t *data, uint32_t len, uint32_t start)
+{
+    uint8_t whole[1520], f[1520];
+    uint32_t off, c, max = (s->link.mtu - 20) / 8 * 8;
+
+    memcpy(whole, data, len);
+    if (chance(s, s->link.corrupt)) {
+        whole[34 + rnd(s) % (len - 34)] ^= (uint8_t)(1u << rnd(s) % 8);
+        s->corrupted++;
+    }
+    for (off = 0; off < len - 34; off += c) {
+        c = min32(max, len - 34 - off);
+        memcpy(f, whole, 34);
+        memcpy(f + 34, whole + 34 + off, c);
+        put16(f + 16, 20 + c);
+        put16(f + 20, off / 8 | (off + c < len - 34 ? 0x2000u : 0));
+        put16(f + 24, 0);
+        put16(f + 24, n2n_fold(n2n_sum(0, f + 14, 20)));
+        if (chance(s, s->link.piece_loss)) continue;
+        deliver_later(s, from, f, 34 + c, start, 1 + chance(s, s->link.dup), 0);
+    }
+}
+
 void sim_send(struct sim *s, int from, const void *data, uint32_t len)
 {
     const struct link_cfg *l = &s->link;
@@ -60,21 +105,8 @@ void sim_send(struct sim *s, int from, const void *data, uint32_t len)
         s->lost++;
         return;
     }
-    while (copies--) {
-        struct frame *f = calloc(1, sizeof *f);
-        f->to = 1 - from;
-        f->len = len;
-        memcpy(f->data, data, len);
-        f->at = start + l->delay_ms;
-        if (chance(s, l->reorder)) f->at += 1 + rnd(s) % (l->jitter_ms + 1);
-        /* ARP has no checksum (a real link has the FCS): only IP is damaged. One
-         * flipped bit is always detectable by the Internet checksum. */
-        if (len > 34 && data && ((const uint8_t *)data)[13] == 0 && chance(s, l->corrupt)) {
-            f->data[14 + rnd(s) % (len - 14)] ^= (uint8_t)(1u << rnd(s) % 8);
-            s->corrupted++;
-        }
-        enqueue(s, f);
-    }
+    if (l->mtu && len > 14 + l->mtu && get16((const uint8_t *)data + 12) == ETYPE_IP) router(s, from, data, len, start);
+    else deliver_later(s, from, data, len, start, copies, l->corrupt);
 }
 
 static void h_tx(void *ctx, const void *f, uint32_t len)
