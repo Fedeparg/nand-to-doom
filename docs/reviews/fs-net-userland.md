@@ -69,6 +69,11 @@ read-only, all through the journal and in transactions that leave the image no w
 Until then the way out is a read-only mount and a copy (`n2fs-tool IMAGE extract`).
 
 ## Open
+- One unexplained failure of `test_crash`, a deterministic program, in `make -C fs check` at `aad33ad` (load about 20): "full" profile, seed 1,
+  cut 1636 of 1753, variant 0, "inode bitmap: bits beyond the last inode are clear". The same binary then ran the same sequence 12 times, and
+  builds that fill uninitialised stack variables with zeros or a pattern 24 times (heap garbage varied with `MALLOC_PERTURB_`): all pass, with
+  the same output to the byte. So no uninitialised value was found; a bit changed in the memory of this virtual machine would look like
+  this, but that is not proven. If it comes back, keep the binary and the log.
 - The kernel fuzz timeout (`fuzz 1 10`, seen once at seed 9): not reproduced. Seed 9 alone passed 10 of 10 runs in 0.4 to 0.7 s, seeds 1 to 10
   passed 4 of 4 in about 4 s, at a load of 8 to 12. Load does not stretch 4 s to a 60 s limit, so take it for a rare real hang. One of the
   ten runs made 701 calls instead of 941: the same seed does not always do the same, which fits a dependence on timing.
