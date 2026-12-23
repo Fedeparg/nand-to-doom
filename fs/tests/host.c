@@ -124,8 +124,8 @@ void host_op(struct world *w, int op, long want, int node, int dir, const char *
         got = renameat(fd, name, fd2, name2) ? -errno : 0;
         if (want == -N2D_EISDIR && got == -ENOTEMPTY)
             got = want;            /* Linux checks "target is an ancestor" before the types */
-        if (want == -N2D_ENOTDIR && got == -EEXIST)
-            got = want;
+        if (want == -N2D_ENAMETOOLONG && got == -ENOENT)
+            got = want;            /* both are true; Linux looks the source up first, POSIX does not say */
         break;
     case OP_WRITE: case OP_READ: case OP_TRUNC:
         if (want < 0 || (op != OP_TRUNC && n == 0))
