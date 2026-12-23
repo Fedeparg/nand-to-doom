@@ -232,7 +232,16 @@ static void remember_fd(int kind, int fd)
     if (fd >= 0) fds[kind][below(8)] = (u32)fd;
 }
 
-/* State that random calls would seldom build: some open files, a connection. */
+/* A local address: one of a few names */
+static u32 local_name(void)
+{
+    u32 i;
+    for (i = 1; i < 8; i++) put(i, 0);
+    put(0, N2D_AF_LOCAL | ('a' + below(3)) << 16);
+    return (u32)data;
+}
+
+/* State that random calls would seldom build: some open files, connections. */
 static void set_up(void)
 {
     char name[4];
@@ -262,6 +271,21 @@ static void set_up(void)
     SC3(SYS_connect, c, data, 16);
     msleep(1);
     remember_fd(SOCK, SC3(SYS_accept, l, 0, 0));
+    l = SC3(SYS_socket, N2D_AF_LOCAL, N2D_SOCK_STREAM, 0);
+    c = SC3(SYS_socket, N2D_AF_LOCAL, N2D_SOCK_STREAM, 0);
+    remember_fd(SOCK, l);
+    remember_fd(SOCK, c);
+    SC3(SYS_fcntl, l, N2D_F_SETFL, N2D_O_NONBLOCK);
+    if (one_in(2)) SC3(SYS_fcntl, c, N2D_F_SETFL, N2D_O_NONBLOCK);
+    SC3(SYS_bind, l, local_name(), 32);
+    SC3(SYS_listen, l, 1 + below(3), 0);
+    SC3(SYS_connect, c, data, 32);
+    remember_fd(SOCK, SC3(SYS_accept, l, 0, 0));
+    remember_fd(FILE, SC1(SYS_shm_create, 1 + below(40000)));
+    if (SC2(SYS_openpty, data, 0) == 0) {
+        remember_fd(FILE, (int)((u32 *)(void *)data)[0]);
+        remember_fd(FILE, (int)((u32 *)(void *)data)[1]);
+    }
 }
 
 static void remember(u32 p)
@@ -280,13 +304,15 @@ static void one_call(int depth)
         SYS_getpid, SYS_getppid, SYS_socket, SYS_bind, SYS_listen, SYS_accept, SYS_connect, SYS_getsockname,
         SYS_getpeername, SYS_sendto, SYS_recvfrom, SYS_setsockopt, SYS_getsockopt, SYS_shutdown, SYS_brk, SYS_munmap,
         SYS_mmap, SYS_wait4, SYS_getrandom, SYS_fork, SYS_poll, SYS_sync, SYS_reboot,
+        SYS_shm_create, SYS_openpty,
         /* more of what builds state */
         SYS_openat, SYS_openat, SYS_openat, SYS_read, SYS_write, SYS_read, SYS_write, SYS_mkdirat, SYS_renameat,
         SYS_pipe2, SYS_socket, SYS_mmap, SYS_mmap, SYS_fork, SYS_connect, SYS_listen
     };
     static const u32 ioctls[] = {
         N2D_IOC_TTY_GETMODE, N2D_IOC_TTY_GETSIZE, N2D_IOC_FB_GETMODE, N2D_IOC_FB_SETMODE, N2D_IOC_FB_PRESENT,
-        N2D_IOC_AUDIO_SETRATE, N2D_IOC_AUDIO_LEVEL
+        N2D_IOC_AUDIO_SETRATE, N2D_IOC_AUDIO_LEVEL, N2D_IOC_TTY_SETMODE, N2D_IOC_TTY_SETSIZE, N2D_IOC_TTY_CONTROL,
+        N2D_IOC_SENDFD, N2D_IOC_RECVFD
     };
     static const char *const devices[] = { "/dev/null", "/dev/zero", "/dev/random", "/dev/console", "/dev/fb0",
                                            "/dev/input", "/dev/audio", "/dev/net", "/bin/hello", "/bin/script" };
@@ -319,7 +345,17 @@ static void one_call(int depth)
     case SYS_getcwd: case SYS_getrandom: a = b; b = min_u32(c, 1 << 20); c = one_in(8); break;
     case SYS_dup3: b = desc(ANY); c = one_in(4) ? any_word() : one_in(2) ? N2D_O_CLOEXEC : 0; break;
     case SYS_fcntl: b = below(6); c = one_in(2) ? N2D_O_NONBLOCK : any_word(); break;
-    case SYS_ioctl: c = one_in(3) ? filled(n) : b; b = ioctls[below(ARRAY_LEN(ioctls))]; break;
+    case SYS_ioctl:
+        c = one_in(3) ? filled(n) : b;
+        b = ioctls[below(ARRAY_LEN(ioctls))];
+        if (b == N2D_IOC_SENDFD || b == N2D_IOC_RECVFD) {
+            a = desc(SOCK);
+            c = desc(ANY);
+        } else if (b == N2D_IOC_TTY_CONTROL) c = below(2);
+        else if (b == N2D_IOC_TTY_SETMODE && one_in(2)) put(0, below(4)), c = (u32)data;
+        break;
+    case SYS_shm_create: a = one_in(4) ? any_word() : 1 + below(100000); break;
+    case SYS_openpty: a = b; b = one_in(2) ? 0 : pointer(); break;
     case SYS_mkdirat: a = dirfd(); b = path(0); break;
     case SYS_unlinkat: a = dirfd(); b = path(0); c = one_in(2) ? N2D_AT_REMOVEDIR : 0; break;
     case SYS_renameat: a = dirfd(); b = path(0); c = dirfd(); d = path(0); break;
@@ -355,8 +391,10 @@ static void one_call(int depth)
     case SYS_sigaction: a = one_in(16) ? any_word() : 1 + below(31); b = one_in(8) ? 0 : action(); c = one_in(2) ? 0 : pointer(); break;
     case SYS_sigprocmask: a = below(4); b = filled(n); if (!one_in(4)) put(0, 1u << below(32)); c = one_in(2) ? 0 : pointer(); break;
     case SYS_uname: a = b; break;
-    case SYS_socket: a = one_in(16) ? any_word() : N2D_AF_INET; b = one_in(16) ? any_word() : 1 + below(2); break;
-    case SYS_bind: case SYS_connect: b = filled(SYS_connect); c = one_in(16) ? any_word() : 16; break;
+    case SYS_socket: a = one_in(16) ? any_word() : one_in(3) ? N2D_AF_LOCAL : N2D_AF_INET; b = one_in(16) ? any_word() : 1 + below(2); break;
+    case SYS_bind: case SYS_connect: b = filled(SYS_connect); c = one_in(16) ? any_word() : 16;
+        if (one_in(3)) b = local_name(), c = 32;
+        break;
     case SYS_listen: b = below(4); break;
     case SYS_accept: if (one_in(2)) SC3(SYS_fcntl, a, N2D_F_SETFL, N2D_O_NONBLOCK); /* fall through */
     case SYS_getsockname: case SYS_getpeername: put(8, any_word()); b = one_in(3) ? 0 : b; c = one_in(8) ? pointer() : (u32)data + 32; break;
@@ -391,6 +429,7 @@ static void one_call(int depth)
     if (!IS_ERR(r)) sh->good[n]++;
     if (n == SYS_openat && r >= 0) remember_fd(c & N2D_O_DIRECTORY ? DIR : FILE, r);
     if ((n == SYS_socket || n == SYS_accept) && r >= 0) remember_fd(SOCK, r);
+    if (n == SYS_shm_create) remember_fd(FILE, r);
     if (n == SYS_mmap) remember((u32)r);
     if (n == SYS_fork) {
         if (r == 0) {

@@ -1,10 +1,12 @@
 //! The pins of module `Machine` and what is connected to them.
+use crate::checkpoint::{self, Reader, Writer};
 use crate::elf::Elf;
 use crate::events::Event;
 use crate::lockstep::Golden;
 use n2d_cosim::TraceRecord;
 use n2d_hdl::{Design, Handle, Sim, Vcd};
 use std::collections::VecDeque;
+use std::io::{self, Read, Write};
 use std::sync::Arc;
 
 /// Parameters of module `Machine`.
@@ -94,6 +96,7 @@ pub struct Tb<S: Sim> {
     pub sim: S,
     p: Pins,
     events: VecDeque<Event>,
+    taken: u64,
     offered: bool,
     acked: bool,
     pub uart: Vec<u8>,
@@ -121,7 +124,7 @@ impl<S: Sim> Tb<S> {
     pub fn new(sim: S) -> Tb<S> {
         let p = Pins::new(&sim);
         let mut tb = Tb {
-            sim, p, events: VecDeque::new(), offered: false, acked: false, uart: vec![], disk: vec![], flushes: 0,
+            sim, p, events: VecDeque::new(), taken: 0, offered: false, acked: false, uart: vec![], disk: vec![], flushes: 0,
             frame: None, frames: 0, audio: vec![], net_tx: vec![], net_left: 0, tracing: false, records: vec![],
             golden: None, mismatch: String::new(),
             tohost: None, vcd: None,
@@ -230,6 +233,7 @@ impl<S: Sim> Tb<S> {
             }
             if took_event {
                 self.events.pop_front();
+                self.taken += 1;
                 self.offer();
             }
             if i % 64 == 0 {
@@ -336,6 +340,49 @@ impl<S: Sim> Tb<S> {
         }
     }
 
+    /// Writes the state of the circuit, the devices around it and the golden model's position. UART output,
+    /// sound, sent frames and records already collected are not part of it.
+    pub fn save<W: Write>(&mut self, w: &mut Writer<W>) -> io::Result<()> {
+        checkpoint::save(&mut self.sim, w)?;
+        w.u64(self.taken)?;
+        w.u64(self.acked as u64)?;
+        w.u64(self.flushes as u64)?;
+        w.u64(self.net_left as u64)?;
+        w.u64(self.frames as u64)?;
+        w.bytes(&self.disk)?;
+        let none = Frame { width: 0, height: 0, pixels: vec![] };
+        let f = self.frame.as_ref().unwrap_or(&none);
+        w.u64(f.width as u64)?;
+        w.u64(f.height as u64)?;
+        w.bytes(&f.pixels)?;
+        w.u64(self.golden.is_some() as u64)?;
+        self.golden.as_mut().map_or(Ok(()), |g| g.save(w))
+    }
+
+    /// Continues from `save`. Call it when everything is set up as for a run from reset, with the same images,
+    /// the same events and, if there was one, the golden model.
+    pub fn restore<R: Read>(&mut self, r: &mut Reader<R>) -> io::Result<()> {
+        checkpoint::restore(&mut self.sim, r)?;
+        self.taken = r.u64()?;
+        self.acked = r.u64()? != 0;
+        self.flushes = r.u64()? as u32;
+        self.net_left = r.u64()? as usize;
+        self.frames = r.u64()? as u32;
+        self.disk = r.bytes()?;
+        let (width, height, pixels) = (r.u64()? as u32, r.u64()? as u32, r.bytes()?);
+        self.frame = (width != 0).then_some(Frame { width, height, pixels });
+        if self.taken > self.events.len() as u64 {
+            return Err(checkpoint::bad("the event script is another one"));
+        }
+        self.events.drain(..self.taken as usize);
+        self.offered = !self.events.is_empty();
+        match (r.u64()? != 0, &mut self.golden) {
+            (true, Some(g)) => g.restore(r),
+            (false, Some(_)) => Err(checkpoint::bad("the checkpoint was made without lock-step")),
+            _ => Ok(()),
+        }
+    }
+
     /// Runs in lock-step with the emulator from here on. Call it after everything is loaded and scheduled,
     /// with the same images.
     pub fn follow(&mut self, golden: Golden) {
@@ -343,5 +390,8 @@ impl<S: Sim> Tb<S> {
     }
     pub fn golden(&self) -> Option<&Golden> {
         self.golden.as_ref()
+    }
+    pub fn golden_mut(&mut self) -> Option<&mut Golden> {
+        self.golden.as_mut()
     }
 }

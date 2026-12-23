@@ -8,7 +8,9 @@ char *strsignal(int sig)
         "Trace/breakpoint trap", "Aborted", "Bus error", "Floating point exception",
         "Killed", "User defined signal 1", "Segmentation fault",
         "User defined signal 2", "Broken pipe", "Alarm clock", "Terminated",
-        "Unknown signal", "Child exited", "Continued", "Stopped (signal)", "Stopped"
+        "Unknown signal", "Child exited", "Continued", "Stopped (signal)", "Stopped",
+        "Unknown signal", "Unknown signal", "Unknown signal", "Unknown signal",
+        "Unknown signal", "Unknown signal", "Unknown signal", "Window changed"
     };
     int n = (int)(sizeof names / sizeof names[0]);
 
