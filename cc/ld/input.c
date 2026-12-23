@@ -144,9 +144,8 @@ static int rela_cmp(const void *a, const void *b)
     const struct rela *x = a, *y = b;
     if (x->off != y->off)
         return x->off < y->off ? -1 : 1;
-    if (x->type != y->type)
-        return x->type < y->type ? -1 : 1;
-    return x->sym < y->sym ? -1 : x->sym > y->sym;
+    /* The order at one place matters: SET8 then SUB8, for instance. */
+    return x->order < y->order ? -1 : x->order > y->order;
 }
 
 void add_object(const char *name, const unsigned char *data, uint32_t size)
@@ -249,6 +248,7 @@ void add_object(const char *name, const unsigned char *data, uint32_t size)
             s->rel[k].sym = get32(p + 4) >> 8;
             s->rel[k].type = get32(p + 4) & 255;
             s->rel[k].addend = get32(p + 8);
+            s->rel[k].order = k;
             if (s->rel[k].sym >= o->nsym)
                 corrupt(o);
         }

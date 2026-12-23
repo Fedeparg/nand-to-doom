@@ -40,7 +40,7 @@ static void add_member(char *name, const unsigned char *data, uint32_t size)
 
 static int load_archive(const char *path)
 {
-    uint32_t size, off = AR_MAGIC_LEN, msize, names_size = 0;
+    uint32_t size, off = AR_MAGIC_LEN, msize = 0, names_size = 0;
     unsigned char *data = read_file(path, &size);
     const unsigned char *names = NULL;
 

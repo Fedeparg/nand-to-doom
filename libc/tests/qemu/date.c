@@ -1,4 +1,6 @@
+#include <limits.h>
 #include <stdio.h>
+#include <string.h>
 #include <time.h>
 
 int main(void)
@@ -12,6 +14,14 @@ int main(void)
         struct tm *tm = gmtime(&t);
         strftime(buf, sizeof buf, "%F %T %a %j", tm);
         printf("%s %d\n", buf, mktime(tm) == t);
+    }
+    {   /* 1900 + tm_year does not fit in a 32-bit long */
+        struct tm tm;
+        memset(&tm, 0, sizeof tm);
+        tm.tm_year = INT_MAX;
+        tm.tm_mday = 1;
+        strftime(buf, sizeof buf, "%Y %G", &tm);
+        printf("%s %d\n", buf, mktime(&tm) == -1);
     }
     return 0;
 }

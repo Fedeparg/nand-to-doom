@@ -65,11 +65,16 @@ static FILE *attach(FILE *f, int fd, int flags)
 
 FILE *fdopen(int fd, const char *mode)
 {
-    int o, flags = __parse_mode(mode, &o);
+    int o, now, flags = __parse_mode(mode, &o);
 
     if (!flags) {
         errno = EINVAL;
         return NULL;
+    }
+    if (flags & F_APPEND) {
+        now = fcntl(fd, F_GETFL);
+        if (now < 0 || (!(now & O_APPEND) && fcntl(fd, F_SETFL, now | O_APPEND) < 0))
+            return NULL;
     }
     return attach(NULL, fd, flags);
 }
