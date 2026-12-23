@@ -200,7 +200,7 @@ LAYERS = [L_HW, L_EMU, L_CC, L_OS, L_DESK, L_DOOM]
 # -- HDL and chip
 suite("hdl-tests", L_HW, "HDL language, elaboration, both simulators; chip module tests",
       "own tests (gate vs fast simulator, models)", ["crates"],
-      [("cargo", "cargo test --release -p n2d-hdl -p chip-tb", 900, cargo)], quick=True)
+      [("cargo", "cargo test --release -p n2d-hdl -p chip-tb", 600, cargo)], quick=True)
 suite("chip-equiv", L_HW, "every chip module, random stimulus", "gate simulator vs fast simulator", ["rtl", "crates"],
       [("equiv", BUILD_CHIP + "make -C rtl equiv", 600, counted(25, r"^equiv: \S+ ok:"))],
       quick=True, unit="modules")
@@ -216,13 +216,12 @@ suite("chip-torture", L_HW, "100 random programs on the circuit (+ every 4th wit
 suite("chip-arch-test", L_HW, "riscv-arch-test 3.10.0 on the circuit", "Sail RISC-V 0.17.1 (signatures)",
       HW + ["tests/suites/archtest", "tools/docker/Dockerfile.archtest"],
       [("run", BUILD_CHIP + "python3 -I tests/suites/archtest/run.py --dut chip --summary build/suites/arch-chip.summary.json",
-        1500, arch("chip"))])
+        900, arch("chip"))])
 suite("chip-kernel", L_HW, "our kernel booted from ROM and disk on the circuit, quick in-system suite",
       "kernel's own tests (not in lock-step)", HW + ["kernel", "fs", "net", "libc/rt"],
-      [("boot", BUILD_CHIP + "make -s -C kernel all && build/target/host/mkdisk -k build/target/kernel-quick.elf -s 16 "
-        "-o build/suites/chip-quick.img 2>/dev/null || build/host/bin/mkdisk -k build/target/kernel-quick.elf -s 16 "
+      [("boot", BUILD_CHIP + "make -s -C kernel all && build/host/bin/mkdisk -k build/target/kernel-quick.elf -s 16 "
         "-o build/suites/chip-quick.img && target/release/n2d-chip --stats --rom build/target/rom.bin "
-        "--disk build/suites/chip-quick.img --max-cycles 2000000000 -", 1500, chip_kernel)])
+        "--disk build/suites/chip-quick.img --max-cycles 2000000000 -", 1200, chip_kernel)])
 
 # -- emulator
 suite("emu-tests", L_EMU, "emulator and trace library tests", "own tests", ["crates"],
