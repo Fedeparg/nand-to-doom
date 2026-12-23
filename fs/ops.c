@@ -129,6 +129,8 @@ static int do_hold(struct n2fs *fs, uint32_t ino)
         return 0;
     }
     r = n2_iget(fs, ino, &in);
+    if (!r && in.nlink == 0)
+        r = -N2D_EIO;              /* unlinked inodes are freed, unless they were held already */
     if (r)
         return r;
     h = fs->port.alloc(fs->port.ctx, sizeof *h);

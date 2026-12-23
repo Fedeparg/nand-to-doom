@@ -1,4 +1,5 @@
 /* Edge cases. test_unit [long] */
+#include "../n2fs_int.h"
 #include "testlib.h"
 
 static struct ramdev d;
@@ -553,6 +554,74 @@ static void test_gib(void)
     finish();
 }
 
+/* One wrong thing in an otherwise healthy image: an error, and no more damage. */
+static uint8_t *find_name(const char *name)
+{
+    size_t i, n = strlen(name);
+    uint32_t b = get32(d.mem + 56);    /* data_start: not the copies in the journal */
+    for (i = (size_t)b * 4096; i + n < (size_t)d.sectors * 512; i++)
+        if (memcmp(d.mem + i, name, n) == 0)
+            return d.mem + i;
+    DIE("no %s", name);
+}
+
+static void test_damaged(void)
+{
+    struct n2fs_dirent e;
+    uint32_t cookie, a, b, x;
+    uint8_t *itab;
+    char buf[8];
+    int r;
+
+    /* names that would lead out of the directory */
+    start(3000, 64, 68);
+    mk(ROOT, "..Xetc");
+    CHECK_EQ(n2fs_unmount(fs), 0);
+    find_name("..Xetc")[2] = '/';
+    CHECK_EQ(n2fs_mount(&port, 0, &fs), 0);
+    for (cookie = 0; (r = n2fs_readdir(fs, ROOT, &cookie, &e)) == 1;)
+        CHECK(!memchr(e.name, '/', e.namelen));
+    CHECK_EQ(r, -N2D_EIO);
+    n2fs_unmount(fs);
+    find_name("../etc")[2] = 0;
+    CHECK_EQ(n2fs_mount(&port, 0, &fs), 0);
+    for (cookie = 0; (r = n2fs_readdir(fs, ROOT, &cookie, &e)) == 1;)
+        CHECK_EQ(strlen(e.name), e.namelen);
+    CHECK_EQ(r, -N2D_EIO);
+    n2fs_unmount(fs);
+    ram_free(&d);
+
+    /* an entry whose inode says that it has no names: looking at it is harmless */
+    start(3000, 64, 68);
+    a = mk(ROOT, "a");
+    CHECK_EQ(n2fs_unmount(fs), 0);
+    itab = d.mem + (size_t)get32(d.mem + 40) * 4096;
+    put32(itab + a * 128 + 4, 0);
+    CHECK_EQ(n2fs_mount(&port, 0, &fs), 0);
+    if (n2fs_hold(fs, a) == 0)
+        n2fs_release(fs, a);
+    mk(ROOT, "b");
+    CHECK_EQ(n2fs_sync(fs), 0);
+    n2fs_unmount(fs);
+    ram_free(&d);
+
+    /* an inode in use that the bitmap calls free must not be given away */
+    start(3000, 64, 68);
+    a = mk(ROOT, "a");
+    CHECK_EQ(n2fs_write(fs, a, 0, "keep", 4), 4);
+    CHECK_EQ(n2fs_unmount(fs), 0);
+    d.mem[(size_t)get32(d.mem + 32) * 4096 + a / 8] &= (uint8_t)~(1u << a % 8);
+    CHECK_EQ(n2fs_mount(&port, 0, &fs), 0);
+    CHECK_EQ(n2fs_create(fs, ROOT, NAME("b"), 0644, 0, 0, 0, &b), -N2D_EIO);
+    CHECK_EQ(n2fs_mkdir(fs, ROOT, NAME("c"), 0755, 0, 0, &x), -N2D_EIO);
+    n2fs_unmount(fs);
+    CHECK_EQ(n2fs_mount(&port, 0, &fs), 0);
+    CHECK_EQ(n2fs_read(fs, a, 0, buf, 8), 4);
+    CHECK(memcmp(buf, "keep", 4) == 0);
+    n2fs_unmount(fs);
+    ram_free(&d);
+}
+
 int main(int argc, char **argv)
 {
     int full = argc > 1 && strcmp(argv[1], "long") == 0;
@@ -566,6 +635,7 @@ int main(int argc, char **argv)
     test_sync();
     test_readonly();
     test_io_errors();
+    test_damaged();
     test_links(full ? N2FS_LINK_MAX : 3000);
     if (full)
         test_gib();

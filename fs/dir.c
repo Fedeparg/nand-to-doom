@@ -288,6 +288,9 @@ int n2_dir_next(struct n2fs *fs, const struct inode *dir, uint32_t *cookie, stru
             memcpy(out->name, b->data + off, len);
             out->name[len] = 0;
             n2_put(fs, b);
+            for (off = 0; off < len; off++)     /* "../x" would lead programs elsewhere */
+                if (out->name[off] == 0 || out->name[off] == '/')
+                    return -N2D_EIO;
             *cookie = (l << 9) + i + 3;
             return 1;
         }
