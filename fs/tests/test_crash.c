@@ -4,17 +4,23 @@
  * reference model is cloned after every atomic step. Then, for EVERY prefix of
  * the write log, and for random subsets of the writes issued after the last
  * flush (dropped, reordered and torn writes; a block is 8 independent sectors):
- *   1. fsck must find nothing wrong;
+ *   1. fsck must find nothing wrong, nor must icheck, which was written apart from it;
  *   2. mount must succeed, and the recovered metadata must be exactly the
  *      model state after some step k, last sync <= k <= step in progress;
  *   3. every byte of every file must come from that same file, from version k
  *      or a later one (so nothing synced is lost, and no foreign or stale block shows);
+ * Sectors are also torn inside, although FS.md does not ask for it: some bytes new,
+ * the rest old. The same must hold, but for the journal header, the only sector
+ * that is overwritten and not checked by something else: fsck reports it, and mount
+ * must do without it, whatever it contains and whenever it is lost.
  *   4. some of the recoveries are cut too, at every write, and must recover again;
  *      and now and then the workload itself is cut and goes on from what was recovered.
  *
  * test_crash [-s seed] [-r runs] [-n ops] [-p profile] [-t seconds] [-v variants per cut] */
 #include <time.h>
+#include "../n2fs_int.h"
 #include "driver.h"
+#include "icheck.h"
 
 static const struct profile profiles[] = {
     /* name    sectors inodes jrnl cache nodes write offset   sync fill */
@@ -40,7 +46,8 @@ static struct state *st;
 static int nst, capst;
 static size_t step_begin;
 static struct world w;
-static unsigned long prefixes, variants, recuts, workloads, generations;
+static unsigned long prefixes, variants, recuts, workloads, generations, torn, headless;
+static uint32_t header_sector;
 
 static int64_t model_stamp(struct model *m)
 {
@@ -217,6 +224,26 @@ static void crash_and_go_on(const uint8_t *first_image, int lo, struct rng *g)
     generations++;
 }
 
+/* Write only a part of the sector. */
+static void poke_torn(struct ramdev *d, const struct wrec *w, struct rng *g)
+{
+    uint8_t s[512];
+    uint32_t from = below(g, 512), n = 1 + below(g, 512 - from);
+    memcpy(s, d->mem + (size_t)w->sector * 512, 512);
+    memcpy(s + from, w->data + from, n);
+    ram_poke(d, w->sector, s);
+    torn++;
+}
+
+static int header_ok(const struct ramdev *d)
+{
+    static uint32_t table[CRC_TABLE];
+    const uint8_t *s = d->mem + (size_t)header_sector * 512;
+    if (!table[1])
+        n2_crc_init(table);
+    return n2_crc(table, s, 508) == get32(s + 508);
+}
+
 /* The image in d is what a power cut left. Leaves d as it was. */
 static void verify(struct ramdev *d, int lo, int hi, int deep, struct rng *g)
 {
@@ -226,11 +253,16 @@ static void verify(struct ramdev *d, int lo, int hi, int deep, struct rng *g)
     const char *err;
     size_t mark = d->nundo, i, j;
     int64_t stamp;
+    char why[200];
     int k, r;
 
-    r = check_image(d, 0, &res);
-    if (r)
-        DIE("fsck reports %d problems after the cut", r);
+    k = !header_ok(d);             /* one problem expected */
+    headless += k;
+    r = check_image(d, k, &res);
+    if (r != k)
+        DIE("fsck reports %d problems after the cut, not %d", r, k);
+    if (icheck(d->mem, d->sectors, why, sizeof why) != k)
+        DIE("icheck after the cut: %s", why);
     ram_port(d, &port);
     d->nlog = 0;
     d->recording = deep;
@@ -258,6 +290,8 @@ static void verify(struct ramdev *d, int lo, int hi, int deep, struct rng *g)
         r = check_image(d, 0, &res);
         if (r || res.journal_txns || res.orphans)
             DIE("after recovery: %d problems, %u transactions, %u orphans", r, res.journal_txns, res.orphans);
+        if (icheck(d->mem, d->sectors, why, sizeof why))
+            DIE("icheck after recovery: %s", why);
     }
     ram_undo(d, mark);
     if (deep) {
@@ -269,9 +303,11 @@ static void verify(struct ramdev *d, int lo, int hi, int deep, struct rng *g)
         for (i = 0; i <= n; i++) {
             if (i && log[i - 1].sector == FLUSH_MARK)
                 last = i;
-            for (r = 0; r < 2; r++) {
+            for (r = 0; r < 3; r++) {     /* all, some, all but part of the last one */
                 for (j = 0; j < i; j++)
-                    if (log[j].sector != FLUSH_MARK && (r == 0 || j < last || below(g, 2)))
+                    if (r == 2 && j == i - 1 && log[j].sector != FLUSH_MARK)
+                        poke_torn(d, &log[j], g);
+                    else if (log[j].sector != FLUSH_MARK && (r != 1 || j < last || below(g, 2)))
                         ram_poke(d, log[j].sector, log[j].data);
                 verify(d, lo, hi, 0, g);
                 ram_undo(d, mark);
@@ -296,6 +332,7 @@ static void run(const struct profile *p, uint64_t seed, unsigned long nops, int 
     snprintf(ctx, sizeof ctx, "%s -p %s -s %llu -r 1 -n %lu -v %d", argv0, p->name, (unsigned long long)seed, nops, nvar);
     snprintf(die_context, sizeof die_context, "%s", ctx);
     w_init(&w, p, seed);
+    header_sector = w.fs->g.j_start * 8;
     w.m.piece = snapshot;
     CHECK_EQ(n2fs_sync(w.fs), 0);
     ram_init(&pre, p->sectors);
@@ -350,12 +387,34 @@ static void run(const struct profile *p, uint64_t seed, unsigned long nops, int 
         snprintf(die_context, sizeof die_context, "%s (cut %lu of %lu, prefix)", ctx, (unsigned long)cut, (unsigned long)n);
         verify(&pre, lo, s, below(&g, 300) == 0, &g);
         prefixes++;
+        if (cut && log[cut - 1].sector == header_sector) {
+            /* the header torn while it is written, after all or some of the rest */
+            for (v = 0; v < 4; v++) {
+                for (i = last; i < cut - 1; i++)
+                    if (v < 2 || below(&g, 2))
+                        ram_poke(&base, log[i].sector, log[i].data);
+                poke_torn(&base, &log[cut - 1], &g);
+                verify(&base, lo, s, v == 1, &g);
+                ram_undo(&base, 0);
+            }
+        }
+        if (below(&g, 12) == 0) {
+            /* the header lost at any time, not only when it is written */
+            uint8_t junk[512];
+            for (i = 0; i < 512; i++)
+                junk[i] = (uint8_t)rnd(&g);
+            ram_poke(&pre, header_sector, junk);
+            verify(&pre, lo, s, below(&g, 30) == 0, &g);
+            ram_undo(&pre, 0);
+        }
         for (v = 0; v < nvar && cut > last; v++) {
             snprintf(die_context, sizeof die_context, "%s (cut %lu of %lu, variant %d)", ctx, (unsigned long)cut,
                      (unsigned long)n, v);
             keep = below(&g, 3) ? (int)below(&g, 100) : below(&g, 2) ? 97 : 3;
             for (i = last; i < cut; i++)
-                if ((int)below(&g, 100) < keep)
+                if (log[i].sector != FLUSH_MARK && (v + cut) % 2 && below(&g, 4) == 0)
+                    poke_torn(&base, &log[i], &g);
+                else if ((int)below(&g, 100) < keep)
                     ram_poke(&base, log[i].sector, log[i].data);
             verify(&base, lo, s, below(&g, 300) == 0, &g);
             ram_undo(&base, 0);
@@ -400,6 +459,7 @@ int main(int argc, char **argv)
                 run(&profiles[i], seed + r, nops, nvar, argv[0]);
     free(st);
     printf("crash: %lu workloads, %lu cut points (every prefix), %lu with lost/torn writes, %lu cuts during recovery, "
-           "%lu cut and continued: all recovered\n", workloads, prefixes, variants, recuts, generations);
+           "%lu cut and continued, %lu sectors torn inside, %lu times without a journal header: all recovered\n",
+           workloads, prefixes, variants, recuts, generations, torn, headless);
     return 0;
 }

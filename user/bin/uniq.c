@@ -8,29 +8,31 @@
 static long skip_f, skip_c;
 static int icase;
 
-static const char *key(const char *s)
+/* Lines may contain NUL: the length counts, not the terminator. */
+static size_t key(const struct buf *l)
 {
+    size_t at = 0;
     long i;
-    for (i = 0; i < skip_f; i++) {
-        while (*s == ' ' || *s == '\t')
-            s++;
-        while (*s && *s != ' ' && *s != '\t')
-            s++;
+    for (i = 0; i < skip_f && at < l->n; i++) {
+        while (at < l->n && (l->p[at] == ' ' || l->p[at] == '\t'))
+            at++;
+        while (at < l->n && l->p[at] != ' ' && l->p[at] != '\t')
+            at++;
     }
-    for (i = 0; i < skip_c && *s; i++)
-        s++;
-    return s;
+    return (size_t)skip_c < l->n - at ? at + (size_t)skip_c : l->n;
 }
 
-static int same(const char *a, const char *b)
+static int same(const struct buf *x, const struct buf *y)
 {
-    a = key(a);
-    b = key(b);
+    size_t i = key(x), j = key(y);
+
+    if (x->n - i != y->n - j)
+        return 0;
     if (!icase)
-        return !strcmp(a, b);
-    while (*a && tolower((unsigned char)*a) == tolower((unsigned char)*b))
-        a++, b++;
-    return !*a && !*b;
+        return !memcmp(x->p + i, y->p + j, x->n - i);
+    while (i < x->n && tolower((unsigned char)x->p[i]) == tolower((unsigned char)y->p[j]))
+        i++, j++;
+    return i == x->n;
 }
 
 int main(int argc, char **argv)
@@ -73,12 +75,13 @@ int main(int argc, char **argv)
     while (have) {
         int more = read_line(in, &cur, NULL);
         n++;
-        if (more && same(prev.p, cur.p))
+        if (more && same(&prev, &cur))
             continue;
         if ((!dups || n > 1) && (!singles || n == 1)) {
             if (count)
                 fprintf(out, "%7lu ", n);
-            fprintf(out, "%s\n", prev.p);
+            fwrite(prev.p, 1, prev.n, out);
+            putc('\n', out);
         }
         n = 0;
         have = more;

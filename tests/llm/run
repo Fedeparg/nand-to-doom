@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+# Tests of the small language model (docs/LLM.md §6). Called by `make -C user/llm
+# check|test`, which builds everything first and sets B (host build directory),
+# TOBJ (the machine's program) and EMU (n2d-emu).
+#
+#   check  tokenizer round trip and BPE equivalence; gradient check of the trainer;
+#          resumed training = uninterrupted training (bit for bit); float vs integer
+#          inference on our own stories (tests/llm/stories.txt); host build vs the
+#          machine's binary under n2d-emu: identical token streams for fixed seeds
+#   test   check, plus perplexity of float and integer models on held-out corpus text
+#          (needs tools/llm/fetch), and llm on our kernel booted from a disk image
+#          (needs the staging tree, kernel and image tools: make -C user test)
+set -uo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+top=$(cd "$here/../.." && pwd)
+mode=${1:-check}
+: "${B:=$top/build/llm}" "${TOBJ:=${N2D_TDIR:-$top/build/target-n2d}/obj/llm}" "${EMU:=$top/target/release/n2d-emu}"
+F16=${F16:-$top/user/llm/weights/stories.f16}
+Q8=${Q8:-$B/stories.q8}
+work=$B/test
+rm -rf "$work"
+mkdir -p "$work"
+fails=0
+pass() { echo "ok   $*"; }
+fail() { echo "FAIL $*"; fails=$((fails + 1)); }
+skip() { echo "SKIP $*"; }
+
+# ---- tokenizer
+if "$B/toktest" "$F16" "$here/stories.txt" >"$work/tok.log" 2>&1; then
+    pass "tokenizer: $(tail -n 1 "$work/tok.log")"
+else
+    fail "tokenizer"; cat "$work/tok.log"
+fi
+
+# ---- gradient check (double precision build of the trainer)
+if "$B/train-double" -gradcheck >"$work/grad.log" 2>&1; then
+    pass "trainer $(tail -n 1 "$work/grad.log")"
+else
+    fail "gradient check"; cat "$work/grad.log"
+fi
+
+# ---- the GPU trainer (tools/llm/train_torch.py) is the same model: torch-fixture.bin
+# holds the loss and gradient PyTorch computed in float64 for a batch (written by
+# `train_torch.py --fixture`); the C trainer must reproduce them
+if "$B/train-double" -fixture "$here/torch-fixture.bin" >"$work/fix.log" 2>&1; then
+    pass "PyTorch trainer = C trainer: $(tail -n 1 "$work/fix.log")"
+else
+    fail "PyTorch fixture"; cat "$work/fix.log"
+fi
+
+# ---- resume: 2 x 6 steps with a checkpoint in between = 12 steps in one run
+"$B/bpe" -v 300 -o "$work/v.bin" "$here/stories.txt" 2>/dev/null &&
+    "$B/encode" "$work/v.bin" "$here/stories.txt" "$work/s.tok" 2>/dev/null
+small="-V 300 -d 16 -L 2 -H 2 -F 24 -T 16 -B 6 -steps 12 -warmup 3 -lr 3e-3 -seed 5 -threads 2"
+"$B/train" -ckpt "$work/a.ckpt" -data "$work/s.tok" $small >"$work/a.log" 2>&1
+# a time budget of 1 s pauses after the first step; carry on to the end in pieces
+for i in 1 2 3 4 5 6 7 8 9 10 11 12 13; do
+    "$B/train" -ckpt "$work/b.ckpt" -data "$work/s.tok" $small -time 1 >>"$work/b.log" 2>&1
+    [ $? = 3 ] || break
+done
+if [ -s "$work/a.ckpt" ] && cmp -s "$work/a.ckpt" "$work/b.ckpt" && grep -q paused "$work/b.log"; then
+    pass "trainer: resumed training is bit-identical ($(grep -c paused "$work/b.log") pauses)"
+else
+    fail "trainer: resumed training differs"
+fi
+
+# ---- float reference vs integer engine on our own stories
+if "$B/lmeval" -min-agree 0.95 -max-kl 0.01 -max-ppl-ratio 1.02 "$F16" "$Q8" "$here/stories.txt" \
+    >"$work/eval.log" 2>&1; then
+    pass "float vs integer, own stories: $(sed -n '2,3p' "$work/eval.log" | tr '\n' ' ')"
+else
+    fail "float vs integer"; cat "$work/eval.log"
+fi
+
+# ---- host build vs the machine (n2d-emu, user mode): identical text for fixed seeds
+if [ ! -x "$EMU" ]; then
+    skip "machine runs: no emulator at $EMU (cargo build --release -p n2d-emu)"
+elif [ ! -x "$TOBJ/llm" ]; then
+    fail "machine runs: no $TOBJ/llm"
+else
+    same=0 total=0
+    while read -r seed temp topk n prompt; do
+        total=$((total + 1))
+        args=(-m "$Q8" -seed "$seed" -temp "$temp" -topk "$topk" -n "$n" "$prompt")
+        "$B/llm-host" "${args[@]}" </dev/null >"$work/host.$total" 2>&1
+        "$EMU" --user "$TOBJ/llm" "${args[@]}" </dev/null >"$work/emu.$total" 2>&1
+        if cmp -s "$work/host.$total" "$work/emu.$total" && [ -s "$work/host.$total" ]; then
+            same=$((same + 1))
+        else
+            echo "  differs: seed $seed temp $temp topk $topk: $prompt"
+            diff "$work/host.$total" "$work/emu.$total" | head -n 6
+        fi
+    done <<'EOF'
+1 0.8 40 40 Once upon a time
+2 1.0 0 40 The little dog
+3 0 0 30 Lily wanted to
+4 0.5 10 30 One day, Tom found a
+5 1.2 100 30
+EOF
+    if [ $same = $total ]; then
+        pass "machine runs: $same/$total token streams identical to the host build"
+    else
+        fail "machine runs: $same/$total identical"
+    fi
+fi
+
+if [ "$mode" = test ]; then
+    # ---- perplexity on held-out corpus text
+    if [ -f "$B/valid.tok" ]; then
+        if "$B/lmeval" -n 400 -min-agree 0.9 -max-ppl-ratio 1.05 "$F16" "$Q8" "$B/valid.tok" \
+            >"$work/ppl.log" 2>&1; then
+            pass "held-out corpus (400 stories): $(sed -n '2,3p' "$work/ppl.log" | tr '\n' ' ')"
+        else
+            fail "held-out corpus"; cat "$work/ppl.log"
+        fi
+    else
+        skip "perplexity on held-out text: no $B/valid.tok (make -C user/llm weights prepares it)"
+    fi
+    # ---- on our kernel
+    "$here/kernel-run" "$work" || fails=$((fails + 1))
+fi
+
+echo "llm $mode: $fails failure(s)"
+[ $fails = 0 ]

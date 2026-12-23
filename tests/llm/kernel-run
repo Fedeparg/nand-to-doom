@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# llm on our kernel: boot n2d-emu from a disk image whose root file system is the
+# staging tree ($N2D_TDIR/root) plus /bin/llm and its model, run llm from
+# /etc/autorun with fixed seeds, and compare the text with the host build.
+#   kernel-run WORKDIR
+# Needs the staging tree, kernel and ROM, and the image tools (make -C user test
+# builds them all); prints SKIP and succeeds when they are missing.
+set -uo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+top=$(cd "$here/../.." && pwd)
+work=$1
+: "${B:=$top/build/llm}" "${TOBJ:=${N2D_TDIR:-$top/build/target-n2d}/obj/llm}" "${EMU:=$top/target/release/n2d-emu}"
+root=${N2D_TDIR:-$top/build/target-n2d}/root
+kdir=${KERNEL_DIR:-${N2D_TDIR:-$top/build/target-n2d}}
+mkdisk=$top/build/host/bin/mkdisk
+mkfs=$top/build/fs/bin/mkfs.n2fs
+for f in "$root/bin/init" "$root/bin/sh" "$kdir/kernel.elf" "$kdir/rom.bin" "$mkdisk" "$mkfs" "$EMU"; do
+    if [ ! -e "$f" ]; then
+        echo "SKIP llm on the kernel: no $f (make -C user test, make -C kernel all, make -C fs all)"
+        exit 0
+    fi
+done
+
+tree=$work/kroot
+rm -rf "$tree"
+cp -a "$root" "$tree"
+mkdir -p "$tree/usr/share/llm" "$tree/etc"
+cp "$TOBJ/llm" "$tree/bin/llm"
+cp "$B/stories.q8" "$tree/usr/share/llm/stories.q8"
+runs=("11 0.8 40 40 Once upon a time" "12 0 0 25 The cat sat")
+{
+    echo 'export PATH=/bin'
+    for r in "${runs[@]}"; do
+        set -- $r
+        echo "echo LLM-BEGIN; llm -seed $1 -temp $2 -topk $3 -n $4 ${*:5}; echo LLM-END"
+    done
+} >"$tree/etc/autorun"
+"$mkdisk" -k "$kdir/kernel.elf" -s 64 -o "$work/llm.img" >/dev/null
+"$mkfs" -d "$tree" "$work/llm.img" >/dev/null
+"$EMU" --fast --deterministic --stats --max-instr 40000000000 --rom "$kdir/rom.bin" --disk "$work/llm.img" \
+    </dev/null >"$work/kernel.out" 2>"$work/kernel.err"
+status=$?
+tr -d '\r' <"$work/kernel.out" | awk '/^LLM-BEGIN/{on=1; n++; next} /^LLM-END/{on=0} on{print > (w "/kgot." n)}' w="$work"
+ok=1 i=0
+for r in "${runs[@]}"; do
+    i=$((i + 1))
+    set -- $r
+    "$B/llm-host" -m "$B/stories.q8" -seed "$1" -temp "$2" -topk "$3" -n "$4" "${@:5}" >"$work/kwant.$i" 2>&1
+    if ! cmp -s "$work/kwant.$i" "$work/kgot.$i"; then
+        echo "  differs on the kernel: $r"
+        diff "$work/kwant.$i" "$work/kgot.$i" 2>&1 | head -n 6
+        ok=0
+    fi
+done
+if [ $ok = 1 ] && [ $status = 0 ]; then
+    echo "ok   llm on our kernel: ${#runs[@]} runs identical to the host build ($(grep -o '[0-9,]* instructions' "$work/kernel.err" | head -n 1))"
+    exit 0
+fi
+echo "FAIL llm on our kernel (emulator status $status); output in $work/kernel.out"
+exit 1
