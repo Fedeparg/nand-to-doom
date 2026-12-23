@@ -201,7 +201,8 @@ static void answer(struct n2net *n, struct dns_query *q, const uint8_t *p, uint3
             pos += rdlen;
         }
     }
-    complete(n, q, N2NET_ENOENT, 0);
+    /* A truncated answer without the address does not say that there is none. */
+    complete(n, q, flags & 0x0200 ? N2NET_ECONNREFUSED : N2NET_ENOENT, 0);
 }
 
 int n2n_dns_input(struct n2net *n, uint32_t src, uint32_t sport, uint32_t dport,
