@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Build the official riscv-tests with the Docker toolchain, run them on the emulator and print a
+# table of passes, failures and exclusions. Exit 0 only if nothing failed.
+#
+#   tools/heavy timeout 600 tests/riscv-tests/run [-v] [NAME-PATTERN]     e.g. 'rv32ua-*'
+#
+# Halt protocol: upstream's own. Tests write (case << 1 | 1) to the ELF symbol `tohost`; the
+# emulator's --tohost option watches it (1 = pass). The sources and environments are unmodified.
+#
+# The suite is read from $N2D_THIRD_PARTY (default: the main checkout's third_party).
+# Exclusions, with reasons, are in exclude.txt. They are run too: one that passes is reported.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../.." && pwd)
+verbose=0
+[ "${1:-}" = -v ] && { verbose=1; shift; }
+pattern=${1:-*}
+
+third_party=${N2D_THIRD_PARTY:-$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)/../third_party}
+src=$(realpath -m "$third_party/riscv-tests")
+if [ ! -f "$src/isa/Makefile" ]; then
+    echo "riscv-tests not found: run tools/third_party/fetch riscv-tests" >&2
+    exit 2
+fi
+
+out=$root/build/riscv-tests
+rm -rf "$out"
+mkdir -p "$out/elf"
+(cd "$root" && tools/dk make -s -j3 -f "$here/build.mk" SRC="$src" OUT="$out/elf")
+(cd "$root" && cargo build -q --release -p n2d-emu)
+emu=$root/target/release/n2d-emu
+
+declare -A reason
+while read -r name why; do
+    [[ -z $name || $name == \#* ]] || reason[$name]=$why
+done <"$here/exclude.txt"
+
+declare -A pass fail excluded
+failures=() notes=()
+while read -r t; do
+    # shellcheck disable=SC2053  # the pattern is meant to glob
+    [[ $t == $pattern ]] || continue
+    IFS=- read -r suite env _ <<<"$t"
+    row=$suite-$env
+    pass[$row]=${pass[$row]:-0} fail[$row]=${fail[$row]:-0} excluded[$row]=${excluded[$row]:-0}
+    status=0
+    timeout 20 "$emu" --kernel "$out/elf/$t" --tohost --fast --deterministic --max-instr 20000000 \
+        >"$out/elf/$t.log" 2>&1 || status=$?
+    if [ -n "${reason[$t]:-}" ]; then
+        excluded[$row]=$((excluded[$row] + 1))
+        verdict="excluded: ${reason[$t]}"
+        [ $status -ne 0 ] || verdict="excluded, but passes: remove it from exclude.txt"
+        notes+=("$t  $verdict")
+    elif [ $status -eq 0 ]; then
+        pass[$row]=$((pass[$row] + 1))
+        verdict=pass
+    else
+        fail[$row]=$((fail[$row] + 1))
+        verdict="FAIL (status $status) $(tail -1 "$out/elf/$t.log")"
+        failures+=("$t  $verdict")
+    fi
+    [ $verbose = 0 ] || echo "$t  $verdict"
+done <"$out/elf/list"
+
+printf '%-12s %6s %6s %9s\n' suite passed failed excluded
+total=(0 0 0)
+for row in $(printf '%s\n' "${!pass[@]}" | sort); do
+    printf '%-12s %6d %6d %9d\n' "$row" "${pass[$row]}" "${fail[$row]}" "${excluded[$row]}"
+    total=($((total[0] + pass[$row])) $((total[1] + fail[$row])) $((total[2] + excluded[$row])))
+done
+printf '%-12s %6d %6d %9d\n' total "${total[@]}"
+[ ${#notes[@]} -eq 0 ] || printf '%s\n' "${notes[@]}"
+[ ${#failures[@]} -eq 0 ] || printf '%s\n' "${failures[@]}"
+[ "${total[1]}" -eq 0 ] && [ "${total[0]}" -gt 0 ]

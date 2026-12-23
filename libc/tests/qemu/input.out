@@ -1,0 +1,4 @@
+sum 42
+line: the second line
+word: third
+rest: 19 bytes, 3 lines, eof 1

@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>speed</title>
+<pre id="result">RUNNING</pre>
+<script type="module">
+window.addEventListener("unhandledrejection", (e) => { document.getElementById("result").textContent = `FAIL ${e.reason}`; });
+// Raw interpreter speed, without the page around it.
+import { Machine } from "./js/machine.js";
+const main = async () => {
+const m = await Machine.load("n2d_emu.wasm", { ram: 16 << 20, timebase: 50000000, deterministic: true });
+m.loadElf(new Uint8Array(await (await fetch("spin.elf")).arrayBuffer()));
+const CHUNK = 5000000;
+m.run(CHUNK * 20); // let the JIT settle
+const start = performance.now();
+let count = 0;
+while (performance.now() < start + 3000) {
+  m.run(CHUNK);
+  count += CHUNK;
+}
+document.getElementById("result").textContent = `MIPS ${(count / 1e3 / (performance.now() - start)).toFixed(0)}`;
+};
+main();
+</script>

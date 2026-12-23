@@ -1,0 +1,8 @@
+[package]
+name = "n2d-cosim"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "n2d-tracediff"
+path = "src/bin/tracediff.rs"

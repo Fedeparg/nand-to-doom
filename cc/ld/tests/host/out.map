@@ -1,0 +1,34 @@
+entry 0x00010000
+
+.text    0x00010000 0x8c
+  0x00010000 0x88     .text start.o
+  0x00010088 0x4      .text other.o
+
+.rodata  0x00011000 0xa
+  0x00011000 0xa      .rodata other.o
+
+.data    0x00012000 0x3c
+  0x00012000 0x4      .init_array other.o
+  0x00012004 0x30     .data start.o
+  0x00012034 0x4      .data other.o
+  0x00012038 0x4      .data ./libx.a(member_of_a_library_with_a_long_name.o)
+
+.bss     0x0001203c 0x1044
+  0x0001203c 0x1000   .bss other.o
+
+symbols
+  0x00010000 _start
+  0x00012004 word
+  0x0001203c far_data
+  0x00010088 func
+  0x00013040 common_sym
+  0x0001203c __bss_start
+  0x00013080 _end
+  0x00010000 __text_start
+  0x00000000 __global_pointer$
+  0x00012038 member_value
+  0x0001008c _etext
+  0x00011000 __rodata_start
+  0x00012000 __data_start
+  0x0001203c _edata
+  0x00012000 __init_array_start
