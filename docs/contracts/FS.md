@@ -121,9 +121,12 @@ The +1 guarantees that the sequence number of a half-written transaction is neve
 A read-only mount writes nothing: it reads logged blocks from the log.
 
 **Damaged header** (it is the only sector that is overwritten in place without a second copy): mount takes `start_seq` from the descriptor
-at the beginning of the log if that is intact, and otherwise takes the log for empty, with a number above every one found in it. This is
-always safe: a transaction there is either newer than the last checkpoint or already at home, and in the second case replaying it can
-only undo data overwritten in place since then and not synced. A writable mount writes a new header; fsck reports the damage.
+at the beginning of the log if that is intact, and otherwise takes the log for empty, with a number above every one found in it. The
+transactions there are either newer than the last checkpoint or all at home already, and in the second case replaying them can only undo
+data overwritten in place since then and not synced. This relies on the header being on disk before the log is overwritten (step order
+of the checkpoint), so no power cut can leave both a damaged header and a log that is a mixture of old and new. Two independent faults
+can: a header that rots, and a cut that tears the first commit after a checkpoint before the next mount. That case is not covered.
+Every writable mount writes a new header; fsck reports the damage.
 
 An intact descriptor (checksum, `fs_id`, expected seq) whose contents are impossible (home block outside the metadata and data areas,
 more blocks than the log has left) does not come from a power cut: mount returns `-EIO`.

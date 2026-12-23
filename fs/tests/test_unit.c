@@ -573,6 +573,21 @@ static void test_damaged(void)
     char buf[8];
     int r;
 
+    /* the journal header lost, with nothing in the log and with something: the next
+     * writable mount writes it, before anything else can go wrong */
+    for (x = 0; x < 2; x++) {
+        start(3000, 64, 68);
+        if (x)
+            mk(ROOT, "a");
+        CHECK_EQ(n2fs_unmount(fs), 0);
+        d.mem[(size_t)get32(d.mem + 16) * 4096 + 9] ^= 1;
+        CHECK_EQ(check_image(&d, 1, 0), 1);
+        CHECK_EQ(n2fs_mount(&port, 0, &fs), 0);
+        CHECK_EQ(check_image(&d, 0, 0), 0);
+        CHECK_EQ(n2fs_lookup(fs, ROOT, NAME("a"), &a), x ? 0 : -N2D_ENOENT);
+        finish();
+    }
+
     /* names that would lead out of the directory */
     start(3000, 64, 68);
     mk(ROOT, "..Xetc");
