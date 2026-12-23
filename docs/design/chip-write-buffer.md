@@ -409,6 +409,7 @@ with the emulator (the boot without it). The model has the new TLB as "L0 TLB 64
 | Doom from reset to there: boot, title screen, loading | 457.4 M | 1.529 / 1.529 | 1.428 / 1.428 | −6.6 % | 1938 → 1870: −3.5 % |
 | Kernel test suite, its first 454 M instructions | 453.9 M | 1.602 / 1.602 | 1.582 / 1.582 | −1.3 % | 1899 → 1893: −0.3 % |
 | Boot of the demo image, built with our own compiler | 4.65 M | 1.438 / 1.438 | 1.399 / 1.399 | −2.7 % | 1593 → 1572: −1.3 % |
+| First demo again, kernel and Doom built with our own compiler | 299.0 M | not run / 1.639 | 1.470 / 1.470 | −10.3 % by the model | 1653 with the new TLB |
 
 Kernel, ROM and Doom of the first three rows were built with GCC.
 
