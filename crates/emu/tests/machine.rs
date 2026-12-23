@@ -298,6 +298,39 @@ fn interrupt_priority_and_vectoring() {
     assert_eq!(run(&a).reg(A0), 0x8000_0003); // MSI before MTI, SEI, SSI, STI
 }
 
+/// Causes of all interrupts taken by a program where all six are pending and enabled, and whose
+/// handlers disable the one they get. `deleg` = mideleg; the program drops to S with `sie`.
+fn interrupts_in_order(deleg: u32, sie: bool) -> Vec<(u32, u8)> {
+    let mut a = asm();
+    a.csr(0x305, RAM + HANDLER).csr(0x105, RAM + HANDLER + 0x100).csr(0x303, deleg);
+    a.poke(N2D_CLINT_MSIP, 1).poke(N2D_CLINT_MTIMECMP + 4, 0).poke(N2D_CLINT_MTIMECMP, 0);
+    a.poke(N2D_PLIC_BASE + 4 * N2D_IRQ_AUDIO, 1).poke(N2D_PLIC_BASE + 0x2000, 1 << N2D_IRQ_AUDIO);
+    a.poke(N2D_AUDIO_BASE + N2D_AUDIO_WATERMARK, 1).poke(N2D_AUDIO_BASE + N2D_AUDIO_CTRL, 1);
+    a.csr(0x344, 0x222).csr(0x304, 0xaaa).csr(0x341, RAM + 0x300);
+    a.csr(0x300, 1 << 11 | 1 << 7 | if sie { 2 } else { 0 }).op(MRET);
+    a.at(0x300).nops(4).halt();
+    for (at, cause, ie, ret) in [(HANDLER, 0x342, 0x304, MRET), (HANDLER + 0x100, 0x142, 0x104, SRET)] {
+        // sll t0, 1 << cause
+        a.at(at).ops(&[csrrs(T1, cause, 0), addi(T0, 0, 1), T1 << 20 | T0 << 15 | 1 << 12 | T0 << 7 | 0x33]);
+        a.ops(&[csrrc(0, ie, T0), ret]);
+    }
+    let mut m = machine(&a);
+    m.set_trace(true);
+    assert_eq!(m.run(10_000), Status::HaltOk);
+    m.take_trace(usize::MAX).iter().filter(|r| r.kind == n2d_cosim::KIND_TRAP).map(|r| (r.cause & 0xff, r.prv)).collect()
+}
+
+#[test]
+fn interrupts_are_taken_in_the_order_of_the_spec() {
+    let all_m = [11, 3, 7, 9, 1, 5].map(|c| (c, 3));
+    assert_eq!(interrupts_in_order(0, true), all_m);
+    assert_eq!(interrupts_in_order(0, false), all_m); // S cannot hold back what belongs to M
+    // What M keeps comes first, whatever its place in the list.
+    assert_eq!(interrupts_in_order(0x222, true), [(11, 3), (3, 3), (7, 3), (9, 1), (1, 1), (5, 1)]);
+    assert_eq!(interrupts_in_order(0x200, true), [(11, 3), (3, 3), (7, 3), (1, 3), (5, 3), (9, 1)]);
+    assert_eq!(interrupts_in_order(0x222, false), [(11, 3), (3, 3), (7, 3)]);
+}
+
 #[test]
 fn csr_warl_behaviour() {
     let mut a = asm();
