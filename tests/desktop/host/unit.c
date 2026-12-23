@@ -238,6 +238,32 @@ static void test_save(void)
     open_fails = 0;
     doc_insert(d, "y", 1);
     CHECK(doc_save(d) == 0 && file_is(path, "xyone\r\ntwo\377"));
+    {                                       /* a name that does not fit is refused, not cut */
+        char name[400];
+        memset(name, 'n', sizeof name);
+        memcpy(name, dir, strlen(dir));
+        name[strlen(dir)] = '/';
+        name[399] = 0;
+        CHECK(doc_load(d, name) < 0 && errno == ENAMETOOLONG && !strcmp(d->path, path));
+        CHECK(doc_set_path(d, name) < 0 && errno == ENAMETOOLONG && !strcmp(d->path, path));
+    }
+    CHECK(!doc_replaced(d));                /* who else has written it? */
+    put_file(path, "from elsewhere");
+    CHECK(doc_replaced(d));
+    CHECK(doc_save(d) == 0 && !doc_replaced(d));
+    unlink(path);
+    CHECK(!doc_replaced(d));                /* nothing there to lose */
+    doc_insert(d, "z", 1);
+    CHECK(doc_save(d) == 0 && !doc_replaced(d));
+    sprintf(path, "%s/other", dir);
+    put_file(path, "other");
+    CHECK(doc_set_path(d, path) == 0 && doc_replaced(d));       /* "save as" where something is */
+    unlink(path);
+    CHECK(doc_load(d, path) == 1 && !doc_replaced(d));          /* a new file, that somebody else makes too */
+    put_file(path, "other");
+    CHECK(doc_replaced(d));
+    unlink(path);
+    sprintf(path, "%s/file", dir);
     unlink(path);
     CHECK(rmdir(dir) == 0);                 /* nothing else was left */
     doc_free(d);

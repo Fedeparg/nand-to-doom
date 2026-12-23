@@ -615,6 +615,47 @@ def editor(d, tmp):
         raise Failure("the editor is slow with a big file")
 
 
+@desktop()
+def editor_and_other_programs(d, tmp):
+    """What another program has written is not replaced without a question."""
+    path = d.home + "/shared.txt"
+    open(path, "w").write("one\n")
+    d.ctl("run", "editor", "shared.txt")
+    d.see("line", "one")
+    d.type("my ")
+    open(path, "w").write("from another program\n")
+    d.key("ctrl+s")
+    d.see("question", re.compile("Replace it"))
+    d.key("esc")
+    d.gone("question")
+    equal(open(path).read(), "from another program\n", "the file")
+    d.key("ctrl+s")
+    d.click(d.see("button", "Replace"))
+    d.see("status", "Saved")
+    equal(open(path).read(), "my one\n", "the file")
+    d.type("x")
+    d.key("ctrl+s")                                         # no question about what we wrote ourselves
+    d.wait(lambda: open(path).read() == "my xone\n", "the second save")
+    open(d.home + "/precious", "w").write("precious\n")
+    d.menu("File", "Save as...")
+    d.key("ctrl+a")
+    d.type("precious\n")
+    d.click(d.see("button", "Cancel"))
+    equal(open(d.home + "/precious").read(), "precious\n", "the other file")
+    # a question about leaving that was given up does not come back with a later "Save as"
+    d.menu("File", "New")
+    d.type("text")
+    d.menu("File", "Quit")
+    d.click(d.see("button", "Save"))
+    d.see("question", "Save as:")
+    d.key("esc")
+    d.gone("question")
+    d.menu("File", "Save as...")
+    d.type("third\n")
+    d.see("status", "Saved")
+    d.see("line", "text")
+
+
 @desktop(conf="autostart terminal\n")
 def edit_in_terminal(d, tmp):
     d.see("line", "$")

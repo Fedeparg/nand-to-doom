@@ -228,6 +228,13 @@ static int save(void)
         if (!ask("Save as:", path, (int)sizeof path) || !*path) return 0;
         doc_set_path(doc, path);
     }
+    if (doc_replaced(doc)) {
+        char answer[8] = "";
+        if (!ask("The file on the disk is another one now. Replace it (y or n)?", answer, (int)sizeof answer) || *answer != 'y') {
+            strcpy(note, "Not saved");
+            return 0;
+        }
+    }
     if (doc_save(doc) < 0) {
         snprintf(note, sizeof note, "Not saved: %s", strerror(errno));
         return 0;

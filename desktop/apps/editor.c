@@ -169,18 +169,34 @@ static void save_as(struct window *w, const char *path)
 {
     (void)w;
     if (!*path) return;
-    doc_set_path(doc, path);
+    if (doc_set_path(doc, path) < 0) {
+        snprintf(note_text, sizeof note_text, "Not saved: %s", strerror(errno));
+        say(note_text);
+        return;
+    }
     view.full = 1;
     save();
 }
 
+static void write_file(void);
+
+static void overwrite(struct window *w, int answer)
+{
+    (void)w;
+    if (answer == 0) write_file();
+    else say("Not saved");
+}
+
 static void save(void)
 {
+    if (!*doc->path) ui_prompt(win, "Save as:", "", save_as);
+    else if (doc_replaced(doc)) ui_ask(win, "The file on the disk is another one now. Replace it?", "Replace|Cancel", overwrite);
+    else write_file();
+}
+
+static void write_file(void)
+{
     void (*next)(void) = after_save;
-    if (!*doc->path) {
-        ui_prompt(win, "Save as:", "", save_as);
-        return;
-    }
     after_save = NULL;
     if (doc_save(doc) < 0) {
         snprintf(note_text, sizeof note_text, "Not saved: %s", strerror(errno));
@@ -298,7 +314,7 @@ static void command(int id, void *arg)      /* arg: not NULL for the Edit menu b
     case NEW: leave(do_new); return;
     case OPEN: leave(do_open); return;
     case SAVE: after_save = NULL; save(); return;
-    case SAVE_AS: ui_prompt(win, "Save as:", doc->path, save_as); return;
+    case SAVE_AS: after_save = NULL; ui_prompt(win, "Save as:", doc->path, save_as); return;
     case QUIT: leave(do_quit); return;
     case UNDO: doc_undo(doc); break;
     case REDO: doc_redo(doc); break;

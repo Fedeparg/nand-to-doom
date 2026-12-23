@@ -304,13 +304,18 @@ int doc_modified(const struct doc *d) { return d->done != d->saved; }
 
 /* ---- files ---- */
 
-void doc_set_path(struct doc *d, const char *path)
+int doc_set_path(struct doc *d, const char *path)
 {
     static const char *const c[] = { "c", "h", "S", "s", "cc", "cpp", "rs", "js", "css", NULL };
     static const char *const script[] = { "sh", "mk", "py", "conf", "t", NULL };
     const char *name = strrchr(path, '/'), *dot;
 
-    snprintf(d->path, sizeof d->path, "%s", path);
+    if (strlen(path) >= sizeof d->path) {
+        errno = ENAMETOOLONG;
+        return -1;
+    }
+    if (strcmp(path, d->path)) memset(&d->disk, 0, sizeof d->disk);
+    strcpy(d->path, path);
     name = name ? name + 1 : path;
     dot = strrchr(name, '.');
     d->lang = LANG_NONE;
@@ -319,7 +324,25 @@ void doc_set_path(struct doc *d, const char *path)
              !strcmp(name, "profile"))
         d->lang = LANG_SCRIPT;
     d->valid = d->known = 0;
+    return 0;
     d->state[0] = 0;
+}
+
+static void note_disk(struct doc *d, const struct stat *st)     /* NULL: no file */
+{
+    d->disk.exists = st != NULL;
+    if (!st) return;
+    d->disk.ino = (unsigned long)st->st_ino;
+    d->disk.size = (unsigned long)st->st_size;
+    d->disk.when = (long long)st->st_mtime;
+}
+
+int doc_replaced(const struct doc *d)
+{
+    struct stat st;
+    if (stat(d->path, &st) < 0) return 0;
+    return !d->disk.exists || d->disk.ino != (unsigned long)st.st_ino || d->disk.size != (unsigned long)st.st_size ||
+           d->disk.when != (long long)st.st_mtime;
 }
 
 int doc_load(struct doc *d, const char *path)
@@ -329,10 +352,16 @@ int doc_load(struct doc *d, const char *path)
     struct buf *b;
     size_t n;
     int bad = 0;
-    FILE *f = fopen(path, "rb");
+    FILE *f;
 
+    if (strlen(path) >= sizeof d->path) {
+        errno = ENAMETOOLONG;
+        return -1;
+    }
+    f = fopen(path, "rb");
     if (!f && errno != ENOENT) return -1;
-    if (f && fstat(fileno(f), &st) == 0 && S_ISDIR(st.st_mode)) {
+    if (f && fstat(fileno(f), &st) < 0) memset(&st, 0, sizeof st);
+    if (f && S_ISDIR(st.st_mode)) {
         fclose(f);
         errno = EISDIR;
         return -1;
@@ -360,6 +389,7 @@ int doc_load(struct doc *d, const char *path)
     d->at = d->mark = 0;
     d->goal = -1;
     doc_set_path(d, path);
+    note_disk(d, f ? &st : NULL);       /* as it was before reading: a change in between counts as one */
     return f ? 0 : 1;
 }
 
@@ -398,6 +428,7 @@ int doc_save(struct doc *d)
         errno = e;
         return -1;
     }
+    note_disk(d, stat(d->path, &st) == 0 ? &st : NULL);
     d->saved = d->done;
     d->typing = 0;
     return 0;
