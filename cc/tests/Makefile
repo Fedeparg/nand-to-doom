@@ -10,7 +10,7 @@ all: tools
 tools:
 	@$(MAKE) --no-print-directory -C ../ncc1 all
 	@$(MAKE) --no-print-directory -C ../driver all
-	@for d in as ar ld; do $(MAKE) --no-print-directory -C ../$$d all || exit 1; done
+	@for d in cpp as ar ld; do $(MAKE) --no-print-directory -C ../$$d all || exit 1; done
 
 $(FPTEST): unit/fptest.c ../ncc1/fp.c ../ncc1/ncc1.h
 	@mkdir -p $(dir $@)

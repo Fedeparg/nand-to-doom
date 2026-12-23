@@ -19,8 +19,6 @@ BIN = os.environ.get("NCC_BIN", os.path.join(TOP, "build/host/bin"))  # e.g. a s
 INCLUDE = os.path.join(HERE, "support/include")
 SUPPORT = [os.path.join(HERE, "support/start.S"), os.path.join(HERE, "support/lib.c")]
 RT = sorted(glob.glob(os.path.join(TOP, "libc/rt/*.c")))   # our runtime library, compiled by ncc1
-if not os.path.exists(os.path.join(BIN, "ncpp")):
-    os.environ.setdefault("NCC_CPP", "gnu")             # crutch until ncpp is merged
 JOBS = int(os.environ.get("JOBS", "3"))
 CFLAGS = os.environ.get("NCC1_FLAGS", "").split()       # e.g. "-O1" or "-regs=6"
 

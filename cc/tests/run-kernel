@@ -20,11 +20,12 @@ gcc -std=c99 -O2 -o "$bin/ncc1" "$top"/cc/ncc1/*.c
 gcc -std=c99 -O2 -o "$bin/ncc" "$top/cc/driver/ncc.c"
 link=()
 if [ "$tools" = n2d ]; then
+    gcc -std=c99 -O2 -o "$bin/ncpp" "$top"/cc/cpp/*.c
     (cd "$top/cc/as" && gcc -std=c99 -O2 -o "$bin/nas" nas.c expr.c insn.c obj.c isa.c)
     gcc -std=c99 -O2 -o "$bin/nld" "$top"/cc/ld/*.c
     link=(LD="$bin/nld" LDFLAGS=)
 fi
-export NCC_DK=none NCC_CPP=gnu
+export NCC_DK=none
 make -s -j3 -C "$top/kernel" "$goal" CC="$bin/ncc" AS="$bin/ncc" "${link[@]}" OPT="$opt" OUT="$out" \
     HOUT="$top/build/cctest/kernel/host"
 echo "kernel: $goal with ncc $opt and $tools binutils passed"

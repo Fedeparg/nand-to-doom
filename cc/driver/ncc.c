@@ -333,7 +333,7 @@ int main(int argc, char **argv)
                 add(&cmd, "-D__OPTIMIZE__=1");
             add_list(&cmd, &cppargs);
             if (!nostdinc) {
-                add(&cmd, own ? "-I" : "-isystem");
+                add(&cmd, "-isystem");
                 add(&cmd, inc);
             }
             if (is_S && !own) {
