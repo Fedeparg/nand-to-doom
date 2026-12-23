@@ -16,6 +16,9 @@ one: `headers libs toolchain fs rom kernel userland desktop doom files`. `$(OUT)
 with the kernel and the ROM in `boot/`. The ROM is not on the disk, so a new `boot/rom.bin` has to be given to the machine
 from outside (`n2d-emu --rom`).
 
+The demo image (`make image`) carries the toolchain, the libraries, the image tools, the sources and room for one
+`make world`, except the sources of Doom.
+
 The rules that make the output a function of the sources alone:
 
 - The tools that build come from `/bin` (`T=`), the previous generation. Nothing built in a generation runs in it;
@@ -34,48 +37,57 @@ One stage or several per turn; each leaves its result in `build/selfhost`. The s
 
 | Stage | What it does |
 |---|---|
-| `gen0` | the host-compiled toolchain builds the system with the same `mk/world.mk`; makes the disk image |
-| `hello` | boots generation 0; inside, compiles and runs `tests/selfhost/hello` at -O0, -O1 and -O2 with our `make` |
-| `gen1` | boots generation 0; `make world`, `make install`; checks that the disk now holds what was built |
+| `gen0` | the host-compiled toolchain builds the system with the same `mk/world.mk`, twice: at -O2, generation 0, the reference; at -O1, the seed, which goes to the disk |
+| `hello` | boots the seed; inside, compiles and runs `tests/selfhost/hello` at -O0, -O1 and -O2 with our `make` |
+| `gen1` | boots the seed; `make world` at -O2 and `make install`; checks that the disk now holds what was built, kernel included |
 | `gen2` | boots generation 1, with its own ROM and kernel; `make world` in another output directory |
-| `compare` | every file of the three generations with `cmp` |
+| `compare` | every file of generations 0, 1 and 2, byte for byte |
 
-Why the comparison with generation 0 matters: the emulator is deterministic, so a process number that leaked into an
-object could be the same in generations 1 and 2. Generation 0 is built by 64-bit programs on another
-operating system, with other process numbers, paths, times and directory order.
+A stage refuses the results of an earlier one if the sources have changed since. Each boot has a budget of 120 G
+instructions (`BUDGET=`).
+
+Why a seed at another level: with generation 0 on the disk, an installation that did nothing would go
+unnoticed, since what it installs is identical. It also shows that the output does not depend on how the compiler
+that made it was compiled.
+
+Why the comparison with generation 0 counts: the emulator is deterministic, so a process number that leaked into an
+object could be the same in generations 1 and 2. Generation 0 is built by 64-bit programs on another operating
+system, with other process numbers, paths, times and directory order.
 
 ## Results
 
-Measured at commit 91db8bf, -O2, `n2d-emu --fast`,
-128 MiB of RAM, on a shared machine:
+Measured at commit da0c937, `n2d-emu --fast`, 128 MiB of RAM, on a shared host:
 
 | | |
 |---|---|
 | Sources | 663 files in `/usr/src`, 177 of them the Doom game |
 | Compiled or assembled | 396 files per generation |
-| Produced | 160 files, 7 657 152 bytes: 105 built (85 programs, 4 libraries, kernel, ROM, 14 fonts) and 55 copied (headers, configuration) |
-| Generation 1 | 42.3 G instructions, 187 s on the host at 227 MIPS |
-| Generation 2 | 42.2 G instructions, 187 s on the host at 226 MIPS |
-| Generation 1 against 2 | 160 identical, 0 differ |
+| Produced | 160 files, 7 679 916 bytes: 105 built (85 programs, 4 libraries, kernel, ROM, 14 fonts) and 55 copied (headers, configuration) |
+| The seed (-O1) against generation 0 (-O2) | 90 files differ |
+| **Generation 1 against 2** | **160 identical, 0 differ** |
 | Generation 0 (built on the host) against 1 | 160 identical, 0 differ |
+| Making generation 1, with the seed's -O1 tools | 61.4 G instructions, 214 s on the host at 287 MIPS |
+| Making generation 2, with generation 1's -O2 tools | 41.1 G instructions, 152 s on the host at 271 MIPS |
 
-Time of each component on the machine's own clock, which advances one second per 100 M instructions and while the
-machine sleeps; whole seconds, the same in both generations:
+So the system rebuilds itself in seven minutes of a 100 MHz machine. By component, in seconds of the machine's own
+clock (100 M instructions each, plus the time asleep), all of it compiled at -O2:
 
-| Component | Seconds | |
-|---|---|---|
-| headers, files | 1 | |
-| libs | 19 | libc, librt, libm |
-| toolchain | 59 | |
-| fs | 10 | file system and image tools |
-| rom | 1 | |
-| kernel | 54 | with n2fs, n2net and the initrd |
-| userland | 34 | |
-| desktop | 179 | about 147 of them are `mkfont` drawing the fonts in software floating point |
-| doom | 60 | |
+| Component | -O1 tools (da0c937) | -O2 tools (91db8bf) | |
+|---|---|---|---|
+| headers, files | 1 | 1 | |
+| libs | 21 | 19 | libc, librt, libm |
+| toolchain | 66 | 59 | |
+| fs | 12 | 10 | file system and image tools |
+| rom | 1 | 1 | |
+| kernel | 60 | 54 | with n2fs, n2net and the initrd |
+| userland | 40 | 34 | |
+| desktop | 335 | 179 | most of it is `mkfont`, drawing the fonts in software floating point: about 147 of the 179 |
+| doom | 69 | 60 | |
 
-So the system compiles itself in seven minutes of a 100 MHz machine, or four and a half without the fonts.
-Some sizes: `ncc1` 397 964 bytes, `kernel.elf` 549 004, `doom` 604 696, `sh` 149 068, `libc.a` 143 326, `rom.bin` 4 140.
+Some sizes in bytes: `ncc1` 397 964, `kernel.elf` 549 004, `doom` 604 696, `sh` 153 192, `libc.a` 143 326, `rom.bin` 4 140.
+
+The demo image was tried once by hand at the same commit. Its kernel and userland are built by GCC; `make world` inside it
+took 35.1 G instructions and gave the same files as generation 0, Doom apart, whose sources it does not carry.
 
 ## What is in and what is out
 
@@ -96,4 +108,9 @@ suites; and everything in Rust, that is, the hardware language, the simulators a
 - A fixed point is not a proof of correctness: a compiler that miscompiles itself consistently would reach one too.
   The suites in `docs/SUITES.md` are what speaks for correctness.
 - The runs use the emulator, not the circuit, which would need days for each generation (42 G instructions at about 1 M cycles per second).
+- The desktop and Doom of generations 1 and 2 are compared, not run, by this test. The tests of `tests/desktop` and `tests/doom`
+  run builds of the same sources.
+- The fonts of generation 0 are drawn with the host's floating point and `libm`, the others with ours. They come out
+  identical, but nothing guarantees it for other strokes; generations 1 and 2 do not have that dependence.
+- The host's own `mkdisk`, `mkfs.n2fs` and `n2fs-tool` make the first disk and read the results out of the others.
 - Replacing the kernel is not atomic: a power cut while `mkdisk -u` writes the boot sectors leaves a disk that does not boot.
