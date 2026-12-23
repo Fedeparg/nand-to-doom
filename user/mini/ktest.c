@@ -523,6 +523,31 @@ static void t_stop_blocked(void)
     }
 }
 
+/* A huge request must not take the machine away: others run, signals arrive. */
+static void t_long_calls(void)
+{
+    u32 len = 16 << 20, way, t;
+    int fd = sys_open("/dev/zero", 0), st, pid;
+    u8 *p = map_anon(len);
+    for (way = 0; way < 2; way++) {
+        pid = sys_fork();
+        if (pid == 0) {
+            t = 0;
+            if (way == 0) SC3(SYS_getrandom, p, len, 0);
+            else while (sys_read(fd, p, len) == (int)len) t++;
+            sys_exit(0);
+        }
+        t = now_ms();
+        msleep(30);
+        sys_kill(pid, N2D_SIGKILL);
+        EQ(sys_wait4(pid, &st, 0), pid);
+        EQ(st, N2D_SIGKILL);
+        CHECK(now_ms() - t < 500);
+    }
+    sys_close(fd);
+    sys_munmap((u32)p, len);
+}
+
 static void t_prot_none(void)
 {
     fault_addr = sys_mmap(0, 4096, 0, N2D_MAP_SHARED | N2D_MAP_ANONYMOUS, -1, 0);
@@ -1972,7 +1997,7 @@ static const struct test tests[] = {
     T(ids), T(uname), T(unknown_syscall), T(sockets_absent), T(syscall_regs),
     T(bss_data), T(brk), T(faults), T(misaligned), T(mmap), T(mmap_file), T(mmap_shared),
     T(stack_growth), T(cow), T(cow_kernel_write), T(overcommit),
-    T(commit_readonly), T(commit_pipes), T(commit_files), T(commit_datagrams), T(commit_tables), T(prot_none), T(stop_blocked),
+    T(commit_readonly), T(commit_pipes), T(commit_files), T(commit_datagrams), T(commit_tables), T(prot_none), T(stop_blocked), T(long_calls),
     T(exit_status), T(wait), T(orphan), T(fork_storm), T(fork_exit_loop),
     T(exec_args), T(exec_errors), T(exec_mutated), T(shebang), T(exec_fds), T(exec_storm),
     T(file_io), T(big_file), T(open_errors), T(dirs), T(getdents), T(unlink_open), T(rename), T(fds), T(dev),

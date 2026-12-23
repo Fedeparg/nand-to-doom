@@ -65,6 +65,7 @@ u32 proc_count(void);
 /* sched part of proc.c */
 void schedule(void);            /* give up the CPU; the caller has set cur->state */
 void yield(void);
+int breathe(void);                      /* for long loops that hold nothing: interrupts, other processes; -EINTR to stop */
 void sched_tick(void);
 int sched_slice_end(u64 *when); /* is a slice limit in force, and when */
 int sched_need_resched(void);

@@ -82,6 +82,14 @@ void yield(void)
     schedule();
 }
 
+int breathe(void)
+{
+    timer_program();
+    irq_poll();
+    if (need_resched) yield();
+    return sig_deliverable(cur) && !sig_stop_only() ? -N2D_EINTR : 0;
+}
+
 /* ---- sleeping ---- */
 
 static u32 bucket(const void *chan) { return ((u32)chan >> 4) % NBUCKET; }
