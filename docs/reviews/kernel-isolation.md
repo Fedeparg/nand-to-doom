@@ -16,7 +16,12 @@ and four places where the kernel took memory that it had promised to somebody
 else.
 
 Every "proven" item has a test that failed before the fix and passes after it,
-in `user/mini/ktest.c` or `tests/kernel/run.py`.
+in `user/mini/ktest.c` or `tests/kernel/run.py`. The tests of findings 3 to 5
+promise all memory to the process and then count free pages around the
+operation: with nothing available, fewer than 16 may go (`a0fcbb8`; their first
+form also wrote to all the promised memory, 3 s of machine time for the four,
+now 0.14 s). The numbers in the table are from a kernel with the fixes of 3 to 5
+taken out again and the tests as they are now.
 
 ## Findings
 
@@ -24,9 +29,9 @@ in `user/mini/ktest.c` or `tests/kernel/run.py`.
 |---|---|---|---|---|---|
 | 1 | high | `kernel/file.c:241`, `kernel/local.c:225`, `kernel/pty.c:67`; `kernel/proc.c:62` | A writer that finds the buffer full woke everybody on the buffer's channel before sleeping, also when it had written nothing. Two writers on one pipe or pty, or one in each direction of an `AF_LOCAL` connection, woke each other for ever without leaving the kernel. Interrupts are off there and `schedule()` looked for them only when idle: no clock, no console, no `^C`. The machine is dead until reset | `writers_sleep` hangs the emulator (25 s limit, nothing after `TAP version 13`); `fuzz 100 10` on QEMU stops at `# seed 106` | fixed: `98bccea` (the cause), `5b786e2` (interrupts on every `schedule()`) |
 | 2 | medium | `kernel/memdev.c:72` | `echo panic > /dev/kstat` halts the machine from any process (the first review's item 13) | shell case `echo panic > /dev/kstat; echo refused` in `run.py --shell`; `--panic` relied on the old behaviour | fixed: `b62d600`, see below |
-| 3 | medium | `kernel/ramfs.c:219` | One byte written at offset 2 GiB − 1 MiB of a ramfs file allocates a 2 MiB table of page pointers, without the check that the page itself gets. With all memory promised to processes, four such writes take 2048 pages of the promise; the process that then uses what `mmap` granted it is killed "out of memory". For pid 1 that is `panic("init is out of memory")` | `commit_far`: the child dies with status 9 | fixed: `0215d75` |
-| 4 | medium | `kernel/ramfs.c:272`, `kernel/ramfs.c:170` | `linkat`, and `renameat` to a longer name, allocate directory entries without that check: by the sizes of the entries, 9900 links take about 310 pages with nothing available and 500 renames about 45. Same consequence as 3 once the amount passes the 128 pages of reserve and the slack; MEMORY.md says names come only from memory that is not promised | `commit_links`, `commit_rename`: free pages drop although `pages_available` is 0 | fixed: `0215d75`, `7677a09` |
-| 5 | low | `kernel/vm.c:380` | `munmap` in the middle of an area allocates the record of the second half unchecked. The first review left that to the reserve on purpose, so that `munmap` works when memory is short; but a `PROT_NONE` area costs nothing else and can be cut into half as many pieces as it has pages: about 60 pages for 8000 holes, 4 MiB for a 1 GiB area cut at every other page. Slow to reach (every call walks the list of areas), not bounded by the reserve | `commit_holes` | fixed: `9fd1c75`. A charged area still pays with what it gives back, so `munmap` of ordinary memory never fails for this reason |
+| 3 | medium | `kernel/ramfs.c:219` | One byte written at offset 2 GiB − 1 MiB of a ramfs file allocates a 2 MiB table of page pointers, without the check that the page itself gets. With all memory promised to processes, four such writes take 2048 pages of the promise; the process that then uses what `mmap` granted it is killed "out of memory" (seen: status 9). For pid 1 that is `panic("init is out of memory")` | `commit_far`: one such write takes 512 pages with none available | fixed: `0215d75` |
+| 4 | medium | `kernel/ramfs.c:272`, `kernel/ramfs.c:170` | `linkat`, and `renameat` to a longer name, allocate directory entries without that check: by the sizes of the entries, 9900 links take about 310 pages with nothing available and 500 renames about 45. Same consequence as 3 once the amount passes the 128 pages of reserve and the slack; MEMORY.md says names come only from memory that is not promised | `commit_links`, `commit_rename`: 400 names of 245 characters take 50 and 48 pages with none available | fixed: `0215d75`, `7677a09` |
+| 5 | low | `kernel/vm.c:380` | `munmap` in the middle of an area allocates the record of the second half unchecked. The first review left that to the reserve on purpose, so that `munmap` works when memory is short; but a `PROT_NONE` area costs nothing else and can be cut into half as many pieces as it has pages: about 60 pages for 8000 holes, 4 MiB for a 1 GiB area cut at every other page. Slow to reach (every call walks the list of areas), not bounded by the reserve | `commit_holes`: 4000 holes take 31 pages with none available | fixed: `9fd1c75`. A charged area still pays with what it gives back, so `munmap` of ordinary memory never fails for this reason |
 | 6 | test | `user/mini/ttytest.c:57` | Not a kernel fault: the `tty` test printed `READY intr` and then called `read`; a `^C` typed in between ran the handler first, and the read then waited for ever (`FAIL tty ... exit timeout`, last output `READY intr`, `^C`) | old program, QEMU and runner on one CPU: 5 of 12 runs hang; new: 12 of 12 pass | fixed: `20237ad`, see below |
 
 ### 1: the hang
@@ -85,12 +90,20 @@ wakes nobody). None has it.
 ### 2: the crash hook
 
 Decision: the first review's proposal, as a link-time choice instead of a
-macro, like `n2fs_glue.c` / `n2fs_none.c`. `kernel/crash.c` holds the three
-deliberate crashes and is linked only into `kernel-crash.elf` (the shell
+macro, like `n2fs_glue.c` / `n2fs_none.c`. `kernel/crash/crash.c` holds the
+three deliberate crashes and is linked only into `kernel-crash.elf` (the shell
 initrd); every other kernel links `crash_none.c`, where the request is
 `EINVAL`. The counters stay readable everywhere. `run.py --panic` boots
 `kernel-crash.elf`; `run.py --shell` checks that `kernel.elf` refuses.
 `make -C kernel all` builds the fourth kernel; nothing else uses it.
+
+A mistake of this review, corrected in `eb9790d`: `b62d600` put `crash.c` next
+to `crash_none.c`, and `mk/world.mk`, which builds the kernel from every C file
+in `kernel/`, compiled both; from `b62d600` to `eb9790d` the kernel of
+`make world` does not link (`duplicate symbol crash_request`). `make -C kernel
+check` does not build that kernel and stayed green. In its own directory the
+file is out of that build's reach, and the system that rebuilds itself gets the
+kernel that refuses.
 
 There is still no privilege in this system (`reboot()` is open to all, see "One
 user"), so this removes an accident and a habit, not an attack.
@@ -178,6 +191,19 @@ Beyond what the first review lists:
 - n2fs glue: the block cache is allocated at mount, names are copied with a
   bound, and the write-back timer cannot run while a call is inside the library.
 
+## Left stale in files this review does not own
+
+- `STATUS.md`, known problems: "`/dev/kstat` lets any process halt the machine"
+  is done (finding 2); "the kernel `tty` test intermittently times out at the
+  `^C` step" is finding 6.
+- `docs/reviews/kernel.md`: item 13 and its section "Gating the `/dev/kstat`
+  hook" are implemented; the remaining risk "punching holes ... allocates a
+  descriptor from the reserve" now holds only for areas that have a promise to
+  give back (finding 5); "interrupts only from user mode and the idle loop" is
+  now: and wherever the kernel calls `schedule()` (finding 1).
+- `docs/contracts/SOFTWARE.md` refers to the `/dev/kstat` test hook of `VFS.md`:
+  it exists in `kernel-crash.elf` only.
+
 ## One user: what is not a boundary
 
 There are no user ids. By design any process may `reboot()`, signal any other
@@ -193,7 +219,12 @@ privileges are ever added, these are the places.
   packets made by an adversary are the other reviews' subject.
 - Long fuzzing. By the resource rule only `fuzz 1 10` and `fuzz 100 10` were
   run, a handful of times each.
-- Kernels built with `-O0` or with the project's own compiler, the gate-level
-  and lock-step simulations, real hardware timing.
+- `make -C kernel test`: the full in-system suite and the `-O0` kernels were not
+  run, so `writers_sleep` (which waits up to 3 s for its writers to sleep) and
+  the new step of `ttytest` have never run at `-O0`.
+- The kernel built with the project's own compiler: `mk/world.mk` compiles and
+  links it with these changes, but it was not booted. The gate-level and
+  lock-step simulations, real hardware timing.
+- The emulator binary used was the one of the main checkout, not rebuilt.
 - `rom/`, `initrd.c`, `string.S`, `varargs.S`: not re-read.
 - Timing side channels between processes.
