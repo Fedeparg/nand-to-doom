@@ -631,6 +631,14 @@ static void restore_assignments(struct oldvar *old, int n)
     }
 }
 
+static void assign_word(const char *word)
+{
+    const char *eq = strchr(word, '=');
+    char *name = xstrndup(word, (size_t)(eq - word));
+    var_set(name, eq + 1);
+    free(name);
+}
+
 static int run_simple(struct node *n, int flags)
 {
     struct vec args = { NULL, 0, 0 }, assigns = { NULL, 0, 0 };
@@ -643,9 +651,11 @@ static int run_simple(struct node *n, int flags)
     sh.expand_error = 0;
     sh.subst_status = 0;
     expand_words(n->words.v, n->words.n, &args);
-    for (i = 0; i < n->assigns.n; i++) {
-        /* name=value: the value is not split */
+    for (i = 0; i < n->assigns.n && !sh.expand_error; i++) {
+        /* name=value: the value is not split; without a command, the next one sees it */
         vec_add(&assigns, expand_single(n->assigns.v[i]));
+        if (!args.n && !sh.expand_error)
+            assign_word(assigns.v[i]);
     }
     if (sh.expand_error)
         goto fail;
@@ -658,7 +668,6 @@ static int run_simple(struct node *n, int flags)
         else
             status = sh.subst_status;
         restore(&saved);
-        apply_assignments(&assigns, NULL, 0);
         goto done;
     }
 

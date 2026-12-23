@@ -163,3 +163,5 @@ make 2>/dev/null; echo $?; cat x
 printf 'x: in\n\techo half > x; false\n' > Makefile; make 2>/dev/null; echo $?; cat x
 #### make-double-colon
 printf 'all:: a ; @echo one $^\na:; @echo a\n' > Makefile; make
+#### make-no-recipe-targets
+printf 'a b: s\n\t@echo $@ $<\n%%.o: %%.c\n\t@echo cc $< $* $^\ns:\nz.o: h\nh:\nall: z.o a\n.PHONY: all\n' > Makefile; : > z.c; make all; make b

@@ -295,3 +295,8 @@ while [ $i -lt 100 ]; do
     i=$((i+1))
 done
 echo $bad
+#### assignments-in-order
+a=1 b=$a c=$((b+1)); echo $a$b$c; a=2 a=$a$a; echo $a
+x=$(exit 3); echo $?; x=1 y=$(false); echo $?; x=$(false) y=2; echo $?
+unset x; x=${x-new} y=${x-unset}; echo $x $y; : ${z:=5} ; q=$z; echo $q
+v=0; v=1 eval 'echo $v'; echo $v; v=3 sh -c 'echo $v'; echo $v
