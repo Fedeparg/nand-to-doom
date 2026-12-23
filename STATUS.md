@@ -56,6 +56,7 @@ The 5-hour usage window was exhausted at ~02:00 on 2026-12-23 with 12 agents in 
 - GNU gcc/as/ld (Docker) build the kernel, ROM, `user/mini` and librt. `kernel/compat/std{int,def}.h` until libc headers land.
 
 ## Known problems
+- fs/net/shell review (in progress): rm/cp/mv data-loss bugs and a hostile-image rename hang are fixed on main. Proven but not yet fixed on main: TCP ACK war and blind ACK acceptance, SYN backlog exhaustion; sh `a=1 b=$a`, quotes in `${x+...}`, EXIT trap in subshell; make `FORCE:` targets and `-e`; fsck calls an image with an impossible journal block clean.
 - Compiler review (in progress) found two silent miscompiles at -O1/-O2 that c-torture and Csmith missed (fixed on main, `cc/tests/regress/rv-escape-phi.c`, `rv-param-narrow.c`); anything built with ncc -O1/-O2 before that must be rebuilt, and more may exist until the review ends.
 - Doom in a real (headed) browser untested: first Esc probably releases pointer lock before reaching the game; nobody has listened to the audio/music.
 - Kernel lacks `link`, `chmod`, `utime`, `statfs`, process listing (follow-up in progress); `nld` writes outputs without the execute bit. Both block an in-system self-rebuild.
