@@ -372,3 +372,19 @@ fn relay_to_the_host() {
     let r = l.next_udp(5000).unwrap().2;
     assert_eq!((r[3] & 15, be32(&r, r.len() - 4)), (0, GATEWAY));
 }
+
+#[test]
+fn a_guest_that_never_receives_does_not_fill_the_host() {
+    let mut lan = Lan::new(false);
+    let mut ping = vec![8, 0, 0, 0, 0, 1, 0, 1];
+    ping.resize(1400, 0x55);
+    let sum = checksum(0, &ping);
+    ping[2..4].copy_from_slice(&sum.to_be_bytes());
+    for _ in 0..20_000 {
+        lan.send_ip(GUEST, GATEWAY, 1, &ping); // and nobody takes the answers
+    }
+    let held: usize = lan.g.link.out.iter().map(|f| f.1.len()).sum();
+    assert!(held <= 2 << 20, "{held} bytes held");
+    lan.now += MS;
+    assert!(lan.g.take_frame(lan.now).is_some());
+}
