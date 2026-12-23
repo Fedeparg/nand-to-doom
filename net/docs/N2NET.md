@@ -112,5 +112,5 @@ server on port 80. The guest reaches nothing else unless the user opens it:
 
 Both imply `--net` and are refused with `--deterministic`. Whatever is closed answers like a closed port: RST for TCP,
 ICMP port unreachable for UDP. The host's own addresses (127.0.0.0/8, but also the one it has in the LAN), link-local
-ones (169.254.0.0/16) and the metadata services of cloud providers are never reachable. In the browser there are
-only the built-in services.
+ones (169.254.0.0/16) and the metadata services of cloud providers are never reachable. In a web page there can
+only be the built-in services, and today not even those: the page does not call `n2d_net_gateway`, and drops what the guest sends.

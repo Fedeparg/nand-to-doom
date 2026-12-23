@@ -264,8 +264,9 @@ def scenario(page, url, picture):
     hand.shell("wmctl run browser")
     hand.see("words", re.compile("What this browser can open"))
     began = time.monotonic()
-    hand.shell("wmctl run browser google.es")
-    hand.see("words", re.compile("has no network"), 40)
+    for site in "1.1.1.1", "google.es":         # by number, by name
+        hand.shell("wmctl run browser " + site)
+        hand.see("words", re.compile("has no network, so " + re.escape(site)), 40)
     print(f"   told that there is no network after {time.monotonic() - began:.1f} s")
     page.chrome.screenshot(os.path.join(OUT, "desktop-network.png"))
     for title in (w.text for w in hand.dump().all("window") if w.text != "Terminal"):

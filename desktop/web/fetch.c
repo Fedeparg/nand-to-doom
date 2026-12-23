@@ -199,11 +199,14 @@ static int network_up(void)
 }
 
 /* f has gone wrong: say so, unless the reason is that there is no network at all. */
-static void unreachable(struct fetch *f, const char *host, const char *why)
+static void unreachable(struct fetch *f, const char *why)
 {
+    struct url u;
+
+    url_parse(f->url, &u);
     if (network_up()) snprintf(f->error, sizeof f->error, "%s", why);
     else snprintf(f->error, sizeof f->error, "This computer has no network, so %.60s cannot be reached. "
-                  "It can open its own files: try file:/home/.", host);
+                  "It can open its own files: try file:/home/.", u.host);
     fetch_fail(f, f->error);
 }
 
@@ -222,7 +225,7 @@ static void connect_to(struct fetch *f, struct in_addr ip, int port)
     a.sin_port = htons((unsigned short)(port ? port : 80));
     a.sin_addr = ip;
     if (connect(f->fd, (const struct sockaddr *)&a, sizeof a) < 0 && errno != EINPROGRESS) {
-        fetch_fail(f, strerror(errno));
+        unreachable(f, strerror(errno));
         return;
     }
     f->phase = CONNECTING;
@@ -259,7 +262,7 @@ static void begin(struct fetch *f)
     f->fd = open("/dev/net", O_RDWR | O_NONBLOCK | O_CLOEXEC);
     n = snprintf(ask, sizeof ask, "resolve %s", u.host);
     if (f->fd < 0 || write(f->fd, ask, (size_t)n) != n) {
-        unreachable(f, u.host, "The network does not answer.");
+        unreachable(f, "The network does not answer.");
         return;
     }
     f->phase = RESOLVING;
@@ -414,7 +417,7 @@ void fetch_step(struct fetch *f)
         f->fd = -1;
         if (strncmp(b, "ok ", 3) || !inet_aton(b + 3, &ip)) {
             snprintf(b, sizeof b, "There is no computer called %.100s.", u.host);
-            unreachable(f, u.host, b);
+            unreachable(f, b);
             return;
         }
         connect_to(f, ip, u.port);
@@ -429,7 +432,7 @@ void fetch_step(struct fetch *f)
         if (write(f->fd, b, (size_t)n) != n) {
             char why[200];
             snprintf(why, sizeof why, "%.100s does not answer: %s", u.host, strerror(errno));
-            unreachable(f, u.host, why);
+            unreachable(f, why);
             return;
         }
         f->phase = READING;
@@ -444,7 +447,7 @@ void fetch_step(struct fetch *f)
             if (n < 0 && errno == EINTR) continue;
             if (n < 0 && errno == EAGAIN) break;
             if (n < 0 && !f->n) {
-                fetch_fail(f, strerror(errno));
+                unreachable(f, strerror(errno));
                 return;
             }
             if (n <= 0) {
