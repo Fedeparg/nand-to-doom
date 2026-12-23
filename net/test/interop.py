@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """n2net against the Linux kernel's TCP/IP over a TAP interface: interop.py PATH/TO/tap
 Needs root in a disposable network namespace (test/tap_docker)."""
-import fcntl, hashlib, os, socket, struct, subprocess, sys, threading, time
+import fcntl, os, socket, struct, sys, threading, time
+
+sys.dont_write_bytecode = True          # the tree is read-only in the container
+from child import Child  # noqa: E402
 
 TAP = sys.argv[1]
 KERNEL, STACK = "10.9.0.1", "10.9.0.2"
@@ -47,22 +50,9 @@ def pattern(n):
 fd = make_tap()
 
 
-class Stack:
+class Stack(Child):
     def __init__(self, loss, *services):
-        self.p = subprocess.Popen([TAP, str(fd), str(loss), *map(str, services)], stdout=subprocess.PIPE,
-                                  text=True, pass_fds=[fd])
-        assert self.p.stdout.readline() == "ready\n"
-
-    def output(self, timeout=120):
-        """Client mode: runs to the end."""
-        out, _ = self.p.communicate(timeout=timeout)
-        return out, self.p.returncode
-
-    def stop(self):
-        alive = self.p.poll() is None
-        self.p.terminate()
-        out = self.p.communicate()[0]
-        return alive, out
+        super().__init__([TAP, str(fd), str(loss), *map(str, services)], pass_fds=[fd])
 
 
 def connect(port):

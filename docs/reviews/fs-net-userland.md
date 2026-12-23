@@ -14,11 +14,16 @@ makes of the part; "hostile image" and "hostile peer" need an attacker.
 | LOW, hostile image | an intact transaction that names an impossible block was taken for the end of the log: it and all after it vanished, and fsck said clean. Now `-EIO` and a report | test_fuzz with icheck |
 | LOW, hostile image | looking at an entry whose inode has no links poisoned the mounted instance | unit damaged |
 | LOW, hostile image | an inode in use that the bitmap calls free was given away and overwritten | unit damaged |
+| LOW, damaged image | fsck said nothing about a generation number in inode 0, which nobody ever writes (icheck did; FS.md now says so) | unit damaged; `san_fuzz -s 1000 -n 11197` |
 | LOW | `st_blocks` was the size, not what the file occupies | kernel ktest `mnt` |
 
 New judges: `fs/tests/icheck.c`, a checker written from FS.md without looking at fsck's code. It must accept every image of the crash test,
 and fsck may not call clean what it rejects. The crash test tears sectors inside and loses the journal header at random moments; the fuzzer
 also changes attributes.
+
+`test_unit` (`test_checkpoint`) makes commits that find the log full, and requires that the checkpoint in them writes home only what earlier
+transactions committed: byte for byte against the replayed log when the header empties it, and with a power cut after every sector. The random
+crash test found the mutant that breaks this rule only with luck. The library was right. `mutants.sh` now runs `test_unit` too.
 
 `fsck.n2fs -y` restores a damaged superblock copy and the journal header, which follow with certainty from what is left. It does nothing else.
 
@@ -64,6 +69,11 @@ read-only, all through the journal and in transactions that leave the image no w
 Until then the way out is a read-only mount and a copy (`n2fs-tool IMAGE extract`).
 
 ## Open
+- One unexplained failure of `test_crash`, a deterministic program, in `make -C fs check` at `aad33ad` (load about 20): "full" profile, seed 1,
+  cut 1636 of 1753, variant 0, "inode bitmap: bits beyond the last inode are clear". The same binary then ran the same sequence 12 times, and
+  builds that fill uninitialised stack variables with zeros or a pattern 24 times (heap garbage varied with `MALLOC_PERTURB_`): all pass, with
+  the same output to the byte. So no uninitialised value was found; a bit changed in the memory of this virtual machine would look like
+  this, but that is not proven. If it comes back, keep the binary and the log.
 - The kernel fuzz timeout (`fuzz 1 10`, seen once at seed 9): not reproduced. Seed 9 alone passed 10 of 10 runs in 0.4 to 0.7 s, seeds 1 to 10
   passed 4 of 4 in about 4 s, at a load of 8 to 12. Load does not stretch 4 s to a 60 s limit, so take it for a rare real hang. One of the
   ten runs made 701 calls instead of 941: the same seed does not always do the same, which fits a dependence on timing.

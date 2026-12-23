@@ -211,9 +211,9 @@ static void check_inode(struct check *c, uint32_t ino, const uint8_t *raw, int a
     uint32_t i;
 
     n2_idecode(raw, ino, &in);
-    if (!allocated) {
+    if (!allocated) {              /* the generation outlives the inode, but inode 0 never lived */
         for (i = 0; i < INODE_SIZE; i++)
-            if (raw[i] && (i < 52 || i >= 56)) {
+            if (raw[i] && (ino == 0 || i < 52 || i >= 56)) {
                 bad(c, "inode %u: free but not cleared", ino, 0, 0);
                 break;
             }

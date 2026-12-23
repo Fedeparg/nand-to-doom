@@ -41,10 +41,12 @@ check: all
 	$(OUT)/test quick
 	$(OUT)/test random 1 100
 	$(OUT)/fuzz 1 200000
+	python3 -I test/child.py
 test: all
 	$(OUT)/test
 	$(OUT)/test random 2 2000
 	$(OUT)/fuzz 2 5000000
+	python3 -I test/child.py
 	$(MAKE) check-tap
 bench: $(OUT)/test
 	$(OUT)/test bench

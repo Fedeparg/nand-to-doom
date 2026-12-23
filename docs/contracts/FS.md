@@ -61,7 +61,7 @@ Indirect blocks are arrays of 1024 u32 block numbers. 0 means a hole (reads as z
 Maximum file size 4 GiB − 4096 (fits `st_size`). Nothing is mapped at or beyond the end of file.
 **Bytes of the last block beyond the end of file are undefined on disk**; whoever extends a file zeroes them.
 Symlinks: target of 1..4095 bytes; up to 64 bytes it is stored in the `map` area (blocks = 0), otherwise in one block at map[0].
-Freed inodes are zeroed except for the generation.
+Freed inodes are zeroed except for the generation. Inode 0 is never used, so all its 128 bytes stay zero, the generation too.
 
 ### Directories
 Size is a multiple of 4096, never sparse; an empty directory has size 0. `.` and `..` are **not stored**: readdir and lookup

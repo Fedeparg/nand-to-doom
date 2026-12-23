@@ -1,8 +1,9 @@
 #!/bin/sh
 # Do the tests notice? Break one safety rule of the library at a time (on a
-# copy) and require that the differential or the crash test fails.
-# A lost journal header with the numbers starting again is caught by test_unit only
-# (it takes two damaged blocks), so it is not here.
+# copy) and require that the crash, the differential or the unit test fails.
+# The unit test comes last: it is directed, so it catches what random workloads meet by luck
+# only (an uncommitted image written home needs a commit that finds the log full and also
+# touches a block that is not in it) or never (two damaged blocks).
 # Three rules are redundant for power cuts and have no mutant of their own: the
 # sequence number skipped at mount (extra defence on top of the checksums), the
 # descriptor checksum (image checksums also catch a torn descriptor; the fuzzer
@@ -29,11 +30,13 @@ mutant() { # name, file, sed expression [, file, sed expression]
     [ $# -le 3 ] || sed -i "$5" "$out/fs/$4"
     (cd "$out/fs" &&
      gcc -std=c99 -g -O2 -I"$here/../include" -o ../diff *.c tests/testlib.c tests/model.c tests/driver.c tests/host.c tests/icheck.c tests/test_diff.c &&
-     gcc -std=c99 -g -O2 -I"$here/../include" -o ../crash *.c tests/testlib.c tests/model.c tests/driver.c tests/host.c tests/icheck.c tests/test_crash.c)
+     gcc -std=c99 -g -O2 -I"$here/../include" -o ../crash *.c tests/testlib.c tests/model.c tests/driver.c tests/host.c tests/icheck.c tests/test_crash.c &&
+     gcc -std=c99 -g -O2 -I"$here/../include" -o ../unit *.c tests/testlib.c tests/model.c tests/driver.c tests/host.c tests/icheck.c tests/test_unit.c)
     by=
     # -t ends a clean run in time, so a failure is a real one (or a hang).
     timeout 100 "$out/crash" -t 35 -s 50 >"$out/log" 2>&1 || by=crash
     [ -n "$by" ] || timeout 100 "$out/diff" -t 15 -n 6000 >"$out/log" 2>&1 || by=diff
+    [ -n "$by" ] || timeout 100 "$out/unit" >"$out/log" 2>&1 || by=unit
     if [ -n "$by" ]; then
         caught=$((caught + 1))
         printf 'caught by %-5s  %-42s %s\n' "$by" "$1" "$(head -n 1 "$out/log" | cut -c 1-110)"
@@ -59,6 +62,7 @@ mutant 'orphans not recovered at mount' super.c 's/r = n2_orphan_drop(fs, ino);/
 mutant 'indirect block leaked when emptied' inode.c 's/if (!r \&\& !keep) {/if (!r \&\& !keep \&\& level) {/'
 mutant 'rename forgets the parent' ops.c 's/src.parent = nd->ino;/;/'
 mutant 'lost header: log taken for empty' cache.c 's/^        if (i == 0) {$/        if (0) {/'
+mutant 'lost header: numbers start again' cache.c 's/fs->next_seq = max + 1;/fs->next_seq = 1;/'
 mutant 'log sequence not checked' cache.c 's/get64(p + 8) != fs->next_seq/0/'
 echo "mutants: $caught caught, $missed not caught"
 [ "$missed" -eq 0 ]

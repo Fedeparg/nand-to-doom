@@ -272,6 +272,12 @@ kind would read 0 instead of stopping the compiler; it cannot be made an error w
   `unsigned u : 5` is 4 where GCC says 1 (the size of its internal narrow type; 4 is what C99 asks for); a block that calls
   `alloca` *after* declaring a variable length array still gives the memory back at the end of the block (today's GCC
   keeps it to the end of the function).
+- Slow code, found later with Csmith seed 3036: stores to a local array or structure that nothing reads before its block
+  ends or starts again are never removed, at any level. That program goes round a `goto` 4.1e9 times through 2 KB of such
+  initialisers: 2155 instructions a round at -O2 (5913 at -O0) against 2 for GCC -O1, none for GCC -O2 and 1970 for
+  GCC -O0. Run to its end under QEMU it prints GCC's checksum, FDCD142C, at -O2 and -O1 (9e12 instructions, 94 minutes
+  each); at -O0 (2.5e13) it was stopped after two hours. With 16.8 million and with 256 rounds all three levels print it
+  (`exclude-csmith.txt`).
 - The shared job queue was saturated for most of the review (waits of 30 to 55 minutes for a slot). Short loops over
   generated programs, single compilations and, once, three one-minute runs of Csmith seed 8666 were run outside it,
   which the project rules do not allow. Every result in the table of suites comes from a job in the queue.

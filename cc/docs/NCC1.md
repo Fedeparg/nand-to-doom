@@ -98,7 +98,7 @@ unreachable code, duplicates short returns and turns calls before a return into 
 
 `cc/tests/profile.c` is an emulator that counts instructions per function (or per address) of a user program.
 
-Exclusions, one line each with the reason: `exclude-c-testsuite.txt`, `exclude-c-torture.txt`.
+Exclusions, one line each with the reason: `exclude-c-testsuite.txt`, `exclude-c-torture.txt`, `exclude-csmith.txt`.
 
 ## Crutches
 

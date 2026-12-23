@@ -65,17 +65,13 @@ def totals(*patterns, names=r"^(?:FAIL|not ok)\b[ :-]*(.*)$"):
     return parse
 
 
-def cc_summary(name, skip_excluded=False):
+def cc_summary(name):
     """build/cctest/NAME.summary.json, written by cc/tests/harness.py (removed before the part)."""
     def parse(out):
         with open(os.path.join(ROOT, f"build/cctest/{name}.summary.json")) as f:
             s = json.load(f)
-        r = result(s["passed"], len(s["failed"]), failures=s["failed"])
-        if skip_excluded:       # csmith reports programs whose reference run failed
-            r["skipped"], r["skips"] = len(s["excluded"]), s["excluded"]
-        else:
-            r["exclusions"] = s["excluded"]
-        return r
+        return result(s["passed"], len(s["failed"]), len(s["skipped"]), failures=s["failed"],
+                      exclusions=s["excluded"], skips=s["skipped"])
     parse.summary = f"build/cctest/{name}.summary.json"
     return parse
 
@@ -185,8 +181,9 @@ def chip_kernel(out):
 
 COMMON = ["include", "contracts", "Cargo.toml", "Cargo.lock", "tools/dk", "tools/docker/Dockerfile"]
 HW = ["rtl", "crates", "tests/riscv-tests"]
+EMULATOR = ["crates/emu", "crates/cosim", "crates/n2d-defs"]     # all that n2d-emu is built from
 CC = ["cc", "libc/rt"]
-OS = ["kernel", "fs", "net", "libc", "crates", "tests/kernel", "user/mini"]
+OS = ["kernel", "fs", "net", "libc", *EMULATOR, "tests/kernel", "user/mini"]
 SW = OS + ["cc", "user", "tests/user"]
 
 BUILD_EMU = "cargo build --release -q -p n2d-emu && "
@@ -242,19 +239,19 @@ suite("chip-kernel", L_HW, "our kernel booted from ROM and disk on the circuit, 
         "--disk build/suites/chip-quick.img --max-cycles 2000000000 -", 1200, chip_kernel)])
 
 # -- emulator
-suite("emu-tests", L_EMU, "emulator and trace library tests", "own tests", ["crates"],
+suite("emu-tests", L_EMU, "emulator and trace library tests", "own tests", EMULATOR,
       [("cargo", "cargo test --release -p n2d-emu -p n2d-cosim", 600, cargo)], quick=True)
 suite("emu-riscv-tests", L_EMU, "official riscv-tests (rv32 ui um ua mi si; p and v)", "riscv-tests", HW,
       [("run", "tests/riscv-tests/run", 600, riscv_table)], quick=True)
 suite("emu-arch-test", L_EMU, "riscv-arch-test 3.10.0 on the emulator", "Sail RISC-V 0.17.1 (signatures)",
-      ["crates", "tests/suites/archtest", "tools/docker/Dockerfile.archtest"],
+      [*EMULATOR, "tests/suites/archtest", "tools/docker/Dockerfile.archtest"],
       [("run", BUILD_EMU + "python3 -I tests/suites/archtest/run.py --dut emu --summary build/suites/arch-emu.summary.json",
         900, arch("emu"))], quick=True)
 suite("emu-web", L_EMU, "WASM build in headless Chrome", "own page tests, WASM.md exports",
-      ["crates", "web", "tools"], [("web", "make -C web test", 600, lines(r"^(?:PASS\b|wasm: \d+ contract functions)"))], unit="checks")
+      [*EMULATOR, "web", "tools"], [("web", "make -C web test", 600, lines(r"^(?:PASS\b|wasm: \d+ contract functions)"))], unit="checks")
 
 suite("emu-diff", L_EMU, "directed and 400 random programs, every trap and the data memory compared",
-      "QEMU system mode", ["crates", "tests/emu-diff"],
+      "QEMU system mode", [*EMULATOR, "tests/emu-diff"],
       [("seeds1-400", "tests/emu-diff/run 1 400", 700,
         totals(r"^emu-diff: (?P<passed>\d+) equal, (?P<failed>\d+) different", names=r"^DIFFERENT: (.*)$"))],
       unit="programs")
@@ -276,7 +273,7 @@ for _id, _env, _what in (("cc-c-torture", "", "GNU as/ld"), ("cc-c-torture-n2d",
            for k in range(1, 5)])
 suite("cc-csmith", L_CC, "400 Csmith programs (seeds 1, 1001, 2001, 3001; 100 each)",
       "RISC-V GCC under QEMU (checksums)", CC,
-      [(f"seed{s}", f"{CCT}cc/tests/run-csmith 100 {s}", 900, cc_summary("csmith", skip_excluded=True))
+      [(f"seed{s}", f"{CCT}cc/tests/run-csmith 100 {s}", 900, cc_summary("csmith"))
        for s in (1, 1001, 2001, 3001)], unit="programs")
 suite("cc-abi", L_CC, "generated caller/callee pairs mixed with GCC objects", "RISC-V GCC", CC,
       [("gnu", CCT + "cc/tests/run-abi 20 500", 600, cc_summary("abi")),
@@ -290,7 +287,8 @@ suite("cc-kernel", L_CC, "kernel built only with our toolchain, its tests on QEM
       CC + ["kernel", "fs", "net", "tests/kernel"], [("O0", "cc/tests/run-kernel", 900, _ktests)])
 suite("cc-cpp", L_CC, "preprocessor differential (directed, corpus, random, fuzz)", "gcc -E", ["cc/cpp"],
       [("test", "make -C cc/cpp test", 600, cpp)])
-suite("cc-as", L_CC, "assembler: encoding corpus, round trips, fuzz, self-host", "GNU as/objdump", ["cc/as", "cc/ncc1", "cc/ld"],
+suite("cc-as", L_CC, "assembler: encoding corpus, round trips, fuzz, self-host", "GNU as/objdump",
+      ["cc/as", "cc/ncc1", "cc/ld", "cc/ar", "libc", "mk"],
       [("test", "make -C cc/as test", 1200, lines(r"^ok\b"))], unit="checks")
 suite("cc-ld", L_CC, "linker: recorded layout, interop matrix", "GNU ld/readelf, QEMU", CC + [],
       [("test", "make -C cc/ld test", 900, lines(r"^ok\b"))], unit="checks")
@@ -302,8 +300,8 @@ suite("libc-host", L_CC, "libc host differential tests (SCALE=20) under ASan/UBS
 suite("libc-qemu", L_CC, "libc programs on rv32", "recorded output, QEMU user mode", ["libc"],
       [("qemu", "make -C libc qemu-test", 600,
         totals(r"^(?:qemu|user mode): (?P<passed>\d+) passed, (?P<failed>\d+) failed", names=r"^FAIL (.*)$"))], unit="programs")
-suite("libc-kernel", L_CC, "POSIX layer on our kernel", "QEMU system mode", ["libc", "kernel", "fs", "net"],
-      [("kernel", "make -C libc kernel-test", 600, lines(r"^kernel: posix test passed", r"^kernel: FAIL(.*)$"))],
+suite("libc-kernel", L_CC, "POSIX layer on our kernel", "own test, on n2d-emu", ["libc", "kernel", "fs", "net", "cc", *EMULATOR, "mk"],
+      [("kernel", BUILD_EMU + "make -C libc kernel-test", 600, lines(r"^kernel: posix test passed", r"^kernel: FAIL(.*)$"))],
       unit="programs")
 suite("libc-rt", L_CC, "runtime library: soft float and 64-bit arithmetic, 71 functions", "host FPU", ["libc/rt"],
       [("test", "make -C libc/rt test", 1200, rt_log)], unit="operations")
