@@ -200,20 +200,9 @@ static void forget_bg(int i)
     nbg--;
 }
 
-/* Waits for one foreground child and returns its exit status. */
-int wait_for(pid_t pid)
+/* The exit status of a foreground child, with what its end means for the shell. */
+static int ended(int status)
 {
-    int status = 0;
-
-    for (;;) {
-        pid_t r = waitpid(-1, &status, 0);
-        if (r == pid)
-            break;
-        if (r > 0)
-            note_reaped(r, status);
-        else if (errno != EINTR)
-            return 127;
-    }
     if (WIFSIGNALED(status)) {
         int sig = WTERMSIG(status);
         if (sig == SIGINT) {
@@ -230,6 +219,40 @@ int wait_for(pid_t pid)
         got_int = 0;            /* the program handled ^C itself */
     }
     return exit_code(status);
+}
+
+/* Waits for foreground children, which may end in any order, and returns the
+ * exit status of the last one. The pids are cleared as they are reaped. */
+static int wait_for_each(pid_t *pids, int n)
+{
+    int left = n, i, status, last = 127 << 8;
+
+    while (left) {
+        pid_t r = waitpid(-1, &status, 0);
+        if (r < 0) {
+            if (errno != EINTR)
+                return 127;
+            continue;
+        }
+        for (i = 0; i < n && pids[i] != r; i++)
+            ;
+        if (i == n) {
+            note_reaped(r, status);
+            continue;
+        }
+        pids[i] = 0;
+        left--;
+        if (i == n - 1)
+            last = status;
+        else
+            ended(status);
+    }
+    return ended(last);
+}
+
+int wait_for(pid_t pid)
+{
+    return wait_for_each(&pid, 1);
 }
 
 int bg_status(pid_t pid)
@@ -754,11 +777,10 @@ static int run_pipe(struct node *n)
     }
     if (in >= 0)
         close(in);
-    for (i = 0; i < started; i++) {
-        int s = wait_for(pids[i]);
-        if (i == count - 1)
-            status = s;
-    }
+    if (started == count)
+        status = wait_for_each(pids, count);
+    else if (started)
+        wait_for_each(pids, started);        /* the status of the failure stays */
     free(stages);
     free(pids);
     return status;

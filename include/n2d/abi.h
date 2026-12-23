@@ -198,6 +198,24 @@ struct n2d_stat {          /* 64 bytes */
     long long st_ctime_sec;
 };
 
+struct n2d_statfs {        /* 24 bytes */
+    unsigned int f_bsize;
+    unsigned int f_blocks;    /* in f_bsize units */
+    unsigned int f_bfree;
+    unsigned int f_files;     /* inodes; 0 where there is no fixed number */
+    unsigned int f_ffree;
+    unsigned int f_namemax;
+};
+
+struct n2d_procinfo {      /* 40 bytes */
+    int pid;
+    int ppid;
+    unsigned int state;       /* N2D_PS_* */
+    unsigned int pages;       /* resident 4 KiB pages */
+    unsigned long long ticks; /* CPU time, in timebase ticks */
+    char name[16];
+};
+
 struct n2d_dirent {        /* variable length, d_reclen is a multiple of 8 */
     unsigned int d_ino;
     unsigned short d_reclen;

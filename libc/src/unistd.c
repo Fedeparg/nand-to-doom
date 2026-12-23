@@ -148,13 +148,18 @@ int rename(const char *from, const char *to)
     return __sys_renameat(AT_FDCWD, from, AT_FDCWD, to);
 }
 
-/* No permission system: the file only has to exist. */
+/* One user: everything may be read and written; executing takes an x bit. */
 int access(const char *path, int mode)
 {
     struct stat st;
 
-    (void)mode;
-    return stat(path, &st);
+    if (stat(path, &st) < 0)
+        return -1;
+    if ((mode & X_OK) && !S_ISDIR(st.st_mode) && !(st.st_mode & 0111)) {
+        errno = EACCES;
+        return -1;
+    }
+    return 0;
 }
 
 int fstatat(int dirfd, const char *path, struct stat *st, int flags)

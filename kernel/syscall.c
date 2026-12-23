@@ -159,6 +159,11 @@ void syscall_dispatch(struct trapframe *tf)
     case SYS_renameat: r = sys_renameat_k((int)a, b, (int)c, d); break;
     case SYS_ftruncate: r = sys_ftruncate_k(a, (int)b); break;
     case SYS_chdir: r = sys_chdir_k(a); break;
+    case SYS_linkat: r = sys_linkat_k((int)a, b, (int)c, d, e); break;
+    case SYS_fchmodat: r = sys_fchmodat_k((int)a, b, c, d); break;
+    case SYS_utimensat: r = sys_utimensat_k((int)a, b, c, d); break;
+    case SYS_statfs: r = sys_statfs_k(a, b); break;
+    case SYS_procinfo: r = sys_procinfo_k(a, b); break;
     case SYS_openat: r = sys_openat_k((int)a, b, c, d); break;
     case SYS_close: r = sys_close_k(a); break;
     case SYS_pipe2: r = sys_pipe2_k(a, b); break;

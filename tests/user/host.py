@@ -59,6 +59,7 @@ def expected_outputs(cases, work):
 def main():
     hbin = os.path.abspath(sys.argv[1])
     only = sys.argv[2:]
+    os.umask(0o022)             # there is none in the system: files get 644
     work = tempfile.mkdtemp(prefix="n2duser")
     failed = []
     try:

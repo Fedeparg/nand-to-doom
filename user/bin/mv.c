@@ -29,7 +29,7 @@ int main(int argc, char **argv)
             if (errno != EXDEV) {
                 warn_errno(argv[i]);
                 status = 1;
-            } else if (copy_tree(argv[i], dest, COPY_RECURSIVE) || remove_tree(argv[i], 0)) {
+            } else if (copy_tree(argv[i], dest, COPY_RECURSIVE | COPY_PRESERVE) || remove_tree(argv[i], 0)) {
                 status = 1;
             }
         }

@@ -744,3 +744,137 @@ int sys_getdents_k(u32 fd, u32 ubuf, u32 n)
     kfree(de);
     return done ? (int)done : r;
 }
+
+/* ---- links, attributes, file system size ---- */
+
+static int do_link(struct inode *obase, const char *opath, struct inode *nbase, const char *npath)
+{
+    struct inode *ip, *dir, *there;
+    const char *name;
+    u32 len;
+    int r, want_dir;
+
+    r = path_lookup(obase, opath, &ip);
+    if (r < 0) return r;
+    r = walk_path(nbase, npath, &dir, &name, &len, &want_dir);
+    if (r < 0) {
+        inode_put(ip);
+        return r;
+    }
+    r = len == 0 ? -N2D_EEXIST : lookup_child(dir, name, len, &there);
+    if (r == 0) {
+        inode_put(there);
+        r = -N2D_EEXIST;
+    } else if (r == -N2D_ENOENT && len != 0) {
+        if (want_dir) r = -N2D_ENOENT;
+        else if (is_dir(ip)) r = -N2D_EPERM;
+        else if (ip->sb != dir->sb) r = -N2D_EXDEV;
+        else if (dir->sb->readonly) r = -N2D_EROFS;
+        else if (dir->nlink == 0) r = -N2D_ENOENT;
+        else if (!dir->sb->ops->link) r = -N2D_EPERM;
+        else r = dir->sb->ops->link(dir, name, len, ip);
+    }
+    inode_put(dir);
+    inode_put(ip);
+    return r;
+}
+
+int sys_linkat_k(int odirfd, u32 uold, int ndirfd, u32 unew, u32 flags)
+{
+    struct pathbuf *o, *n;
+    struct inode *ob, *nb;
+    int r;
+
+    if (flags) return -N2D_EINVAL;
+    r = get_path(odirfd, uold, &o, &ob);
+    if (r < 0) return r;
+    r = get_path(ndirfd, unew, &n, &nb);
+    if (r == 0) {
+        r = do_link(ob, o->s, nb, n->s);
+        kfree(n);
+    }
+    kfree(o);
+    return r;
+}
+
+static int set_attr(struct inode *ip, u32 mask, u32 mode, s64 atime, s64 mtime)
+{
+    if (ip->sb->readonly) return -N2D_EROFS;
+    if (!ip->sb->ops->setattr) return -N2D_EPERM;
+    return ip->sb->ops->setattr(ip, mask, mode, atime, mtime);
+}
+
+static int lookup_user_path(int dirfd, u32 upath, struct inode **out)
+{
+    struct pathbuf *p;
+    struct inode *base;
+    int r = get_path(dirfd, upath, &p, &base);
+
+    if (r < 0) return r;
+    r = path_lookup(base, p->s, out);
+    kfree(p);
+    return r;
+}
+
+int sys_fchmodat_k(int dirfd, u32 upath, u32 mode, u32 flags)
+{
+    struct inode *ip;
+    int r;
+
+    if (flags) return -N2D_EINVAL;
+    r = lookup_user_path(dirfd, upath, &ip);
+    if (r < 0) return r;
+    r = set_attr(ip, ATTR_MODE, mode & 07777, 0, 0);
+    inode_put(ip);
+    return r;
+}
+
+/* With a NULL path, the file of descriptor dirfd. */
+int sys_utimensat_k(int dirfd, u32 upath, u32 utimes, u32 flags)
+{
+    static const u32 bit[2] = { ATTR_ATIME, ATTR_MTIME };
+    struct n2d_timespec ts[2];
+    struct inode *ip;
+    s64 t[2];
+    u32 mask = 0, i;
+    int r;
+
+    if (flags) return -N2D_EINVAL;
+    if (utimes && copy_from_user(ts, utimes, sizeof ts) < 0) return -N2D_EFAULT;
+    for (i = 0; i < 2; i++) {
+        t[i] = time_unix();
+        if (!utimes || ts[i].tv_nsec == N2D_UTIME_NOW) {
+            mask |= bit[i];
+        } else if (ts[i].tv_nsec != N2D_UTIME_OMIT) {
+            if ((u32)ts[i].tv_nsec > 999999999u) return -N2D_EINVAL;
+            t[i] = ts[i].tv_sec;
+            mask |= bit[i];
+        }
+    }
+    if (upath) {
+        r = lookup_user_path(dirfd, upath, &ip);
+        if (r < 0) return r;
+    } else {
+        struct file *f = fd_get((u32)dirfd);
+        if (!f || !f->inode) return -N2D_EBADF;
+        ip = inode_ref(f->inode);
+    }
+    r = mask ? set_attr(ip, mask, 0, t[0], t[1]) : 0;
+    inode_put(ip);
+    return r;
+}
+
+int sys_statfs_k(u32 upath, u32 ubuf)
+{
+    struct n2d_statfs st;
+    struct inode *ip;
+    int r = lookup_user_path(N2D_AT_FDCWD, upath, &ip);
+
+    if (r < 0) return r;
+    memset(&st, 0, sizeof st);
+    st.f_bsize = PAGE_SIZE;
+    st.f_namemax = NAME_MAX_;
+    if (ip->sb->ops->statfs) r = ip->sb->ops->statfs(ip->sb, &st);
+    inode_put(ip);
+    return r < 0 ? r : copy_to_user(ubuf, &st, sizeof st);
+}

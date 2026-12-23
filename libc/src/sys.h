@@ -60,4 +60,9 @@ int __sys_sync(void);
 int __sys_reboot(int how);
 int __sys_shm_create(size_t bytes);
 int __sys_openpty(int *fds, const unsigned int *size);
+int __sys_linkat(int olddirfd, const char *from, int newdirfd, const char *to, int flags);
+int __sys_fchmodat(int dirfd, const char *path, unsigned int mode, int flags);
+int __sys_utimensat(int dirfd, const char *path, const void *times, int flags);
+int __sys_statfs(const char *path, void *st);
+int __sys_procinfo(int index, void *info);
 #endif

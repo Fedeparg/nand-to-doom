@@ -32,15 +32,17 @@ KOUT   ?= $(TDIR)/user-kernel
 EMU    ?= $(ROOT)/target/release/n2d-emu
 .DEFAULT_GOAL := all
 
-LIBSRC  := util regex glob lcs echo printf test fsutil
+LIBSRC  := util regex glob lcs echo printf test fsutil mode
 PROGS   := true false echo printf test pwd env sleep yes cat ls cp mv rm mkdir rmdir \
            touch ln head tail wc sort uniq cut tr tee grep sed find xargs basename \
            dirname date uname kill du stat od hexdump cmp diff more clear reset \
-           which seq dd sync mount-info poweroff
+           which seq dd sync mount-info poweroff chmod df
+# our own system calls: not built for the host
+TARGET_ONLY := ps
 # installed under a second name too: new-name:program
 COPIES  := [:test reboot:poweroff less:more
 SHSRC   := parse expand exec vars builtins edit main
-ALLPROG := $(PROGS) sh make init
+ALLPROG := $(PROGS) $(TARGET_ONLY) sh make init
 
 .PHONY: all host check test kernel kerneldisk clean install
 
@@ -130,7 +132,7 @@ $(TLIB): $(LIBSRC:%=$(OBJ)/lib/%.o)
 	$(AR) rcs $@ $^
 
 link = @mkdir -p $(@D); echo "LD $@"; \
-       $(LD) $(LDFLAGS) -Ttext=0x10000 -e _start -o $@ $(CRT0) $(filter %.o,$^) $(TLIB) $(LIBS) && chmod 755 $@
+       $(LD) $(LDFLAGS) -Ttext=0x10000 -e _start -o $@ $(CRT0) $(filter %.o,$^) $(TLIB) $(LIBS)
 
 $(BIN)/sh: $(SHSRC:%=$(OBJ)/sh/%.o) $(TLIB) $(LDDEP)
 	$(link)
@@ -142,7 +144,7 @@ $(BIN)/%: $(OBJ)/bin/%.o $(TLIB) $(LDDEP)
 	$(link)
 # keep the objects that only a pattern rule names; a bare .SECONDARY would also
 # stop a missing $(TLIB) from being built
-.SECONDARY: $(PROGS:%=$(OBJ)/bin/%.o)
+.SECONDARY: $(PROGS:%=$(OBJ)/bin/%.o) $(TARGET_ONLY:%=$(OBJ)/bin/%.o)
 
 install: $(ALLPROG:%=$(BIN)/%)
 	mkdir -p $(ROOTFS)/bin $(ROOTFS)/etc $(ROOTFS)/home $(ROOTFS)/tmp \

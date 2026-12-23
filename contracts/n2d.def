@@ -125,9 +125,12 @@ SYS_fcntl      = 25
 SYS_ioctl      = 29
 SYS_mkdirat    = 34
 SYS_unlinkat   = 35
+SYS_linkat     = 37
 SYS_renameat   = 38
+SYS_statfs     = 43
 SYS_ftruncate  = 46
 SYS_chdir      = 49
+SYS_fchmodat   = 53
 SYS_openat     = 56
 SYS_close      = 57
 SYS_pipe2      = 59
@@ -138,6 +141,7 @@ SYS_write      = 64
 SYS_fstatat    = 79
 SYS_fstat      = 80
 SYS_fsync      = 82
+SYS_utimensat  = 88
 SYS_exit       = 93
 SYS_exit_group = 94
 SYS_nanosleep  = 101
@@ -171,8 +175,17 @@ SYS_fork       = 1024
 SYS_poll       = 1025
 SYS_sync       = 1026
 SYS_reboot     = 1027
-SYS_shm_create = 1028   # (bytes) -> descriptor of a zeroed shared memory object, for mmap(MAP_SHARED)
-SYS_openpty    = 1029   # (int fds[2] {master, terminal}, unsigned size[2] {cols,rows} or NULL)
+SYS_procinfo   = 1028
+SYS_shm_create = 1029   # (bytes) -> descriptor of a zeroed shared memory object, for mmap(MAP_SHARED)
+SYS_openpty    = 1030   # (int fds[2] {master, terminal}, unsigned size[2] {cols,rows} or NULL)
+
+# ---- utimensat tv_nsec values; procinfo states ----
+N2D_UTIME_NOW  = 0x3fffffff
+N2D_UTIME_OMIT = 0x3ffffffe
+N2D_PS_RUNNING = 1
+N2D_PS_SLEEPING = 2
+N2D_PS_STOPPED = 3
+N2D_PS_ZOMBIE  = 4
 
 # ---- ioctls ----
 N2D_IOC_FB_GETMODE = 0x4601   # arg: unsigned[2] {width,height}

@@ -139,3 +139,35 @@ printf 'XY' | dd of=g bs=1 seek=2 conv=notrunc status=none; cat g; echo
 which sh >/dev/null; echo $?; which nosuchprog; echo $?
 #### kill-l
 sleep 5 & kill $!; wait $!; echo $?
+#### ln
+echo one > a
+ln a b; echo two >> a; cat b
+ln a b 2>/dev/null; echo $?
+echo three > c; ln -f c b; cat b; cat a
+mkdir d; ln a c d; ls d
+ln a; echo $?
+ln d e 2>/dev/null; echo $?
+cd d && ln ../c && cat c
+#### chmod
+echo 'echo ran' > s; chmod 644 s; chmod +x s; ./s; stat -c %a s
+chmod 600 s; stat -c %a s; test -x s; echo $?
+./s 2>/dev/null; echo $?
+for m in u+x go=r a-r =rw u=rwx,g=u,o= ug+s o+t a=X +X 0755 g-w,o+w; do chmod $m s; stat -c "$m %a" s; done
+mkdir -p t/u; : > t/u/f; chmod -R go-rwx t; stat -c %a t t/u t/u/f
+chmod -R a+X t; stat -c %a t t/u t/u/f
+chmod u+q s 2>/dev/null; echo $?
+chmod 755 nothing 2>/dev/null; echo $?
+#### touch-times
+: > a; touch -d @1000 a; stat -c %Y a
+touch b; test $(stat -c %Y b) -gt 100000; echo $?
+touch -r a b; stat -c %Y b
+touch -m -d @2000 b; stat -c %Y b
+touch -a -d @3000 b; stat -c %Y b
+touch -c none; test -e none; echo $?
+touch new; wc -c < new
+#### cp-preserve
+echo x > a; chmod 750 a; touch -d @1000 a
+cp -p a b; stat -c '%a %Y' b
+mkdir d; cp a d/f; chmod 700 d; touch -d @2000 d
+cp -rp d e; stat -c '%a %Y' e; cat e/f
+cp a c; test $(stat -c %Y c) -gt 100000; echo $?; stat -c %a c

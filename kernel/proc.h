@@ -36,6 +36,7 @@ struct proc {
     struct trapframe *tf;
     struct vm *vm;
     char name[16];
+    u64 ticks;                  /* CPU time used */
 
     const void *chan;           /* what it sleeps on */
     int interruptible;
@@ -62,6 +63,7 @@ void proc_exit(int status) /* status in wait4 encoding; no return */;
 int proc_wait(int pid, u32 ustatus, u32 options);
 struct proc *proc_find(int pid);
 u32 proc_count(void);
+int sys_procinfo_k(u32 index, u32 ubuf);
 
 /* sched part of proc.c */
 void schedule(void);            /* give up the CPU; the caller has set cur->state */

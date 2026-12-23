@@ -20,7 +20,7 @@ static const char *const rname[32] = {
 };
 
 static const char *const mname[M_NOPS] = {
-    "nop", "add", "sub", "sll", "slt", "sltu", "xor", "srl", "sra", "or", "and", "mul", "mulhu",
+    "nop", "add", "sub", "sll", "slt", "sltu", "xor", "srl", "sra", "or", "and", "mul", "mulhu", "mulh",
     "div", "divu", "rem", "remu", "addi", "slti", "sltiu", "xori", "ori", "andi", "slli", "srli",
     "srai", "lb", "lbu", "lh", "lhu", "lw", "sb", "sh", "sw", "li", "lui", "la", "mv", "beq", "bne",
     "blt", "bge", "bltu", "bgeu", "j", "jtab", "call", "ret", "ebreak"
@@ -195,6 +195,8 @@ static void layout_frame(void)
     for (i = 0; i < m->nregs; i++)
         if (m->spill[i] >= 0)
             used[m->spill[i]] = 1;
+    for (i = 0; i < m->nsaves; i++)
+        used[m->saves[i].slot] = 1;
     for (i = 0; i < f->nslots; i++) {
         struct slot *s = &f->slots[i];
         if (!used[i])
@@ -260,7 +262,7 @@ static void prologue(void)
     adjust_sp(-(int32_t)(frame - first));
 }
 
-static void epilogue(void)
+static void leave_frame(void)
 {
     uint32_t first = frame <= 2032 ? frame : save_size;
 
@@ -270,8 +272,6 @@ static void epilogue(void)
         adjust_sp((int32_t)(frame - first));
     saved_regs("lw", first);
     adjust_sp((int32_t)first);
-    buf_puts(out, "\tret\n");
-    bytes += 4;
 }
 
 /* ---- allocated registers ---------------------------------------------- */
@@ -285,12 +285,20 @@ static void spill_slot(const char *op, int r, int slot, int scratch)
     mem_far(op, r, base, off, scratch);
 }
 
+static void compute(struct mins *i, int rd);
+
+static int next_save;                   /* first of m->saves not emitted yet */
+
 static int src(int r, int scratch)      /* physical register holding r */
 {
     if (r < 0)
         return R_ZERO;
     if (m->assign[r] >= 0)
         return m->assign[r];
+    if (m->again[r] >= 0) {
+        compute(&m->code[m->again[r]], scratch);
+        return scratch;
+    }
     if (m->spill[r] < 0)
         return R_ZERO;                  /* never defined */
     spill_slot("lw", scratch, m->spill[r], scratch);
@@ -306,6 +314,35 @@ static void finish(int r)               /* write a spilled result back */
 {
     if (m->assign[r] < 0 && m->spill[r] >= 0)
         spill_slot("sw", R_T5, m->spill[r], R_T6);
+    if (m->copy[r] >= 0)
+        spill_slot("sw", m->assign[r], m->copy[r], R_T6);
+}
+
+/* Caller-saved registers that keep their value across the call. */
+static void save_for_call(int call, int after)
+{
+    int k = next_save;
+
+    for (; k < m->nsaves && m->saves[k].call == call; k++)
+        if (after)
+            spill_slot("lw", m->saves[k].reg, m->saves[k].slot, m->saves[k].reg);
+        else if (m->saves[k].store)
+            spill_slot("sw", m->saves[k].reg, m->saves[k].slot, R_T6);
+    if (after)
+        next_save = k;
+}
+
+static void sym_access(const char *op, int val, int scratch, struct symbol *s, int32_t off)
+{
+    mnem("lui");
+    buf_fmt(out, "%s, %%hi(", rname[scratch]);
+    sym_ref(s, off);
+    buf_puts(out, ")\n");
+    mnem(op);
+    buf_fmt(out, "%s, %%lo(", rname[val]);
+    sym_ref(s, off);
+    buf_fmt(out, ")(%s)\n", rname[scratch]);
+    bytes += 8;
 }
 
 static void emit_mem(struct mins *i)
@@ -319,6 +356,15 @@ static void emit_mem(struct mins *i)
         rd = R_T5;                      /* scratch for the address */
     } else {
         val = rd = dst(i->rd);
+    }
+    if (i->mode == A_IMM && i->rs1 >= FIRST_VREG && m->again[i->rs1] >= 0) {
+        struct mins *a = &m->code[m->again[i->rs1]];
+        if (a->op == M_LA) {            /* the offset can join the address */
+            sym_access(op, val, rd, a->u.sym, (int32_t)((uint32_t)a->imm + (uint32_t)off));
+            if (!store)
+                finish(i->rd);
+            return;
+        }
     }
     switch (i->mode) {
     case A_IMM:
@@ -334,15 +380,7 @@ static void emit_mem(struct mins *i)
         bytes += 4;
         break;
     case A_SYM:
-        mnem("lui");
-        buf_fmt(out, "%s, %%hi(", rname[rd]);
-        sym_ref(i->u.sym, off);
-        buf_puts(out, ")\n");
-        mnem(op);
-        buf_fmt(out, "%s, %%lo(", rname[rd]);
-        sym_ref(i->u.sym, off);
-        buf_fmt(out, ")(%s)\n", rname[rd]);
-        bytes += 8;
+        sym_access(op, val, rd, i->u.sym, off);
         break;
     default:
         frame_ref(i->mode, i->slot, off, &base, &off);
@@ -353,17 +391,56 @@ static void emit_mem(struct mins *i)
         finish(i->rd);
 }
 
+/* Instructions without register operands, into a given register. */
+static void compute(struct mins *i, int rd)
+{
+    int base;
+    int32_t off;
+
+    switch (i->op) {
+    case M_LI:
+        li(rd, i->imm);
+        break;
+    case M_MV:                          /* from zero */
+        li(rd, 0);
+        break;
+    case M_LUI:
+        mnem("lui");
+        buf_fmt(out, "%s, %%hi(", rname[rd]);
+        sym_ref(i->u.sym, i->imm);
+        buf_puts(out, ")\n");
+        bytes += 4;
+        break;
+    case M_LA:
+        mnem("lui");
+        buf_fmt(out, "%s, %%hi(", rname[rd]);
+        sym_ref(i->u.sym, i->imm);
+        buf_puts(out, ")\n");
+        mnem("addi");
+        buf_fmt(out, "%s, %s, %%lo(", rname[rd], rname[rd]);
+        sym_ref(i->u.sym, i->imm);
+        buf_puts(out, ")\n");
+        bytes += 8;
+        break;
+    default:                            /* M_ADDI: address in the frame */
+        frame_ref(i->mode, i->slot, i->imm, &base, &off);
+        add_far(rd, base, off, rd == base ? R_T6 : rd);
+        break;
+    }
+}
+
 static void emit_ins(struct mins *i)
 {
     static const uint8_t inverse[] = {M_BNE, M_BEQ, M_BGE, M_BLT, M_BGEU, M_BLTU};
-    int rd, a, b, base;
-    int32_t off;
+    int rd, a, b;
 
+    if (i->rd >= FIRST_VREG && m->again[i->rd] >= 0)
+        return;                         /* computed where it is needed */
     switch (i->op) {
     case M_NOP:
         break;
     case M_ADD: case M_SUB: case M_SLL: case M_SLT: case M_SLTU: case M_XOR: case M_SRL: case M_SRA:
-    case M_OR: case M_AND: case M_MUL: case M_MULHU: case M_DIV: case M_DIVU: case M_REM:
+    case M_OR: case M_AND: case M_MUL: case M_MULHU: case M_MULH: case M_DIV: case M_DIVU: case M_REM:
     case M_REMU:
         a = src(i->rs1, R_T5);
         b = src(i->rs2, R_T6);
@@ -379,8 +456,7 @@ static void emit_ins(struct mins *i)
             else
                 rri("addi", rd, a, i->imm);
         } else {
-            frame_ref(i->mode, i->slot, i->imm, &base, &off);
-            add_far(rd, base, off, rd == base ? R_T6 : rd);
+            compute(i, rd);
         }
         finish(i->rd);
         break;
@@ -393,39 +469,25 @@ static void emit_ins(struct mins *i)
     case M_LB: case M_LBU: case M_LH: case M_LHU: case M_LW: case M_SB: case M_SH: case M_SW:
         emit_mem(i);
         break;
-    case M_LI:
-        li(dst(i->rd), i->imm);
-        finish(i->rd);
-        break;
-    case M_LUI:
-        mnem("lui");
-        buf_fmt(out, "%s, %%hi(", rname[dst(i->rd)]);
-        sym_ref(i->u.sym, i->imm);
-        buf_puts(out, ")\n");
-        bytes += 4;
-        finish(i->rd);
-        break;
-    case M_LA:
-        rd = dst(i->rd);
-        mnem("lui");
-        buf_fmt(out, "%s, %%hi(", rname[rd]);
-        sym_ref(i->u.sym, i->imm);
-        buf_puts(out, ")\n");
-        mnem("addi");
-        buf_fmt(out, "%s, %s, %%lo(", rname[rd], rname[rd]);
-        sym_ref(i->u.sym, i->imm);
-        buf_puts(out, ")\n");
-        bytes += 8;
+    case M_LI: case M_LUI: case M_LA:
+        compute(i, dst(i->rd));
         finish(i->rd);
         break;
     case M_MV:
+        if (m->assign[i->rd] < 0 && m->spill[i->rd] >= 0 && i->rs1 >= 0 && m->spill[i->rd] == m->spill[i->rs1])
+            break;                      /* one variable by now */
         if (m->assign[i->rd] < 0) {     /* straight to the spill slot */
             a = src(i->rs1, R_T5);
             if (m->spill[i->rd] >= 0)
                 spill_slot("sw", a, m->spill[i->rd], R_T6);
         } else {
             rd = m->assign[i->rd];
-            mv(rd, src(i->rs1, rd == R_SP ? R_T5 : rd));
+            a = src(i->rs1, rd == R_SP ? R_T5 : rd);
+            mv(rd, a);
+            if (m->copy[i->rd] >= 0 && a != rd)
+                finish(i->rd);
+            else if (m->copy[i->rd] >= 0 && m->copy[i->rs1] != m->copy[i->rd])
+                finish(i->rd);
         }
         break;
     case M_BEQ: case M_BNE: case M_BLT: case M_BGE: case M_BLTU: case M_BGEU:
@@ -448,6 +510,7 @@ static void emit_ins(struct mins *i)
         bytes += 12;
         break;
     case M_CALL:
+        save_for_call((int)(i - m->code), 0);
         if (i->u.sym) {
             mnem("call");
             buf_puts(out, i->u.sym->asmname);
@@ -458,9 +521,29 @@ static void emit_ins(struct mins *i)
             buf_fmt(out, "\tjalr\t%s\n", rname[a]);
             bytes += 4;
         }
+        save_for_call((int)(i - m->code), 1);
+        break;
+    case M_TAIL:
+        a = i->u.sym ? 0 : src(i->rs1, R_T5);
+        if (a == R_S0 || a == R_S1 || (a >= R_S2 && a <= R_S11)) {          /* the frame may take it away */
+            mv(R_T5, a);
+            a = R_T5;
+        }
+        leave_frame();
+        if (!i->u.sym) {
+            buf_fmt(out, "\tjr\t%s\n", rname[a]);
+            bytes += 4;
+        } else {
+            mnem("tail");
+            buf_puts(out, i->u.sym->asmname);
+            buf_putc(out, '\n');
+            bytes += 8;
+        }
         break;
     case M_RET:
-        epilogue();
+        leave_frame();
+        buf_puts(out, "\tret\n");
+        bytes += 4;
         break;
     case M_EBREAK:
         buf_puts(out, "\tebreak\n");
@@ -476,6 +559,7 @@ static void emit_body(const uint8_t *targeted)
     int b, i;
 
     bytes = 0;
+    next_save = 0;
     prologue();
     for (b = 0; b < m->nblocks; b++) {
         if (measuring)
@@ -710,14 +794,20 @@ void codegen(struct ir_func *f, struct buf *o)
 {
     static struct mfunc mf;
 
+    if (f->ssa)
+        optimize_late(f);
     legalize(f);
     ir_cfg(f, &bemem);
     if (opt_verify)
         ir_verify(f, "after legalisation");
+    if (f->ssa)
+        optimize_lowered(f);
     if (opt_dump > 1)
         ir_dump(f, o);
     isel(&mf, f);
     regalloc(&mf);
+    if (opt_level > 0)
+        postpass(&mf);
     emit_function(&mf, o);
     arena_reset(&bemem);
 }

@@ -391,6 +391,41 @@ __sys_openpty:
     j __syscall_tail
     .size __sys_openpty, . - __sys_openpty
 
+    .globl __sys_linkat
+    .type __sys_linkat, @function
+__sys_linkat:
+    li a7, SYS_linkat
+    j __syscall_tail
+    .size __sys_linkat, . - __sys_linkat
+
+    .globl __sys_fchmodat
+    .type __sys_fchmodat, @function
+__sys_fchmodat:
+    li a7, SYS_fchmodat
+    j __syscall_tail
+    .size __sys_fchmodat, . - __sys_fchmodat
+
+    .globl __sys_utimensat
+    .type __sys_utimensat, @function
+__sys_utimensat:
+    li a7, SYS_utimensat
+    j __syscall_tail
+    .size __sys_utimensat, . - __sys_utimensat
+
+    .globl __sys_statfs
+    .type __sys_statfs, @function
+__sys_statfs:
+    li a7, SYS_statfs
+    j __syscall_tail
+    .size __sys_statfs, . - __sys_statfs
+
+    .globl __sys_procinfo
+    .type __sys_procinfo, @function
+__sys_procinfo:
+    li a7, SYS_procinfo
+    j __syscall_tail
+    .size __sys_procinfo, . - __sys_procinfo
+
 /* results -4095..-1 are -errno */
 __syscall_tail:
     ecall
