@@ -1,5 +1,8 @@
 /* nld: static linker for ELF32 RISC-V objects and ar archives. */
+#define _POSIX_C_SOURCE 200809L /* chmod under a strict host compiler */
 #include "nld.h"
+
+#include <sys/stat.h>
 
 #include "../ar/arfmt.h"
 
@@ -230,6 +233,14 @@ static int write_output(const char *path, const struct layout *l, unsigned char 
     buf_add(&out, shdrs.p, shdrs.len);
 
     ok = write_file(path, out.p, out.len);
+    if (ok) {
+        /* a program: executable, also when an older file of that name was not */
+        struct stat st;
+        if (!stat(path, &st) && S_ISREG(st.st_mode) && chmod(path, 0755)) {
+            err("cannot make %s executable%s", path, "");
+            ok = 0;
+        }
+    }
     free(out.p);
     free(shdrs.p);
     free(shstr.p);
