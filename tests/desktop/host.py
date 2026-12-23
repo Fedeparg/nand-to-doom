@@ -72,7 +72,7 @@ def picture(name, w, h, rgb):
     gw, gh, want = img.read_png(path)
     if (w, h) != (gw, gh) or rgb != want:
         bad = sum(rgb[i:i + 3] != want[i:i + 3] for i in range(0, min(len(rgb), len(want)), 3))
-        out = os.path.join(tempfile.gettempdir(), f"n2d-{name}.png")
+        out = f"{HDIR}/bad-{name}.png"
         img.write_png(out, w, h, rgb)
         raise Failure(f"{name}: {bad} pixels differ from golden/{name}.png (got {out})")
 
