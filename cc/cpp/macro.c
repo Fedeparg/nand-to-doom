@@ -112,14 +112,14 @@ static int peek_lparen(void) {
     return file_peek_lparen();
 }
 
-void expand_list(const Tok *in, int n, TokVec *out) {
+/* Returns the white space left over at the end (after it, something vanished). */
+int expand_list(const Tok *in, int n, TokVec *out) {
     TokVec copy = {NULL, 0, 0};
-    int i, base, saved_flags = carry_flags, saved_break = carry_break;
+    int i, base, trail, saved_flags = carry_flags, saved_break = carry_break;
     Tok t;
 
     carry_flags = carry_break = 0;
-    for (i = 0; i < n; i++)
-        {
+    for (i = 0; i < n; i++) {
         Tok t1 = in[i];
         t1.flags &= (unsigned char)~TF_AFTERGONE;
         tv_push(&copy, t1);
@@ -134,11 +134,13 @@ void expand_list(const Tok *in, int n, TokVec *out) {
             break;
         tv_push(out, t);
     }
+    trail = carry_flags & (TF_SPACE | TF_BOL);
     carry_flags = saved_flags;
     carry_break = saved_break;
     while (nctx > base)
         pop_context();
     prescan_depth--;
+    return trail;
 }
 
 static Tok make_tok(int kind, Sym *s, const Tok *like) {
@@ -191,7 +193,7 @@ static void paste(TokVec *out, Tok right) {
     if (right.kind == TK_PLACEMARKER)
         return;
     if (left->kind == TK_PLACEMARKER) {
-        right.flags = left->flags;
+        right.flags = (unsigned char)(left->flags | (right.flags & TF_NOEXPAND));
         *left = right;
         return;
     }
@@ -213,6 +215,7 @@ static void paste(TokVec *out, Tok right) {
 typedef struct Arg {
     TokVec raw, expanded;
     int done;
+    int trail; /* white space after the last token of expanded */
 } Arg;
 
 static void append_raw(TokVec *out, const TokVec *arg, const Tok *like) {
@@ -224,7 +227,7 @@ static void append_raw(TokVec *out, const TokVec *arg, const Tok *like) {
     for (i = 0; i < arg->n; i++) {
         Tok t = arg->v[i];
         if (!i)
-            t.flags = like->flags;
+            t.flags = (unsigned char)(like->flags | (t.flags & TF_NOEXPAND));
         tv_push(out, t);
     }
 }
@@ -232,17 +235,29 @@ static void append_raw(TokVec *out, const TokVec *arg, const Tok *like) {
 static void append_expanded(TokVec *out, Arg *a, const Tok *like) {
     int i;
     if (!a->done) {
+        unsigned char first = a->raw.n ? a->raw.v[0].flags : 0;
         a->done = 1;
-        expand_list(a->raw.v, a->raw.n, &a->expanded);
+        if (a->raw.n) /* white space before an argument is not part of it */
+            a->raw.v[0].flags &= (unsigned char)~(TF_SPACE | TF_BOL);
+        a->trail = expand_list(a->raw.v, a->raw.n, &a->expanded);
+        if (a->raw.n) /* but ", ## __VA_ARGS__" inserts it as it was written */
+            a->raw.v[0].flags = first;
     }
     if (!a->expanded.n)
         tv_push(out, make_tok(TK_PLACEMARKER, like->s, like));
     for (i = 0; i < a->expanded.n; i++) {
         Tok t = a->expanded.v[i];
-        if (!i)
+        if (!i) {
+            /* "E x" with E empty starts with a space of its own */
+            int own = (t.flags & TF_AFTERGONE) && (t.flags & (TF_SPACE | TF_BOL));
             t.flags = (unsigned char)((t.flags & TF_NOEXPAND) | (like->flags & TF_SPACE) |
-                                      /* "E x" with E empty starts with a space */
-                                      (t.flags & TF_AFTERGONE ? t.flags & TF_SPACE : 0));
+                                      (own ? TF_SPACE | TF_AFTERGONE : 0));
+        }
+        tv_push(out, t);
+    }
+    if (a->trail) {
+        Tok t = make_tok(TK_PLACEMARKER, like->s, like);
+        t.flags = TF_SPACE;
         tv_push(out, t);
     }
 }
@@ -250,7 +265,7 @@ static void append_expanded(TokVec *out, Arg *a, const Tok *like) {
 /* Push the replacement of m. va_given: the variable arguments were present. */
 static void substitute(Macro *m, Arg *args, int va_given, const Tok *name) {
     TokVec out = {NULL, 0, 0};
-    int i, n, space = 0;
+    int i, n, own, space = 0;
 
     for (i = 0; i < m->nbody; i++) {
         const Tok *t = &m->body[i];
@@ -302,14 +317,15 @@ static void substitute(Macro *m, Arg *args, int va_given, const Tok *name) {
             space |= t.flags & TF_SPACE;
             continue;
         }
+        own = i || (t.flags & TF_AFTERGONE);
         t.line = name->line;
         t.flags &= (unsigned char)~(TF_FILE | TF_BOL | TF_AFTERGONE);
         t.flags |= TF_REPLACED;
         if (!n)
             t.flags = (unsigned char)((t.flags & (TF_NOEXPAND | TF_REPLACED)) |
-                                      /* its own space counts after an empty argument */
-                                      (i ? t.flags & TF_SPACE : 0) |
-                                      (name->flags & (TF_SPACE | TF_BOL)));
+                                      /* its own space counts after something empty */
+                                      (own ? t.flags & TF_SPACE : 0) |
+                                      (name->flags & (TF_SPACE | TF_BOL | TF_AFTERGONE)));
         t.flags |= (unsigned char)space;
         space = 0;
         out.v[n++] = t;

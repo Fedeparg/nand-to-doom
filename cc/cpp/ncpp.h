@@ -124,7 +124,7 @@ int macro_stack_pragma(const Tok *t, int n);
 void macro_builtin(const char *name, int builtin);
 void next_expanded(Tok *t);
 /* Fully macro expand a token list in isolation. */
-void expand_list(const Tok *in, int n, TokVec *out);
+int expand_list(const Tok *in, int n, TokVec *out);
 int is_punct(const Tok *t, const char *p);
 int is_hash(const Tok *t);
 
