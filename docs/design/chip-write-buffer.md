@@ -27,7 +27,7 @@ Each number below is marked with its source.
 
 - **[chip]** measured with `n2d-chip --stats`, runs of a few seconds. The machine was busy: speeds vary by ±10 %, cycle counts do not.
 - **[model]** a trace-driven model: the emulator runs the real system, and a C program adds up the cost of every retired
-  instruction from the tables below, with the chip's own TLBs and caches simulated. It is a scratch tool and is not in the repository.
+  instruction from the tables below, with the chip's own TLBs and caches simulated: `rtl/design/cpi-model.c`.
   It agrees with the circuit:
 
   | first instructions of the demo image's boot | circuit | model |
@@ -35,15 +35,15 @@ Each number below is marked with its source.
   | latency 0, 4,697,037 instructions | 6,665,798 cycles without idle time | 6,665,635 |
   | latency 10, 2,815,695 instructions | 6,000,000 cycles | 6,000,759 (305 instructions more) |
 
-- **[scratch]** measured on modified copies of `rtl/` outside the repository, selected with `N2D_RTL`.
+- **[scratch]** measured on modified copies of `rtl/`: the patches in `rtl/design`, whose README says how to use them.
 - **[RTL]** read from the state machines.
 
 Two windows are used. *Boot*: ROM, disk, kernel and shell prompt, 4.70 M instructions. *Doom*: 12 M instructions of
 `doom -timedemo demo1` from the 60th frame on. A second one from the 250th frame gives nearly the same (CPI 1.706 at latency 0,
 3.199 at 10). The window behind the team's 1.583 is not recorded; at latency 0 it lies between these two, at latency 10 neither comes near it.
 
-`--stats` divides all cycles by retired instructions. A cycle spent idle in WFI counts, so a run that waits at a prompt
-shows a CPI that says nothing about the core: 12 M cycles of boot print 2.555, of which 5.33 M cycles are idle; without them it is 1.419.
+When this was measured `--stats` divided all cycles by retired instructions. A cycle spent idle in WFI counted, so a run that waited at a prompt
+showed a CPI that said nothing about the core: 12 M cycles of boot printed 2.555, of which 5.33 M cycles were idle; without them it is 1.419, which is what `--stats` prints now.
 
 ### Cost of each instruction [RTL]
 
@@ -338,8 +338,16 @@ at most one per cycle. The trace port, being registered, can still show the valu
 
 ## 5. Verification
 
-What exists helps less than it seems: of the programs in `make check` only `hello` and `devices` run with caches. The random programs and `directed/code.S`
-(self-modifying code, changed PTEs) run there with L = 0. In `make test`, a fifth of riscv-tests and a quarter of the torture programs run with L > 0.
+**Done since this was written**: the comparison of memories at the end of a run (it already understands `ram.pending`),
+two of the assertions and the exit status, `emu-diff-quick` with latency 7 and the equivalence of the machine with caches in
+`make check`, all of `emu-diff` with latency 1 and 30 in `make test`, and `rtl/tests/seeded.py`, which repeats the seeded bugs
+of section 3 on today's design. Still to do with the buffer: the module test, `wbuf.S` and the additions to the torture generator.
+One thing to change then: a run cut by its budget is compared only in a cycle with `ram.pending` = 0, and a loop that does
+nothing but store may never have one. The comparison must then apply the entries of the buffer itself.
+The rest of this section describes the state before that.
+
+What existed helped less than it seems: of the programs in `make check` only `hello` and `devices` ran with caches. The random programs and `directed/code.S`
+(self-modifying code, changed PTEs) ran there with L = 0. In `make test`, a fifth of riscv-tests and a quarter of the torture programs ran with L > 0.
 
 **Against a model** (`crates/chip-tb/tests/modules.rs`), the main defence: `main_memory_against_a_model`. Random requests that respect
 `ready`, on 6 lines of which 3 share a cache index, all byte enables, fetches and loads mixed, with random gaps. Every read is compared with an array;
@@ -380,9 +388,9 @@ one word of the `ABUSE_EXEC` pages with one of two valid instructions, then `fen
 
 Each step is a commit or a few, and ends with `make -C rtl check` green.
 
-1. **Measure.** `n2d-chip --stats` prints idle cycles apart and cycles per state (reading `core.state` when asked). The breakdown of section 1 becomes a command, and 1.583 gets a window.
+1. **Measure.** `n2d-chip --stats` prints idle cycles apart (done) and cycles per state (reading `core.state` when asked). The breakdown of section 1 becomes a command, and 1.583 gets a window.
 2. **TLB 64 + 64.** `TLB_BITS = 6` in `core/mmu.nhdl`; valid bits as two vectors of 64, the most a signal can index. Update README and the sentence in MACHINE.md §8. Full `emu-diff` and `torture`. `STEP = 4` in the divider. Then one Doom run on the circuit to confirm the −0.234, which today is only modelled, and the work per instruction, which is only estimated.
-3. **Memory comparison at halt, assertions in the exit status, L > 0 in `make check`.** No RTL. Finds what exists before anything is added.
+3. **Memory comparison at halt, assertions in the exit status, L > 0 in `make check`.** Done. No RTL but two assertions. Finds what exists before anything is added.
 4. **Write buffer** in `MainMemory`, parameter `WBUF = 4`: first the module test, seen to fail with the seeded bugs; then the RTL, `wbuf.S`, `burst` and `patch` in the generator. Correct the sentence about stores in README.
 5. **Store port**, both latencies in one core: split TLB, `WritePort` in `defs.nhdl`, second lookup in the caches. Directed tests for the store to the next instruction and for `PUSH` on the tick that consumes.
 6. Then decide, with the numbers of step 1, on one-cycle loads (own design first). Line bursts only if the slow machine becomes a goal.

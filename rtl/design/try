@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# try PATCH            unpacks the chip as of $base with rtl/design/PATCH.patch into build/rtl/design/PATCH and prints
+#                      the directory for N2D_RTL. `try today`: without a patch.
+set -euo pipefail
+base=3f9617c
+top=$(realpath "$(dirname "$0")/../..")
+name=${1:?usage: try PATCH, one of: today $(cd "$top/rtl/design" && ls ./*.patch | sed 's,^\./,,; s,\.patch$,,' | xargs)}
+out=$top/build/rtl/design/$name
+rm -rf "$out"
+mkdir -p "$out"
+git -C "$top" archive "$base" rtl contracts | tar -x -C "$out"
+if [ "$name" != today ]; then
+    patch -s -d "$out" -p1 <"$top/rtl/design/$name.patch"
+fi
+echo "$out/rtl"

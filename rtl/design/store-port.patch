@@ -1,0 +1,243 @@
+--- a/rtl/core/core.nhdl
++++ b/rtl/core/core.nhdl
+@@ -54,6 +54,7 @@
+ 
+ module Core<RAM_SIZE: nat = 0x0800_0000>(
+   port bus: MemBus,
++  port st: WritePort,
+   port trace: TracePort,
+   in mtime: bits<64>,
+   out tick: bit,             // mtime advances at the end of this cycle
+@@ -149,19 +150,32 @@
+   // ================================================================ address translation
+   // One translation per cycle: the data address if this cycle issues a data access, else the next fetch.
+   let for_data = (in_exec && is_data) || state == State.DataReq;
+-  let va = if for_data { address } else if state == State.Fetch { pc } else { next_pc };
++  let f_va = if state == State.Fetch { pc } else { next_pc };
++  let d_va = if for_data { address } else { 0 };
++  let va = if for_data { address } else { f_va };
+   let va_access = if for_data { access } else { Access.Fetch };
+-  let va_prv = if for_data && status.mprv { status.mpp } else { prv };
+-  let translated = csr.paging && va_prv != PRV_M;
+-
+-  inst tlb = Tlb(va: va, fetch: !for_data);
+-  let mapped = !translated || (tlb.hit && leaf_permits(tlb.leaf, va_access, va_prv == PRV_U, status.sum, status.mxr));
+-  let pa: bits<34> = if translated { tlb.leaf.ppn ++ va[11:0] } else { 0b00 ++ va };
+-  let attr = pma(pa, va_access, if for_data { size } else { 2 }, is_amo, RAM_SIZE);
++  let d_prv = if status.mprv { status.mpp } else { prv };
++  let f_translated = csr.paging && prv != PRV_M;
++  let d_translated = csr.paging && d_prv != PRV_M;
++
++  inst itlb = TlbHalf(va: f_va);
++  inst dtlb = TlbHalf(va: d_va);
++  let f_mapped = !f_translated || (itlb.hit && leaf_permits(itlb.leaf, Access.Fetch, prv == PRV_U, status.sum, status.mxr));
++  let d_mapped = !d_translated || (dtlb.hit && leaf_permits(dtlb.leaf, access, d_prv == PRV_U, status.sum, status.mxr));
++  let f_pa: bits<34> = if f_translated { itlb.leaf.ppn ++ f_va[11:0] } else { 0b00 ++ f_va };
++  let d_pa: bits<34> = if d_translated { dtlb.leaf.ppn ++ d_va[11:0] } else { 0b00 ++ d_va };
++  let f_attr = pma(f_pa, Access.Fetch, 2, 0, RAM_SIZE);
++  let d_attr = pma(d_pa, access, size, is_amo, RAM_SIZE);
++  let f_reachable = f_mapped && f_attr.ok;
++  let mapped = if for_data { d_mapped } else { f_mapped };
++  let pa = if for_data { d_pa } else { f_pa };
++  let attr = if for_data { d_attr } else { f_attr };
+   let reachable = mapped && attr.ok;
+ 
+   // ================================================================ data access
+-  let data_go = (executing && is_data && !fault) || (state == State.DataReq && bus.ready);
++  // A store to memory is done in its Exec cycle: it cannot fault any more and nothing answers.
++  let store_now = executing && d.kind == Kind.Store && !fault && reachable && attr.is_mem;
++  let data_go = (executing && is_data && !fault && !store_now) || (state == State.DataReq && bus.ready);
+   reg reserved: bit = 0;
+   reg reserved_addr: bits<30> = 0;
+   let sc_ok = reserved && reserved_addr == pa[31:2];
+@@ -192,9 +206,10 @@
+   let serial = d.kind == Kind.Csr || d.kind == Kind.Mret || d.kind == Kind.Sret || d.kind == Kind.Wfi
+     || (d.kind == Kind.Fence && d.sfence);
+   let access_done = mem_done && !amo_first;
+-  let may_chain = (exec_ok && simple) || access_done || mul_done;
++  let may_chain = (exec_ok && simple) || access_done || mul_done || store_now;
+   let retire = may_chain || (exec_ok && serial) || sc_fail;
+-  let chain = may_chain && reachable;
++  // The next instruction must not be read in the cycle in which it is written.
++  let chain = may_chain && f_reachable && !(store_now && d_pa[31:2] == f_pa[31:2]);
+ 
+   let result = match d.kind {
+     Kind.Jal | Kind.Jalr => pc4,
+@@ -239,17 +254,22 @@
+   let pte_ok = pte[0] && !(pte[2] && !pte[1]) && (if pte_leaf { leaf_ok } else { !walk_leaf_level && (pte & 0xd0) == 0 });
+   let pte_ready = state == State.WalkWait && bus.ready;
+ 
+-  tlb.fill = pte_ready && pte_ok && pte_leaf;
+-  tlb.fill_va = walk_va;
+-  tlb.fill_fetch = !walk_data;
+-  tlb.fill_leaf = leaf;
+-  tlb.flush = exec_ok && ((d.kind == Kind.Fence && d.sfence) || (d.kind == Kind.Csr && insn[31:20] == 0x180));
++  let fill = pte_ready && pte_ok && pte_leaf;
++  itlb.fill = fill && !walk_data;
++  dtlb.fill = fill && walk_data;
++  itlb.fill_va = walk_va;
++  dtlb.fill_va = walk_va;
++  itlb.fill_leaf = leaf;
++  dtlb.fill_leaf = leaf;
++  itlb.flush = flush;
++  dtlb.flush = flush;
++  let flush = exec_ok && ((d.kind == Kind.Fence && d.sfence) || (d.kind == Kind.Csr && insn[31:20] == 0x180));
+ 
+   // ================================================================ bus
+   logic {
+     bus.valid = 0;
+     bus.fetch = 0;
+-    bus.addr = pa[31:0];
++    bus.addr = if store_now { f_pa[31:0] } else { pa[31:0] };
+     bus.write = 0;
+     bus.be = 0b1111;
+     bus.wdata = match size { 0 => rep(rs2[7:0], 4), 1 => rep(rs2[15:0], 2), _ => rs2 };
+@@ -261,7 +281,7 @@
+       bus.addr = amo_addr;
+       bus.write = 1;
+       bus.wdata = amo.y;
+-    } else if for_data {
++    } else if for_data && !store_now {
+       bus.valid = data_issue;
+       bus.write = data_write;
+       bus.be = match size { 0 => 0b0001 << address[1:0], 1 => 0b0011 << address[1:0], _ => 0b1111 };
+@@ -271,6 +291,11 @@
+     }
+   }
+ 
++  st.valid = store_now;
++  st.addr = if store_now { d_pa[31:0] } else { 0 };
++  st.be = match size { 0 => 0b0001 << address[1:0], 1 => 0b0011 << address[1:0], _ => 0b1111 };
++  st.wdata = if store_now { bus.wdata } else { 0 };
++
+   // ================================================================ traps
+   reg trap_cause: bits<32> = 0;
+   reg trap_tval: bits<32> = 0;
+--- a/rtl/core/mmu.nhdl
++++ b/rtl/core/mmu.nhdl
+@@ -45,26 +45,21 @@
+ // one page at a time). Only usable leaves are entered, and permissions are checked at every lookup.
+ struct TlbEntry { tag: bits<16>, leaf: Leaf }
+ 
+-module Tlb(
+-  in va: bits<32>, in fetch: bit, out hit: bit, out leaf: Leaf,
+-  in fill: bit, in fill_va: bits<32>, in fill_fetch: bit, in fill_leaf: Leaf,
+-  in flush: bit,
++module TlbHalf(
++  in va: bits<32>, out hit: bit, out leaf: Leaf,
++  in fill: bit, in fill_va: bits<32>, in fill_leaf: Leaf, in flush: bit,
+ ) {
+-  mem entries: [TlbEntry; 32];
+-  reg valid: bits<32> = 0;
+-
+-  let index = fetch ++ va[15:12];
+-  let e = entries[index];
+-  hit = valid[index] && e.tag == va[31:16];
++  mem entries: [TlbEntry; 16];
++  reg valid: bits<16> = 0;
++  let e = entries[va[15:12]];
++  hit = valid[va[15:12]] && e.tag == va[31:16];
+   leaf = e.leaf;
+-
+-  let fill_index = fill_fetch ++ fill_va[15:12];
+   logic {
+     if flush {
+       valid <- 0;
+     } else if fill {
+-      entries[fill_index] <- TlbEntry(tag: fill_va[31:16], leaf: fill_leaf);
+-      valid[fill_index] <- 1;
++      entries[fill_va[15:12]] <- TlbEntry(tag: fill_va[31:16], leaf: fill_leaf);
++      valid[fill_va[15:12]] <- 1;
+     }
+   }
+ }
+--- a/rtl/defs.nhdl
++++ b/rtl/defs.nhdl
+@@ -68,6 +68,14 @@
+   in  rdata: bits<32>,
+ }
+ 
++// Stores to RAM and framebuffer leave through a port of their own, next to the fetch of the next instruction.
++bundle WritePort {
++  out valid: bit,
++  out addr:  bits<32>,
++  out be:    bits<4>,
++  out wdata: bits<32>,
++}
++
+ // Register access to a device: word address inside the device window. `read`/`write` are one-cycle strobes;
+ // `rdata` is combinational and sampled at the end of the cycle.
+ bundle RegPort<AW: nat = 12> {
+--- a/rtl/machine.nhdl
++++ b/rtl/machine.nhdl
+@@ -97,6 +97,14 @@
+   ram.be = core.bus.be;
+   ram.addr = trunc(a[30:2]);
+   ram.wdata = core.bus.wdata;
++  ram.st = core.st.valid && core.st.addr[31];
++  ram.st_be = core.st.be;
++  ram.st_addr = trunc(core.st.addr[30:2]);
++  ram.st_data = core.st.wdata;
++  fbmem.st = core.st.valid && !core.st.addr[31];
++  fbmem.st_be = core.st.be;
++  fbmem.st_addr = core.st.addr[21:2];
++  fbmem.st_data = core.st.wdata;
+   rom.en = rd && sel == Sel.Rom;
+   rom.addr = trunc(a[16:2] - 0x400);
+   fbmem.en = core.bus.valid && sel == Sel.Fb;
+--- a/rtl/soc/memory.nhdl
++++ b/rtl/soc/memory.nhdl
+@@ -4,18 +4,18 @@
+ 
+ // Word-wide synchronous memory with byte enables.
+ module MemMacro<WORDS: nat = 1024>(
++  in st: bit, in st_be: bits<4>, in st_addr: bits<clog2(WORDS)>, in st_data: bits<32>,
+   in en: bit, in write: bit, in be: bits<4>, in addr: bits<clog2(WORDS)>, in wdata: bits<32>, out reg rdata: bits<32>,
+ ) {
+   mem words: [bits<32>; WORDS];
+   logic {
+-    if en {
+-      if write {
+-        for i in 0..4 { if be[i] { words[addr][8 * i +: 8] <- wdata[8 * i +: 8]; } }
+-      } else {
+-        rdata <- words[addr];
+-      }
+-    }
++    if w_en { for i in 0..4 { if w_be[i] { words[w_addr][8 * i +: 8] <- w_data[8 * i +: 8]; } } }
++    if en && !write { rdata <- words[addr]; }
+   }
++  let w_en = st || (en && write);
++  let w_addr = if st { st_addr } else { addr };
++  let w_be = if st { st_be } else { be };
++  let w_data = if st { st_data } else { wdata };
+ }
+ 
+ module Rom(in en: bit, in addr: bits<14>, out reg rdata: bits<32>) {
+@@ -60,20 +60,20 @@
+ // FENCE.I has nothing to do.
+ module MainMemory<WORDS: nat = 1024, LATENCY: nat = 0, LINES: nat = 64>(
+   in en: bit, in fetch: bit, in write: bit, in be: bits<4>, in addr: bits<clog2(WORDS)>, in wdata: bits<32>,
++  in st: bit, in st_be: bits<4>, in st_addr: bits<clog2(WORDS)>, in st_data: bits<32>,
+   out rdata: bits<32>, out ready: bit,
+ ) {
+   mem words: [bits<32>; WORDS];
+ 
+   if LATENCY == 0 {
+     reg q: bits<32> = 0;
++    let w_en = st || (en && write);
++    let w_addr = if st { st_addr } else { addr };
++    let w_be = if st { st_be } else { be };
++    let w_data = if st { st_data } else { wdata };
+     logic {
+-      if en {
+-        if write {
+-          for i in 0..4 { if be[i] { words[addr][8 * i +: 8] <- wdata[8 * i +: 8]; } }
+-        } else {
+-          q <- words[addr];
+-        }
+-      }
++      if w_en { for i in 0..4 { if w_be[i] { words[w_addr][8 * i +: 8] <- w_data[8 * i +: 8]; } } }
++      if en && !write { q <- words[addr]; }
+     }
+     rdata = q;
+     ready = 1;

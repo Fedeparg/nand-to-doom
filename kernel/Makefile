@@ -1,45 +1,46 @@
 # Kernel build and tests.
 #   all    kernel.elf (interactive shell), the two test kernels, kernel-crash.elf (the only
 #          one that /dev/kstat can ask to panic, for the tests of those paths), rom.bin
-#   check  socket.c on the host; QEMU: boot, quick in-system suite, terminal, shell; then, if our emulator
-#          is built (EMU=), the same suite plus devices, ROM and disk on it
-#   test   check, plus the full suite, the panic paths, and all of it built with -O0
-# On a host without the cross toolchain every target runs itself in the container
+#   check  socket.c on the host; boot, quick in-system suite, terminal, shell; then the same suite
+#          plus devices, ROM and disk on our emulator (EMU=, which has to be built)
+#   test   check, plus the full suite, the panic paths, and all of it at other -O levels
+#   qemu-check  check's first part on QEMU, whatever the toolchain
+# TOOLCHAIN=gnu runs the first part of the tests on QEMU, TOOLCHAIN=n2d on our emulator.
+# On a host without the cross toolchain, TOOLCHAIN=gnu runs itself in the container
 # (tools/dk); long runs are the caller's to wrap in tools/heavy.
-# Toolchain: CC= AS= LD= (GNU by default: a bootstrap crutch).
+# Finer than TOOLCHAIN= (mk/toolchain.mk): CC= AS= (a driver) LD= NM=.
 TOP := ..
-CROSS ?= riscv64-unknown-elf-
+include ../mk/toolchain.mk
 .DEFAULT_GOAL := all
-.PHONY: all check test clean mini rom check-n2d
+.PHONY: all check test clean mini rom check-n2d qemu-check
 
-ifeq ($(shell command -v $(CROSS)gcc),)
-
-EMU ?= $(TOP)/target/release/n2d-emu
-all clean:
-	$(TOP)/tools/dk make -j3 -C $(CURDIR) $(filter-out EMU=%,$(MAKEOVERRIDES)) $@
-check test:
-	$(TOP)/tools/dk make -j3 -C $(CURDIR) $(filter-out EMU=%,$(MAKEOVERRIDES)) $@
-	@$(MAKE) --no-print-directory check-n2d
 # The emulator is a host binary, so this part runs outside the container.
 check-n2d:
 ifeq ($(wildcard $(EMU)),)
-	@echo "SKIP n2d tests: no emulator at $(EMU)"
+	@echo "kernel tests: no emulator at $(EMU): cargo build --release -p n2d-emu" >&2; exit 1
 else
 	$(if $(wildcard $(TOP)/fs/Makefile),$(MAKE) -C $(TOP)/fs all)
-	N2D_EMU=$(EMU) python3 $(TOP)/tests/kernel/run.py --n2d $(TOP)/build/target
-	N2D_EMU=$(EMU) python3 $(TOP)/tests/kernel/net.py --gateway --host $(TOP)/build/target
+	N2D_EMU=$(EMU) python3 $(TOP)/tests/kernel/run.py --n2d $(TDIR)
+	N2D_EMU=$(EMU) python3 $(TOP)/tests/kernel/net.py --gateway --host $(TDIR)
 endif
 
+ifneq ($(TC_CONTAINER),)
+
+all clean qemu-check:
+	$(TOP)/tools/dk make -j3 -C $(CURDIR) $(filter-out EMU=%,$(MAKEOVERRIDES)) TOOLCHAIN=gnu $@
+check test:
+	$(TOP)/tools/dk make -j3 -C $(CURDIR) $(filter-out EMU=%,$(MAKEOVERRIDES)) TOOLCHAIN=gnu $@
+	@$(MAKE) --no-print-directory check-n2d
+
 else
-CC := $(if $(filter default,$(origin CC)),$(CROSS)gcc,$(CC))
+CC := $(if $(filter default,$(origin CC)),$(TC_CC),$(CC))
 AS := $(if $(filter default,$(origin AS)),$(CC),$(AS))
-LD := $(if $(filter default,$(origin LD)),$(CROSS)ld,$(LD))
-NM ?= $(CROSS)nm
-HOSTCC ?= gcc
-OPT ?= -O2
-OUT ?= $(TOP)/build/target
+LD := $(if $(filter default,$(origin LD)),$(TC_LD),$(LD))
+NM ?= $(TC_NM)
+OPT ?= $(or $(TC_OPT),-O2)
+OUT ?= $(TDIR)
 KOUT := $(OUT)/kernel
-HOUT ?= $(TOP)/build/host/bin
+HOUT ?= $(TC_HBIN)
 ARCHFLAGS ?= -march=rv32ima_zicsr_zifencei -mabi=ilp32 -mno-relax -msmall-data-limit=0 -fno-reorder-functions
 CFLAGS := $(ARCHFLAGS) -std=c99 -pedantic -Wall -Wextra -Werror -ffreestanding -nostdlib -nostdinc -fno-builtin $(OPT) -I$(TOP)/include
 # GNU ld: -n keeps the ELF headers out of the first segment, which would start
@@ -49,7 +50,8 @@ ifneq ($(findstring $(CROSS),$(LD)),)
 LDFLAGS ?= -m elf32lriscv -n --no-warn-rwx-segments '--defsym=__text_start=ADDR(.text)' \
 	'--defsym=__rodata_start=ADDR(.rodata)' '--defsym=__data_start=ADDR(.data)'
 endif
-HOSTCFLAGS := -std=c99 -pedantic -Wall -Wextra -Werror -O2 -I$(TOP)/include
+# static: the container and the host run each other's
+HOSTCFLAGS := -std=c99 -pedantic -Wall -Wextra -Werror -O2 -static -I$(TOP)/include
 
 # entry.S must stay first: execution starts at the first byte of .text.
 SRCS := entry.S trap.S switch.S csr.S uaccess.S string.S varargs.S tramp.S \
@@ -91,58 +93,80 @@ mini:
 
 $(KOUT) $(HOUT):
 	mkdir -p $@
-$(KOUT)/%_s.o: %.S layout.h | $(KOUT)
+$(KOUT)/%_s.o: %.S layout.h $(TC_DEPS) | $(KOUT)
 	$(AS) $(ARCHFLAGS) -I$(TOP)/include -c $< -o $@
-$(KOUT)/%.o: %.c $(HDRS) | $(KOUT)
+$(KOUT)/%.o: %.c $(HDRS) $(TC_DEPS) | $(KOUT)
 	$(CC) $(CFLAGS) -c $< -o $@
-$(KOUT)/n2fs_glue.o: n2fs_glue.c $(HDRS) $(wildcard $(FSDIR)/*.h) | $(KOUT)
+$(KOUT)/crash.o: crash/crash.c $(HDRS) $(TC_DEPS) | $(KOUT)
+	$(CC) $(CFLAGS) -c $< -o $@
+$(KOUT)/n2fs_glue.o: n2fs_glue.c $(HDRS) $(wildcard $(FSDIR)/*.h) $(TC_DEPS) | $(KOUT)
 	$(CC) $(CFLAGS) $(FSINC) -c $< -o $@
-$(KOUT)/fs_%.o: $(FSDIR)/%.c $(wildcard $(FSDIR)/*.h) | $(KOUT)
+$(KOUT)/fs_%.o: $(FSDIR)/%.c $(wildcard $(FSDIR)/*.h) $(TC_DEPS) | $(KOUT)
 	$(CC) $(CFLAGS) $(FSINC) -c $< -o $@
-$(KOUT)/n2net_glue.o: n2net_glue.c $(HDRS) $(wildcard $(NETDIR)/*.h) | $(KOUT)
+$(KOUT)/n2net_glue.o: n2net_glue.c $(HDRS) $(wildcard $(NETDIR)/*.h) $(TC_DEPS) | $(KOUT)
 	$(CC) $(CFLAGS) $(NETINC) -c $< -o $@
-$(KOUT)/net_%.o: $(NETDIR)/%.c $(wildcard $(NETDIR)/*.h) | $(KOUT)
+$(KOUT)/net_%.o: $(NETDIR)/%.c $(wildcard $(NETDIR)/*.h) $(TC_DEPS) | $(KOUT)
 	$(CC) $(CFLAGS) $(NETINC) -c $< -o $@
-$(KOUT)/rt_%.o: $(TOP)/libc/rt/%.c | $(KOUT)
+$(KOUT)/rt_%.o: $(TOP)/libc/rt/%.c $(TC_DEPS) | $(KOUT)
 	$(CC) $(CFLAGS) -c $< -o $@
 $(HOUT)/%: tools/%.c | $(HOUT)
 	$(HOSTCC) $(HOSTCFLAGS) $< -o $@
 
-# socket.c on the host, over a made-up stack
-$(HOUT)/sockrecv: $(TOP)/tests/kernel/sockrecv.c socket.c $(HDRS) | $(HOUT)
-	$(HOSTCC) $(HOSTCFLAGS) -g -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+# socket.c on the host, over a made-up stack. The sanitizers cannot be linked statically, so it stays
+# with the objects of one toolchain: the container and the host do not run each other's.
+$(KOUT)/sockrecv: $(TOP)/tests/kernel/sockrecv.c socket.c $(HDRS) | $(KOUT)
+	$(HOSTCC) $(filter-out -static,$(HOSTCFLAGS)) -g -fsanitize=address,undefined -fno-sanitize-recover=undefined \
 		-ffreestanding -Wno-int-to-pointer-cast $< -o $@
 
 $(KOUT)/initrd-shell.s: $(HOUT)/mkinitrd mini $(wildcard initrd/*)
 	$(HOUT)/mkinitrd -s -o $@ $(TREE)
 $(KOUT)/initrd-%.s: $(HOUT)/mkinitrd mini $(wildcard initrd/*)
 	$(HOUT)/mkinitrd -s -o $@ $(TREE) etc/autorun=initrd/autorun-$*
-$(KOUT)/initrd-%.o: $(KOUT)/initrd-%.s
+$(KOUT)/initrd-%.o: $(KOUT)/initrd-%.s $(TC_DEPS)
 	$(AS) $(ARCHFLAGS) -c $< -o $@
 
 define link
-	$(LD) $(LDFLAGS) -Ttext=0x80000000 -e _start -o $@ $^
+	$(LD) $(LDFLAGS) -Ttext=0x80000000 -e _start -o $@ $(filter %.o,$^)
 	@$(NM) $@ | grep -q '^80000000 T _start$$' || { echo "$@: _start is not first"; rm -f $@; exit 1; }
 endef
-$(OUT)/kernel.elf: $(OBJS) $(KOUT)/initrd-shell.o
+$(OUT)/kernel.elf: $(OBJS) $(KOUT)/initrd-shell.o $(TC_DEPS)
 	$(link)
-$(OUT)/kernel-%.elf: $(OBJS) $(KOUT)/initrd-%.o
+$(OUT)/kernel-%.elf: $(OBJS) $(KOUT)/initrd-%.o $(TC_DEPS)
 	$(link)
 # The shell again, in a kernel that crashes when /dev/kstat is told to.
-$(OUT)/kernel-crash.elf: $(filter-out $(KOUT)/crash_none.o,$(OBJS)) $(KOUT)/crash.o $(KOUT)/initrd-shell.o
+$(OUT)/kernel-crash.elf: $(filter-out $(KOUT)/crash_none.o,$(OBJS)) $(KOUT)/crash.o $(KOUT)/initrd-shell.o $(TC_DEPS)
 	$(link)
 .SECONDARY:
 
 RUN := python3 $(TOP)/tests/kernel/run.py
-check: all $(HOUT)/sockrecv
-	$(HOUT)/sockrecv
+RUNNET := python3 $(TOP)/tests/kernel/net.py
+LEVELS := -O0
+ifeq ($(TOOLCHAIN),n2d)
+LEVELS := $(TC_LEVELS)
+# the same tests, booted on our emulator instead of QEMU
+check test: export N2D_MACHINE := $(TC_MACHINE) {kernel}
+check: check-n2d
+check-n2d: check-boot
+qemu-check: all
+	$(TOP)/tools/dk $(RUN) --boot --quick --tty --shell --fuzz $(OUT)
+	$(TOP)/tools/dk $(RUNNET) --local $(OUT)
+else
+qemu-check: check-boot
+endif
+.PHONY: check-boot check-sockrecv
+check-sockrecv: $(KOUT)/sockrecv
+	$(KOUT)/sockrecv
+check-boot: all
 	$(RUN) --boot --quick --tty --shell --fuzz $(OUT)
-	python3 $(TOP)/tests/kernel/net.py --local $(OUT)
+	$(RUNNET) --local $(OUT)
+check: check-sockrecv check-boot
 test: check
 	$(RUN) --full --panic --fuzz-long $(OUT)
-	$(MAKE) OPT=-O0 OUT=$(OUT)/o0 $(OUT)/o0/kernel.elf $(OUT)/o0/kernel-full.elf
-	$(RUN) --boot --full --tty --shell $(OUT)/o0
+	for o in $(LEVELS); do \
+		$(MAKE) OPT=$$o OUT=$(OUT)/o$${o#-O} $(OUT)/o$${o#-O}/kernel.elf $(OUT)/o$${o#-O}/kernel-full.elf && \
+		$(RUN) --boot --full --tty --shell $(OUT)/o$${o#-O} || exit 1; \
+	done
 clean:
-	rm -rf $(KOUT) $(MINI) $(OUT)/kernel*.elf $(OUT)/o0
+	rm -rf $(KOUT) $(MINI) $(OUT)/kernel*.elf $(OUT)/o[012]
 
 endif

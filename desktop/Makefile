@@ -1,17 +1,17 @@
 # The desktop: window server, toolkit and programs (docs/PROTOCOL.md).
 #
-#   all      cross-build against our libc and install into $(ROOTFS) = build/target/root
+#   all      cross-build against our libc and install into $(ROOTFS) = $(TDIR)/root
 #   host     the same sources natively with sanitizers, on a simulated screen: build/host/desktop
 #            (tests/desktop/desk.py runs them)
 #   check    host tests: units, and the whole desktop driven by a script
 #   test     check, plus tests/desktop/run: the same on our kernel under n2d-emu
 #
-# Without the cross toolchain on PATH the target build runs itself in the container (tools/dk).
+# TOOLCHAIN=n2d|gnu: see mk/toolchain.mk. With gnu, and without the cross toolchain on PATH, the
+# target build runs itself in the container (tools/dk).
 # Wrap long runs: tools/heavy timeout 600 make -C desktop all
-# Toolchain: CC= AS= AR= LD=. GNU by default for the first three (a bootstrap crutch); LD is our nld.
+# Finer: CC= AS= LD= AR=.
 ROOT   := $(abspath ..)
-CROSS  ?= riscv64-unknown-elf-
-TDIR   := $(ROOT)/build/target
+include ../mk/toolchain.mk
 ROOTFS ?= $(TDIR)/root
 OBJ    := $(TDIR)/obj/desktop
 HDIR   := $(ROOT)/build/host/desktop
@@ -27,7 +27,6 @@ PROGS := desktop $(APPS)
 HDRS := $(wildcard lib/*.h web/*.h wm/*.h)
 
 # ---- fonts: strokes to bitmaps, on the build machine ----
-HOSTCC ?= gcc
 FONTDIR := $(ROOT)/build/host/desktop/fonts
 $(FONTDIR)/.done: font/mkfont.c font/glyphs.txt
 	@mkdir -p $(FONTDIR)
@@ -71,59 +70,56 @@ check: host
 test:
 	$(MAKE) check
 	$(MAKE) install
-	python3 -I $(TESTS)/run
+	N2D_TDIR=$(TDIR) python3 -I $(TESTS)/run
 
 # ---- target build ----
-ifeq ($(shell command -v $(CROSS)gcc),)
+ifneq ($(TC_CONTAINER),)
 
 all install: fonts
-	$(ROOT)/tools/dk make -j3 -C $(CURDIR) $(MAKEOVERRIDES) $@
+	$(ROOT)/tools/dk make -j3 -C $(CURDIR) $(MAKEOVERRIDES) TOOLCHAIN=gnu $@
 else
 
 ifeq ($(origin CC),default)
-CC := $(CROSS)gcc
+CC := $(TC_CC)
 endif
 ifeq ($(origin AS),default)
-AS := $(CROSS)as
+AS := $(TC_AS)
 endif
 ifeq ($(origin AR),default)
-AR := $(CROSS)ar
+AR := $(TC_AR)
 endif
-NLD := $(OBJ)/tools/nld
 ifeq ($(origin LD),default)
-LD := $(NLD)
+LD := $(TC_LD)
 endif
 ARCHFLAGS ?= -march=rv32ima_zicsr_zifencei -mabi=ilp32 -mno-relax -msmall-data-limit=0
 GCCFLAGS  ?= -pedantic -Wall -Wextra -Werror -ffreestanding -nostdlib -nostdinc -fno-builtin
-CFLAGS    ?= $(ARCHFLAGS) -std=c99 -O2 $(GCCFLAGS)
+CFLAGS    ?= $(ARCHFLAGS) -std=c99 $(or $(TC_OPT),-O2) $(GCCFLAGS)
+# GNU ld only: our own linker needs none of these.
 ifneq ($(findstring $(CROSS),$(LD)),)
 LDFLAGS ?= -m elf32lriscv -z separate-code -s
 endif
 CRT0 := $(TDIR)/lib/crt0.o
 LIBS := $(TDIR)/lib/libc.a $(TDIR)/lib/librt.a $(TDIR)/lib/libc.a
-LDDEP := $(filter $(NLD),$(LD))
 TLIB := $(OBJ)/libdesk.a
 BIN  := $(OBJ)/bin
 
 all: install
 
-$(TDIR)/.libc-built: $(shell find $(ROOT)/libc -name '*.[chS]')
-	$(MAKE) -C $(ROOT)/libc all CC="$(CC)" AS="$(AS)" AR="$(AR)"
+$(TDIR)/.libc-built: $(shell find $(ROOT)/libc -name '*.[chS]') $(TC_DEPS)
+	$(MAKE) -C $(ROOT)/libc all
 	touch $@
-$(OBJ)/%.o: %.c $(HDRS) $(TDIR)/.libc-built
+$(OBJ)/%.o: %.c $(HDRS) $(TDIR)/.libc-built $(TC_DEPS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -I$(TDIR)/include -c $< -o $@
-$(NLD): $(wildcard $(ROOT)/cc/ld/*.[ch]) $(wildcard $(ROOT)/cc/as/*.h $(ROOT)/cc/ar/*.h)
-	$(MAKE) -C $(ROOT)/cc/ld OUT=$(OBJ)/tools CC=$(HOSTCC) CFLAGS=-O2 all
 $(TLIB): $(LIB:%=$(OBJ)/lib/%.o) $(WEB:%=$(OBJ)/web/%.o)
 	@rm -f $@
 	$(AR) rcs $@ $^
 
 link = @mkdir -p $(@D); echo "LD $@"; \
        $(LD) $(LDFLAGS) -Ttext=0x10000 -e _start -o $@ $(CRT0) $(filter %.o,$^) $(TLIB) $(LIBS) && chmod 755 $@
-$(BIN)/desktop: $(WM:%=$(OBJ)/wm/%.o) $(TLIB) $(LDDEP)
+$(BIN)/desktop: $(WM:%=$(OBJ)/wm/%.o) $(TLIB) $(TC_DEPS)
 	$(link)
-$(BIN)/%: $(OBJ)/apps/%.o $(TLIB) $(LDDEP)
+$(BIN)/%: $(OBJ)/apps/%.o $(TLIB) $(TC_DEPS)
 	$(link)
 
 install: $(PROGS:%=$(BIN)/%) fonts

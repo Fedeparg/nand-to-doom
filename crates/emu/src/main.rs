@@ -37,6 +37,7 @@ usage: n2d-emu [options]              run the whole machine
   --uart-stdio      connect the UART to the terminal (default)
   --fast            do not slow down to real time
   --stats           print instruction count and speed at exit
+  --env NAME=VALUE  environment of the program of --user (empty by default)
 
 Exit status: 0 = halted OK; the guest's code (1-255) = halted with failure; 2 = usage or file
 error; 124 = --max-instr reached; 125 = guest idle forever. In user mode, the program's status or
@@ -83,6 +84,7 @@ struct Options {
     tohost: bool,
     fast: bool,
     stats: bool,
+    env: Vec<Vec<u8>>,
 }
 
 fn main() {
@@ -131,6 +133,7 @@ fn main() {
             "--uart-stdio" => {}
             "--fast" => o.fast = true,
             "--stats" => o.stats = true,
+            "--env" => o.env.push(text().into_bytes()),
             "--help" | "-h" => {
                 println!("{USAGE}");
                 return;
@@ -164,7 +167,7 @@ fn user_mode(o: &Options, args: Vec<std::ffi::OsString>) {
     let start = Instant::now();
     let ram = megabytes(o.ram_mb.unwrap_or(256));
     let limit = o.max_instr.unwrap_or(u64::MAX);
-    let (end, retired) = run(&image, &args, &[], ram, limit).unwrap_or_else(|e| die(format!("{name}: {e}")));
+    let (end, retired) = run(&image, &args, &o.env, ram, limit).unwrap_or_else(|e| die(format!("{name}: {e}")));
     if o.stats {
         print_stats(retired, start.elapsed());
     }

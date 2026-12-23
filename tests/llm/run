@@ -14,7 +14,7 @@ set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 top=$(cd "$here/../.." && pwd)
 mode=${1:-check}
-: "${B:=$top/build/llm}" "${TOBJ:=$top/build/target/obj/llm}" "${EMU:=$top/target/release/n2d-emu}"
+: "${B:=$top/build/llm}" "${TOBJ:=${N2D_TDIR:-$top/build/target-n2d}/obj/llm}" "${EMU:=$top/target/release/n2d-emu}"
 F16=${F16:-$top/user/llm/weights/stories.f16}
 Q8=${Q8:-$B/stories.q8}
 work=$B/test
