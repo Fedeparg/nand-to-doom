@@ -1,7 +1,9 @@
 #!/bin/sh
 # libm.a must define every function of n2d_math.h and need nothing but itself,
 # librt.a and the four mem* functions that a compiler may call implicitly
-# (SOFTWARE.md s.2: libc.a provides them; GCC -Os does for struct copies). usage: symbols.sh "<nm command>" libm.a librt.a header
+# (SOFTWARE.md s.2: libc.a provides them; GCC -Os does for struct copies).
+# Everything <math.h> declares must be there too, but for the list below.
+# usage: symbols.sh "<nm command>" libm.a librt.a n2d_math.h math.h
 set -eu
 nm=$1
 tmp=$(mktemp -d)
