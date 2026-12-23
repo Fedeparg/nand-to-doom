@@ -3,6 +3,7 @@
 use n2d_hdl::ast::TopItem;
 use n2d_hdl::equiv::{equiv, Options};
 use n2d_hdl::parser::Program;
+use n2d_hdl::prove::prove;
 use n2d_hdl::{elaborate, gates, rng::Rng, script, Design, FastSim, GateSim, Sim, Vcd};
 use std::fs::File;
 use std::io::BufWriter;
@@ -19,7 +20,8 @@ usage: nhdl <command> FILE... [options]
   elab    write the flat NAND/DFF/macro netlist              [-o FILE]
   stats   print gate, flip-flop and memory counts
   sim     simulate                [--engine fast|gate] [--script FILE] [--cycles N] [--vcd FILE] [--dump PREFIX]...
-  equiv   compare both simulators [--cycles N] [--lanes N] [--seed N] [--script FILE] [--no-scramble]
+  equiv   prove that both simulators agree, then simulate [--no-prove] [--no-sim] [--conflicts N]
+          [--cycles N] [--lanes N] [--seed N] [--script FILE] [--no-scramble]
   bench   measure the speed of both simulators under random input [--cycles N] [--script FILE to run first]
 
 common options: --top MODULE, -P NAME=INTEGER (parameter of the top module)
@@ -39,6 +41,9 @@ struct Args {
     dump: Vec<String>,
     out: Option<PathBuf>,
     no_scramble: bool,
+    no_prove: bool,
+    no_sim: bool,
+    conflicts: Option<u64>,
 }
 
 fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
@@ -64,6 +69,9 @@ fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
             "--dump" => a.dump.push(val()?),
             "-o" => a.out = Some(val()?.into()),
             "--no-scramble" => a.no_scramble = true,
+            "--no-prove" => a.no_prove = true,
+            "--no-sim" => a.no_sim = true,
+            "--conflicts" => a.conflicts = Some(num(val()?)?),
             _ if x.starts_with('-') => return Err(format!("unknown option `{x}`")),
             _ => a.files.push(x.into()),
         }
@@ -131,12 +139,54 @@ fn run() -> Result<(), String> {
                 seed: a.seed.unwrap_or(1),
                 scramble: !a.no_scramble,
             };
-            let r = equiv(&d, o)?;
-            println!("equiv: {} ok: {} cycles x {} stimuli, {} gates, {} flip-flops", d.top, r.cycles, r.lanes, r.gates, r.flops);
+            equivalence(d, o, &a)?;
             Ok(())
         }
         _ => bench(d, &a),
     }
+}
+
+/// Says exactly what has been established, and by which means.
+fn equivalence(d: Arc<Design>, o: Options, a: &Args) -> Result<(), String> {
+    if o.cycles == 0 {
+        return Err("equiv: zero cycles would compare nothing; use --no-sim to have the proof only".into());
+    }
+    if a.no_prove && a.no_sim {
+        return Err("equiv: --no-prove and --no-sim leave nothing to compare".into());
+    }
+    let mut open = vec![];
+    if a.no_prove {
+        println!("equiv: {}: no proof attempted", d.top);
+    } else {
+        let p = prove(&d, a.conflicts.unwrap_or(50_000))?;
+        println!(
+            "equiv: {}: {} of {} bits proven equal on the netlist and the fast simulator's program, for every state and input ({} nodes, {} SAT calls)",
+            d.top, p.proved, p.points, p.effort.0, p.effort.1
+        );
+        open = p.unknown;
+        let blocks = FastSim::new(d.clone()).check_code(200, &mut Rng::new(o.seed)).map_err(|e| format!("`{}`: {e}", d.top))?;
+        println!("equiv: {}: machine code of {blocks} blocks agrees with that program on 200 random inputs each", d.top);
+    }
+    let mut tested = String::from("not simulated");
+    if a.no_sim {
+        println!("equiv: {}: not simulated", d.top);
+    } else {
+        let r = equiv(&d, o)?;
+        tested = format!("{} cycles x {} stimuli", r.cycles, r.lanes);
+        println!(
+            "equiv: {}: no difference in {} cycles x {} stimuli (random); {} gates, {} of them seen at both 0 and 1, {} flip-flops",
+            d.top, r.cycles, r.lanes, r.gates, r.exercised, r.flops
+        );
+    }
+    if !open.is_empty() {
+        let more = if open.len() > 10 { ", ..." } else { "" };
+        return Err(format!("equiv: {}: UNKNOWN: {} bits neither proven equal nor shown to differ: {}{more}", d.top, open.len(), open[..open.len().min(10)].join(", ")));
+    }
+    // "ok" is reserved for a complete proof; `tests/suites` counts these lines.
+    if !a.no_prove {
+        println!("equiv: {} ok: proven for every state and input; {tested}", d.top);
+    }
+    Ok(())
 }
 
 fn modules(p: &Program) -> Vec<(String, bool)> {

@@ -10,7 +10,8 @@ nhdl check FILE...              parse and elaborate every module whose parameter
 nhdl stats FILE... --top M      NAND, flip-flop and memory macro counts, logic depth
 nhdl elab  FILE... --top M      write the flat netlist                       [-o FILE]
 nhdl sim   FILE... --top M      simulate   [--engine fast|interpreter|gate] [--script S] [--cycles N] [--vcd F] [--dump PREFIX]...
-nhdl equiv FILE... --top M      compare both simulators   [--cycles N] [--lanes 1..64] [--seed N] [--script S] [--no-scramble]
+nhdl equiv FILE... --top M      prove that both simulators agree, then simulate   [--no-prove] [--no-sim] [--conflicts N]
+                                [--cycles N] [--lanes 1..64] [--seed N] [--script S] [--no-scramble]
 nhdl bench FILE... --top M      speed of both simulators  [--cycles N] [--script S, run first]
 ```
 
@@ -37,13 +38,31 @@ until NAME VALUE LIMIT    step until equal; fail after LIMIT cycles
 
 ## Equivalence checking
 
-`nhdl equiv` (or `n2d_hdl::equiv::equiv`) runs several independent random stimuli at once: the lanes of one bit-parallel gate simulation, each paired
-with its own fast simulation. In every cycle it compares all outputs, all register bits and all memory words written; every 16 cycles all named signals; at the end all memory contents.
-Random inputs favour corner values, some lanes hold inputs for a few cycles, `rst` is pulsed now and then.
-Odd lanes also start from random register and memory contents, which reaches states that random inputs alone would not (`--no-scramble` disables this).
+`nhdl equiv` does three things and says what each one established.
 
-Both simulators run the *same elaborated design*. `equiv` therefore proves the lowering and the simulators, not that the design does what you meant:
-that needs a testbench with a reference model.
+1. **Proof** (`n2d_hdl::prove`). The NAND netlist and the instruction tape of the fast simulator become one and-inverter graph over the
+   same inputs, registers, flip-flops and macro read data. Every next register bit, memory write, output, named signal and assertion is then
+   compared by a SAT solver, for *every* state and input, reachable or not. Equal start states (also checked) and equal cycles make the two equal for ever.
+   The rule that skips idle blocks is checked too: whatever a block reads must be announced to it. The three possible results:
+   - all bits proven equal;
+   - a difference: a state and input for which the two simulators, run on it, really differ. Fails, and shows it;
+   - `UNKNOWN`: the solver gave up on some bits (`--conflicts` sets its patience for each, 50,000 by default; after 100 comparisons without an answer, at the end or on the way, it stops trying). Fails too, and lists them.
+2. **Machine code**, which the proof does not cover: every block runs on 200 random inputs, against the interpreter of the tape.
+3. **Simulation** (`n2d_hdl::equiv`): independent random stimuli, each on a lane of one bit-parallel gate simulation paired with a fast simulation of its own.
+   In every cycle it compares all outputs, all register bits and all memory words written; every 16 cycles all named signals and assertions; at the end all memory contents.
+   Random inputs favour corner values, some lanes hold inputs for a few cycles, `rst` is pulsed now and then.
+   Odd lanes also start from random register and memory contents, which reaches states that random inputs alone would not (`--no-scramble` disables this).
+   This is testing, not proof. The report counts the gates that were seen at both 0 and 1. `--cycles 0` is refused; `--no-sim` asks for the proof alone.
+
+The last line is `equiv: NAME ok: ...` only if every bit was proven; with `--no-prove` there is no such line.
+
+What none of this shows: both simulators run the *same elaborated design*, so an error in the front end or in the simplifications of the word-level graph
+(`ir`) is the same on both sides. Those are tested against two evaluators of the source language that share no code with the compiler (`tests/fuzz.rs`, `tests/fuzz_programs.rs`).
+Nor does it say that the design does what you meant: that needs a testbench with a reference model.
+
+Trusted, not proven: the graph (`aig`), the solver (`sat`), the translation (`prove`), and that each simulator's own evaluation loop does what the translation says
+(clock edge, wake flags, contents of macros; the proof shows that both sides send a macro the same addresses, enables and data). Simulation tests exactly these. `tests/prove.rs` damages single gates of small designs and compares every verdict
+with the truth, found by trying all states and inputs.
 
 ## Rust API
 

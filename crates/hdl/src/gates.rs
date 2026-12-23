@@ -61,6 +61,7 @@ pub enum MemImpl {
     Flops(u32),
 }
 
+#[derive(Clone)]
 pub struct Netlist {
     pub nets: u32,
     /// Net of gate 0; gate `i` drives net `first_gate + i`.
