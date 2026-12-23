@@ -45,7 +45,8 @@ def fresh(commit, paths):
 
 
 def definition(part):
-    return hashlib.sha256(part["cmd"].encode()).hexdigest()[:12]
+    """What identifies the command, whichever directory the repository is in."""
+    return hashlib.sha256(part["cmd"].replace(ROOT, "$ROOT").encode()).hexdigest()[:12]
 
 
 def reusable(suite, part, old):
@@ -108,7 +109,8 @@ def run_part(suite, part, limit):
 
 def classify(part, log, rc):
     """The counts and status of one finished run, from its log and exit status."""
-    out = open(log, encoding="utf-8", errors="replace").read().replace("\r", "")
+    # without the directory of this work tree: the table must not depend on where a suite ran
+    out = open(log, encoding="utf-8", errors="replace").read().replace("\r", "").replace(ROOT + "/", "")
     try:
         r = part["parse"](out)
     except (OSError, ValueError, KeyError) as e:
