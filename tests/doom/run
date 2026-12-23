@@ -145,9 +145,10 @@ def compare(demo, every, target, where):
 
 
 def pictures(demo, tic, tag="shot"):
-    """The framebuffer of the emulated machine at a tic, against the host's frame."""
-    name = f"{tag}-demo{demo}-{tic}"
-    args = ["-timedemo", f"demo{demo}", "-stopat", str(tic)]
+    """The framebuffer of the emulated machine at a tic, against the host's frame.
+    Without a demo: the title page."""
+    name = f"{tag}-demo{demo}-{tic}" if demo else "title"
+    args = (["-timedemo", f"demo{demo}"] if demo else []) + ["-stopat", str(tic)]
     ours, ref = f"{OUT}/{name}.ppm", f"{OUT}/{name}-ref.ppm"
     for p in (ours, ref):
         if os.path.exists(p):
@@ -231,19 +232,14 @@ def session(name, steps, shot):
     """Start the game at the title screen, press keys (name, wait ms, hold ms), return the output."""
     path = f"{OUT}/{name}.events"
     with open(path, "w") as f:
-        f.write(f"{10000 * MS} move 0 0\n")             # the title screen is up by then
+        f.write(f"{10000 * MS} move 0 0\n")             # title page or first demo by then
         for k, wait, hold in steps:
             f.write(f"+{wait * MS} down {KEYS[k]}\n+{hold * MS} up {KEYS[k]}\n")
     return kernel(["-check", "100000"], name, ["--events", path, "--screenshot", shot], ticks=60000 * MS)
 
 
 def play():
-    title = f"{OUT}/title.ppm"
-    kernel([], "title", ["--screenshot", title], ticks=9000 * MS)
-    write_png(title, f"{OUT}/title.png")
-    px = read_ppm(title)
-    report("title", px[:2] == (320, 200) and len(set(px[2])) > 50, f"{OUT}/title.png")
-
+    pictures(None, 100)
     start = [("esc", 500, 100), ("enter", 500, 100), ("enter", 500, 100), ("enter", 500, 100)]
     walk = [("right", 3000, 400), ("up", 200, 1200), ("ctrl", 200, 700)]
     save = [("f2", 2500, 100), ("enter", 500, 100), ("a", 500, 100), ("enter", 500, 100)]
@@ -259,10 +255,10 @@ def play():
     where = "; ".join(f"{k} {v}" for k, v in ends.items())
     report("play", None not in ends.values() and ends["start"][0] == "e1m1" and ends["start"] != ends["saved"]
            and ends["saved"] != ends["moved"] and ends["loaded"] == ends["saved"], where)
-    # A picture of the running game: the walk, stopped while firing
+    # A picture of the running game, during the walk
     shot = f"{OUT}/play.ppm"
     path = f"{OUT}/play-saved.events"
-    kernel([], "play-shot", ["--events", path, "--screenshot", shot], ticks=18900 * MS)
+    kernel([], "play-shot", ["--events", path, "--screenshot", shot], ticks=16700 * MS)
     write_png(shot, f"{OUT}/play.png")
     print(f"     {OUT}/play.png")
 
