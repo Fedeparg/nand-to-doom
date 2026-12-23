@@ -1,0 +1,22 @@
+// A small finite state machine.
+
+enum Light { Red, Green, Yellow }
+
+module TrafficLight(in tick: bit, in car: bit, out light: Light, out walk: bit) {
+  reg state: Light = Light.Red;
+  reg timer: bits<4> = 0;
+
+  logic {
+    walk = 0;                                   // default
+    if tick { timer <- timer + 1; }
+    match state {
+      Light.Red => {
+        walk = 1;
+        if tick && car && timer >= 5 { state <- Light.Green; timer <- 0; }
+      }
+      Light.Green  => { if tick && timer == 9 { state <- Light.Yellow; timer <- 0; } }
+      Light.Yellow => { if tick && timer == 2 { state <- Light.Red; timer <- 0; } }
+    }
+  }
+  light = state;
+}
