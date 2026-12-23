@@ -87,7 +87,9 @@ static const struct { const char *name; color c; } colors[] = {
 
 static int hex(int c) { return isdigit(c) ? c - '0' : isxdigit(c) ? (c | 32) - 'a' + 10 : -1; }
 
-/* A number in thousandths; returns its length */
+#define NUMBER_MAX 1000000000
+
+/* A number in thousandths, below NUMBER_MAX; returns its length */
 static int number(const char *s, int len, int *out)
 {
     int i = 0, v = 0, frac = 1000, neg = 0, digits = 0;
@@ -100,6 +102,8 @@ static int number(const char *s, int len, int *out)
     *out = neg ? -v : v;
     return digits ? i : 0;
 }
+
+static int within(long long v, int most) { return v < -most ? -most : v > most ? most : (int)v; }
 
 int css_color(const char *s, int len, color *out)
 {
@@ -122,7 +126,7 @@ int css_color(const char *s, int len, color *out)
             n = number(s + at, len - at, &v[k]);
             if (!n) break;
             at += n;
-            if (at < len && s[at] == '%') at++, v[k] = k < 3 ? v[k] * 255 / 100 : v[k] / 100;
+            if (at < len && s[at] == '%') at++, v[k] = k < 3 ? within(v[k] * 255ll / 100, 255000) : v[k] / 100;
         }
         if (k < 3) return 0;
         for (k = 0; k < 3; k++) v[k] = v[k] < 0 ? 0 : v[k] > 255000 ? 255 : v[k] / 1000;
@@ -163,11 +167,11 @@ static int value(const char *s, int len, struct decl *d)
         else if (word_is(s, len, "em")) d->unit = U_EM;
         else if (word_is(s, len, "rem")) d->unit = U_REM;
         else if (word_is(s, len, "%")) d->unit = U_PERCENT;
-        else if (word_is(s, len, "pt")) d->v = d->v / 3 * 4;
+        else if (word_is(s, len, "pt")) d->v = within(d->v / 3 * 4ll, NUMBER_MAX);
         else if (word_is(s, len, "ex") || word_is(s, len, "ch")) d->v /= 2, d->unit = U_EM;
-        else if (word_is(s, len, "in")) d->v *= 96;
-        else if (word_is(s, len, "cm")) d->v = d->v / 254 * 9600;
-        else if (word_is(s, len, "mm")) d->v = d->v / 254 * 960;
+        else if (word_is(s, len, "in")) d->v = within(d->v * 96ll, NUMBER_MAX);
+        else if (word_is(s, len, "cm")) d->v = within(d->v / 254 * 9600ll, NUMBER_MAX);
+        else if (word_is(s, len, "mm")) d->v = within(d->v / 254 * 960ll, NUMBER_MAX);
         else return 0;
         return 1;
     }
@@ -602,7 +606,7 @@ static int media(const struct sheet *s, const char *q, int len)
         if (!p) continue;
         p += 10;
         if (!value(p, (int)strcspn(p, ")"), &d)) return 0;
-        px = d.unit == U_EM || d.unit == U_REM ? d.v * 16 / 1000 : d.v / 1000;
+        px = (int)(d.unit == U_EM || d.unit == U_REM ? d.v * 16ll / 1000 : d.v / 1000);
         if (i ? s->view_width > px : s->view_width < px) return 0;
     }
     return !strchr(t, '(') || strstr(t, "width:") || strstr(t, "light");
@@ -741,7 +745,7 @@ static int collect(const struct node *n, struct rule *r, const struct rule **out
 int length_px(struct length l, int whole)
 {
     if (l.is_auto) return 0;
-    return l.percent ? (int)((long long)whole * l.v / 10000) : l.v;
+    return l.percent ? within((long long)whole * l.v / 10000, LENGTH_MAX) : l.v;
 }
 
 static struct length to_length(const struct decl *d, int size)
@@ -749,7 +753,7 @@ static struct length to_length(const struct decl *d, int size)
     struct length l;
     l.percent = d->unit == U_PERCENT;
     l.is_auto = d->unit == U_AUTO;
-    l.v = d->unit == U_PERCENT ? d->v / 10 : d->unit == U_EM ? d->v * size / 1000 : d->unit == U_REM ? d->v * 16 / 1000 : d->v / 1000;
+    l.v = d->unit == U_PERCENT ? d->v / 10 : within((d->unit == U_EM ? (long long)d->v * size : d->unit == U_REM ? d->v * 16ll : d->v) / 1000, LENGTH_MAX);
     return l;
 }
 
@@ -793,18 +797,19 @@ static void apply(struct style *st, const struct style *up, const struct decl *d
     case P_SPACE: st->space = (unsigned char)d->v; break;
     case P_LIST: st->list = (unsigned char)d->v; break;
     case P_LINE:
+        if (d->v < 0) break;
         if (d->unit == U_AUTO) st->line_height = 0;
         else if (d->unit == U_NUMBER || d->unit == U_EM) st->line_height = (short)(d->v / 10 > 1000 ? 1000 : d->v / 10);
         else if (d->unit == U_PERCENT) st->line_height = (short)(d->v / 1000 > 1000 ? 1000 : d->v / 1000);
         else st->line_height = (short)-(d->v / 1000 > 500 ? 500 : d->v / 1000);
         break;
     case P_VALIGN: st->valign = (unsigned char)d->v; break;
-    case P_WIDTH: st->width = to_length(d, st->size); break;
-    case P_MAX_WIDTH: st->max_width = to_length(d, st->size); break;
-    case P_HEIGHT: st->height = to_length(d, st->size); break;
+    case P_WIDTH: if (d->v >= 0) st->width = to_length(d, st->size); break;
+    case P_MAX_WIDTH: if (d->v >= 0) st->max_width = to_length(d, st->size); break;
+    case P_HEIGHT: if (d->v >= 0) st->height = to_length(d, st->size); break;
     case P_VISIBILITY: st->hidden = (unsigned char)d->v; break;
     case P_FLOAT: st->floating = (unsigned char)d->v; break;
-    case P_SPACING: st->cell_spacing = (short)(d->v / 1000); break;
+    case P_SPACING: st->cell_spacing = (short)(d->v < 0 ? 0 : within(d->v / 1000, 1000)); break;
     default: break;
     }
 }
@@ -819,7 +824,7 @@ static struct length attr_length(const char *v)
 {
     struct length l;
     int n = 0;
-    l.v = v ? atoi(v) : 0;
+    l.v = v ? within(atoi(v), LENGTH_MAX) : 0;
     while (v && isdigit((unsigned char)v[n])) n++;
     l.percent = v && v[n] == '%';
     l.is_auto = !n || l.v <= 0;
@@ -838,7 +843,7 @@ static void old_attributes(const struct node *n, struct style *st)
         if (css_color(v, (int)strlen(v), &c) == 1) st->fg = c;
     if (n->tag == TAG_font && (v = node_attr(n, "size"))) {
         static const unsigned char px[8] = { 10, 10, 14, 16, 20, 24, 32, 32 };
-        k = atoi(v);
+        k = within(atoi(v), 7);
         if (*v == '+' || *v == '-') k += 3;
         st->size = px[k < 1 ? 1 : k > 7 ? 7 : k];
     }
@@ -859,8 +864,8 @@ static void old_attributes(const struct node *n, struct style *st)
         v = node_attr(n, "border");
         k = v ? attr_number(n, "border", 1) : 0;
         for (i = 0; i < 4; i++) st->border[i] = (unsigned char)(k > 10 ? 10 : k), st->border_color[i] = 0x9aa0a6;
-        st->cell_padding = (short)attr_number(n, "cellpadding", 1);
-        st->cell_spacing = (short)attr_number(n, "cellspacing", 2);
+        st->cell_padding = (short)within(attr_number(n, "cellpadding", 1), 1000);
+        st->cell_spacing = (short)within(attr_number(n, "cellspacing", 2), 1000);
     }
     if (n->tag == TAG_td || n->tag == TAG_th) {
         const struct node *t = n->parent;

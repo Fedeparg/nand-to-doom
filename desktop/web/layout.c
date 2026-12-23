@@ -6,6 +6,8 @@
 #include <string.h>
 
 #define MAX_COLS 64
+#define FAR (1 << 28)                   /* no place is further away, and no line longer; a few of these still fit an int */
+#define COL_MAX (1 << 20)               /* no column is wider */
 
 struct flow { int y, margin, minus; };  /* margins waiting for something to come after them, collapsed */
 
@@ -32,6 +34,12 @@ struct ctx {
     struct marker marker;
     int number;                         /* of the list item that comes next */
 };
+
+static int sum(int a, int b)            /* of two places or sizes */
+{
+    int s = a + b;
+    return s < -FAR ? -FAR : s > FAR ? FAR : s;
+}
 
 /* ---- fonts ---- */
 
@@ -77,8 +85,8 @@ static struct item *new_item(struct ctx *c, int kind)
 static void shift(struct layout *l, int from, int to, int dx, int dy)
 {
     for (; from < to; from++) {
-        l->item[from].x += dx;
-        l->item[from].y += dy;
+        l->item[from].x = sum(l->item[from].x, dx);
+        l->item[from].y = sum(l->item[from].y, dy);
     }
 }
 
@@ -105,7 +113,7 @@ static void add_margin(struct flow *f, int m)
 
 static void settle(struct flow *f)
 {
-    f->y += f->margin + f->minus;
+    f->y = sum(f->y, f->margin + f->minus);
     f->margin = f->minus = 0;
 }
 
@@ -196,7 +204,7 @@ static void line_end(struct ctx *c, struct line *ln, int forced)
     }
     if (c->marker.item) put_marker(c, ln->flow->y + up);
     if (ln->x0 + ln->x + dx > c->l->w) c->l->w = ln->x0 + ln->x + dx;
-    ln->flow->y += up + down;
+    ln->flow->y = sum(ln->flow->y, up + down);
     line_reset(ln);
 }
 
@@ -256,7 +264,7 @@ static struct piece *add_piece(struct ctx *c, struct line *ln, int item, int cou
     p->up = up;
     p->down = down;
     p->valign = valign;
-    ln->x += w;
+    ln->x = sum(ln->x, w);
     return p;
 }
 
@@ -265,7 +273,7 @@ static void take_space(struct line *ln)
 {
     if (!ln->space) return;
     if (ln->n) {
-        ln->x += ln->space;
+        ln->x = sum(ln->x, ln->space);
         if (ln->may_break) break_here(ln);
     }
     ln->space = 0;
@@ -299,7 +307,7 @@ static void add_text(struct ctx *c, struct line *ln, struct node *n, const struc
         it->len += (space ? 1 : 0) + len;
         p->w += space + w;
         it->w = p->w;
-        ln->x += space + w;
+        ln->x = sum(ln->x, space + w);
     } else {
         take_space(ln);
         it = new_item(c, I_TEXT);
@@ -529,7 +537,7 @@ static void inline_block(struct ctx *c, struct line *ln, struct node *n)
     f.y = edge(st, 0, ln->width);
     contents(c, n, &f, ml + edge(st, 3, ln->width), w);
     settle(&f);
-    f.y += edge(st, 2, ln->width);
+    f.y = sum(f.y, edge(st, 2, ln->width));
     if (!st->height.is_auto && !st->height.percent && f.y < st->height.v) f.y = st->height.v;
     boundary(c, bg, st, ml, 0, w + side, f.y);
     c->marker = marker;
@@ -608,9 +616,9 @@ static void inside(struct ctx *c, struct line *ln, struct node *n)
             int right = length_px(st->margin[1], ln->width) + edge(st, 1, ln->width);
             int bg = -1;
             if (st->has_bg) bg = c->l->n, new_item(c, I_RECT);
-            if (left && ln->n) ln->x += left;
+            if (left && ln->n) ln->x = sum(ln->x, left);
             inside(c, ln, k);
-            ln->x += right;
+            ln->x = sum(ln->x, right);
             if (bg >= 0) {                      /* behind its text, once that is placed: see after_page */
                 c->l->item[bg].node = k;
                 c->l->item[bg].c = st->bg;
@@ -695,8 +703,8 @@ static struct table *table_read(struct node *n)
             measure(c->n, &min, &max);
             if (st->space == WS_NOWRAP) min = max;
             if (!st->width.is_auto && !st->width.percent) max = st->width.v > min ? st->width.v : min;
-            min += side;
-            max += side;
+            min = min + side < COL_MAX ? min + side : COL_MAX;
+            max = max + side < COL_MAX ? max + side : COL_MAX;
             for (k = 0; k < wide; k++) have_min += t->min[c->col + k], have_max += t->max[c->col + k];
             for (k = 0; k < wide; k++) {
                 if (min > have_min) t->min[c->col + k] += (min - have_min) / wide + (k < (min - have_min) % wide);
@@ -761,10 +769,10 @@ static void table_box(struct ctx *c, struct node *n, struct flow *f, int x, int 
     if (st->margin[1].is_auto && st->margin[3].is_auto && w < avail) x += (avail - w) / 2;
     else if (st->margin[3].is_auto && w < avail) x += avail - w;
     else if (n->parent && n->parent->style->align == ALIGN_CENTER && n->parent->tag == TAG_center && w < avail) x += (avail - w) / 2;
-    else x += length_px(st->margin[3], avail);
+    else x = sum(x, length_px(st->margin[3], avail));
     y0 = f->y;
     if (st->has_bg) bg = c->l->n, new_item(c, I_RECT);
-    f->y += edge(st, 0, avail) + gap;
+    f->y = sum(f->y, edge(st, 0, avail) + gap);
     row_y = malloc((size_t)(t->nrows + 1) * sizeof *row_y);
     if (!row_y) exit(1);
     for (i = r = 0; r < t->nrows; r++) {
@@ -801,7 +809,7 @@ static void table_box(struct ctx *c, struct node *n, struct flow *f, int x, int 
                 row_y[cell->row] + cell->h > top + h)
                 h = row_y[cell->row] + cell->h - top;
         }
-        f->y = top + h + gap;
+        f->y = sum(top, h + gap);
         if (row_bg >= 0) boundary(c, row_bg, rs, x + edge(st, 3, avail) + gap, top, w - side - 2 * gap, h);
     }
     row_y[t->nrows] = f->y;
@@ -814,7 +822,7 @@ static void table_box(struct ctx *c, struct node *n, struct flow *f, int x, int 
         if (spare > 0 && cs->valign != V_TOP && cs->valign != V_BASELINE) shift(c->l, cell->from, cell->to, 0, cs->valign == V_BOTTOM ? spare : spare / 2);
         boundary(c, cell->bg, cs, cx, row_y[cell->row], cell->wanted, h);
     }
-    f->y += edge(st, 2, avail);
+    f->y = sum(f->y, edge(st, 2, avail));
     boundary(c, bg, st, x, y0, w, f->y - y0);
     if (x + w > c->l->w) c->l->w = x + w;
     add_margin(f, length_px(st->margin[2], avail));
@@ -845,24 +853,24 @@ static void block_box(struct ctx *c, struct node *n, struct flow *f, int x, int 
     if (tight_top) settle(f);
     y0 = f->y;
     if (st->has_bg) bg = c->l->n, new_item(c, I_RECT);
-    f->y += edge(st, 0, avail);
+    f->y = sum(f->y, edge(st, 0, avail));
     if (st->display == D_LIST_ITEM) {
         c->marker.item = n;
         c->marker.x = x + ml + el;
         c->marker.number = c->number;
     }
-    contents(c, n, f, x + ml + el, w);
+    contents(c, n, f, sum(x, ml + el), w);
     if (st->display == D_LIST_ITEM && c->marker.item == n) {         /* an empty item */
         const struct font *font = font_of(st);
         settle(f);
         put_marker(c, f->y + font->ascent);
-        f->y += font->height;
+        f->y = sum(f->y, font->height);
     }
     if (tight_bottom) settle(f);
-    f->y += edge(st, 2, avail);
+    f->y = sum(f->y, edge(st, 2, avail));
     if (!st->height.is_auto && !st->height.percent && f->y - y0 < st->height.v) {
         settle(f);
-        f->y = y0 + st->height.v;
+        f->y = sum(y0, st->height.v);
     }
     boundary(c, bg, st, x + ml, y0, w + el + er, f->y - y0);
     add_margin(f, length_px(st->margin[2], avail));
@@ -890,8 +898,8 @@ static void run_space(struct run *r, int w, int breaks)
 
 static void run_add(struct run *r, int w)
 {
-    r->now += r->space + w;
-    r->word += w;
+    r->now = sum(r->now, r->space + w);
+    r->word = sum(r->word, w);
     r->space = 0;
 }
 

@@ -244,6 +244,27 @@ def colour_with_nul(tmp):
 
 
 @test
+def big_numbers(tmp):
+    """Sizes that do not fit an int, alone or added up; the sanitizer looks for them."""
+    big = "999999999"
+    for name in "width", "height", "margin", "padding", "font-size", "line-height", "border-width", "max-width":
+        layout(tmp, "".join("".join(f"<div style='{name}:{sign}{big}{unit}'>" for sign in ("", "-") * 5) + "a<span>b</span>" + "</div>" * 10
+                            for unit in ("in", "cm", "mm", "em", "rem", "%", "px", "pt")))
+    layout(tmp, f"<p style='color:rgb({big}%,-{big}%,{big},{big}%)'>a")
+    layout(tmp, f"<style>@media (min-width:{big}em) {{ p {{ color: red }} }} table {{ border-spacing: {big}px }}</style><p>a<table><tr><td>b")
+    for size in big, big * 9, "2147483647", "-2147483648":
+        layout(tmp, f"<font size='+{size}'>a<font size='{size}'>b")
+        layout(tmp, f"<table width='{size}%' cellpadding={size} cellspacing={size} border={size}><tr><td width={size} height={size}>a<td>b")
+        layout(tmp, f"<ol start={size}><li>a<li>b<li value={size}>c<li>d")
+        layout(tmp, f"<img width={size} height={size} alt=a><hr width={size}><input size={size}><textarea rows={size} cols={size}></textarea>")
+    tags = "p", "span", "b style='display:inline-block'", "table", "td", "li", "img"
+    for style in "height:99999px;width:99999px", "padding:99999px", "margin:99999px", "margin:-99999px", "white-space:nowrap;padding:99999px":
+        style = f"<style>p, span, b, table, td, li, img {{ {style} }}</style>"
+        layout(tmp, style + "".join(f"<{tag}>a" * 25000 for tag in ("p", "span")))
+        layout(tmp, style + "".join((f"<{tag}>a" * 3 + "<div>") * 25 for tag in tags))
+
+
+@test
 def long_things(tmp):
     """What is long takes time in proportion; the numbers are such that its square would be minutes."""
     text = layout(tmp, "<p>" + "x" * 1000000, timeout=20)
