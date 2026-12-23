@@ -640,8 +640,10 @@ static void t_loopback(void)
     EQ(n2net_listen(l, 1), 0);
     EQ(n2net_open(n, N2NET_STREAM, &a), 0);
     EQ(n2net_connect(a, IP_B, 80), N2NET_ENETUNREACH);
-    EQ(n2net_connect(a, N2NET_LOOPBACK, 80), N2NET_EAGAIN);
+    /* no EAGAIN: the wakeup would have come before the caller could sleep */
+    EQ(n2net_connect(a, N2NET_LOOPBACK, 81), N2NET_ECONNREFUSED);
     EQ(n2net_connect(a, N2NET_LOOPBACK, 80), 0);
+    EQ(n2net_connect(a, N2NET_LOOPBACK, 80), N2NET_EISCONN);
     EQ(n2net_accept(l, &b, &ip, &port), 0);
     EQ(ip, N2NET_LOOPBACK);
     while (rx < sizeof buf) {
@@ -656,7 +658,6 @@ static void t_loopback(void)
     /* a socket connected to itself (simultaneous open with itself) */
     EQ(n2net_open(n, N2NET_STREAM, &a), 0);
     EQ(n2net_bind(a, N2NET_LOOPBACK, 5000), 0);
-    r = n2net_connect(a, N2NET_LOOPBACK, 5000);
     EQ(n2net_connect(a, N2NET_LOOPBACK, 5000), 0);
     EQ(n2net_send(a, "me", 2), 2);
     sim_run(&s, 1000);

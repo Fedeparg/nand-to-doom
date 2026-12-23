@@ -203,6 +203,12 @@ int n2net_connect(struct n2net_sock *s, uint32_t ip, uint16_t port)
     int r;
     n2n_enter(n);
     r = s->type == N2NET_STREAM ? tcp_connect(s, ip, port) : udp_connect(s, ip, port);
+    if (r == N2NET_EAGAIN) {
+        /* To ourselves the handshake ends here, and so does its wakeup: the
+         * caller must not go to sleep to wait for it. */
+        n2n_loop_run(n);
+        r = tcp_connect(s, ip, port);
+    }
     n2n_leave(n);
     return r;
 }

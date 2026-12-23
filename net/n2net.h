@@ -119,7 +119,8 @@ void n2net_close(struct n2net_sock *s);
 int n2net_bind(struct n2net_sock *s, uint32_t ip, uint16_t port);
 int n2net_listen(struct n2net_sock *s, int backlog);
 int n2net_accept(struct n2net_sock *s, struct n2net_sock **out, uint32_t *ip, uint16_t *port);
-/* The first call starts; EAGAIN until established, then 0 once, then EISCONN. */
+/* The first call starts; EAGAIN until established, then 0 once, then EISCONN.
+ * Over loopback the first call already gives the final result. */
 int n2net_connect(struct n2net_sock *s, uint32_t ip, uint16_t port);
 int n2net_send(struct n2net_sock *s, const void *buf, uint32_t len);
 int n2net_sendto(struct n2net_sock *s, const void *buf, uint32_t len, uint32_t ip, uint16_t port);
