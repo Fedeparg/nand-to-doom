@@ -633,6 +633,7 @@ extern int opt_level;
 extern int opt_dump, opt_verify;
 void optimize_unit(struct symbol *fns);
 void optimize_func(struct ir_func *f);
+void optimize_late(struct ir_func *f);          /* right before legalisation */
 void optimize_lowered(struct ir_func *f);       /* after legalisation; leaves SSA form */
 
 /* legal.c */

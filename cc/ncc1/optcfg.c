@@ -179,8 +179,29 @@ void cfg_analyse(struct ir_func *f)
     find_loops();
 }
 
-/* Static estimate of how often blocks run: branches go either way, loops run 8 times,
- * paths into a trap never happen. Needs cfg_analyse(). */
+/* A guess of how likely the edge to s is, compared to the other ways out of b:
+ * leaving the function early and equality with a constant are the exception. */
+static uint32_t edge_weight(struct block *b, struct block *s, int k)
+{
+    struct ins *t = b->last, *c = t->prev, *i;
+    uint32_t w = 8;
+    int n = 0;
+
+    if (t->op != IR_BR)
+        return w;
+    if (s->last->op == IR_TRAP)
+        return 0;
+    for (i = s->first; i && n < 12; i = i->next)
+        n += i->op != IR_CONST && i->op != IR_PHI;
+    if (s->last->op == IR_RET && n < 12)
+        w = 3;
+    if (c && c->dst == t->a && (c->op == IR_EQ || c->op == IR_NE) && (c->op == IR_EQ) == (k == 0))
+        w /= 2;
+    return w;
+}
+
+/* Static estimate of how often blocks run: loops run 8 times, paths into a trap
+ * never, edge_weight() tells about other branches. Needs cfg_analyse(). */
 void pass_frequencies(struct ir_func *f)
 {
     uint32_t *local;                    /* relative to the loop's header, 4096 = 1 */
@@ -191,7 +212,8 @@ void pass_frequencies(struct ir_func *f)
     local[0] = 4096;
     for (k = 0; k < cfg.n; k++) {
         struct block *b = cfg.rpo[k];
-        int n = ir_nsuccs(b->last), inside = 0;
+        int n = ir_nsuccs(b->last);
+        uint32_t inside = 0;
         uint32_t w;
         if (b->loop && b->loop->header == b)
             local[k] = 4096;
@@ -200,13 +222,14 @@ void pass_frequencies(struct ir_func *f)
         else if (local[k] > 4096)
             local[k] = 4096;
         for (j = 0; j < n; j++)
-            inside += !b->loop || in_loop(ir_succ(b->last, j), b->loop);
+            if (!b->loop || in_loop(ir_succ(b->last, j), b->loop))
+                inside += edge_weight(b, ir_succ(b->last, j), j);
         for (j = 0; j < n; j++) {
             struct block *s = ir_succ(b->last, j);
             if (s->rpo <= k)
                 continue;
             if (!b->loop || in_loop(s, b->loop)) {
-                w = inside ? local[k] / (uint32_t)inside : 0;
+                w = inside ? local[k] * edge_weight(b, s, j) / inside : 0;
             } else {                    /* leaving loops: as often as they are entered */
                 struct loop *l = b->loop;
                 while (l->parent && !in_loop(s, l->parent))

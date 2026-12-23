@@ -87,6 +87,7 @@ void pass_value(struct ir_func *f);             /* optval.c: folding, GVN, load 
 void pass_dce(struct ir_func *f);
 void pass_split_slots(struct ir_func *f);       /* optslot.c */
 void pass_dead_stores(struct ir_func *f);
+void pass_expand64(struct ir_func *f);          /* opt64.c */
 int inline_calls(struct ir_func *f);            /* optinline.c */
 void bottom_up(struct symbol *unit, void (*work)(struct ir_func *f));
 

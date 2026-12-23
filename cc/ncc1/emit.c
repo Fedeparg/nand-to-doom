@@ -195,6 +195,8 @@ static void layout_frame(void)
     for (i = 0; i < m->nregs; i++)
         if (m->spill[i] >= 0)
             used[m->spill[i]] = 1;
+    for (i = 0; i < m->nsaves; i++)
+        used[m->saves[i].slot] = 1;
     for (i = 0; i < f->nslots; i++) {
         struct slot *s = &f->slots[i];
         if (!used[i])
@@ -287,6 +289,8 @@ static void spill_slot(const char *op, int r, int slot, int scratch)
 
 static void compute(struct mins *i, int rd);
 
+static int next_save;                   /* first of m->saves not emitted yet */
+
 static int src(int r, int scratch)      /* physical register holding r */
 {
     if (r < 0)
@@ -312,6 +316,22 @@ static void finish(int r)               /* write a spilled result back */
 {
     if (m->assign[r] < 0 && m->spill[r] >= 0)
         spill_slot("sw", R_T5, m->spill[r], R_T6);
+    if (m->copy[r] >= 0)
+        spill_slot("sw", m->assign[r], m->copy[r], R_T6);
+}
+
+/* Caller-saved registers that keep their value across the call. */
+static void save_for_call(int call, int after)
+{
+    int k = next_save;
+
+    for (; k < m->nsaves && m->saves[k].call == call; k++)
+        if (after)
+            spill_slot("lw", m->saves[k].reg, m->saves[k].slot, m->saves[k].reg);
+        else if (m->saves[k].store)
+            spill_slot("sw", m->saves[k].reg, m->saves[k].slot, R_T6);
+    if (after)
+        next_save = k;
 }
 
 static void sym_access(const char *op, int val, int scratch, struct symbol *s, int32_t off)
@@ -456,13 +476,20 @@ static void emit_ins(struct mins *i)
         finish(i->rd);
         break;
     case M_MV:
+        if (m->assign[i->rd] < 0 && m->spill[i->rd] >= 0 && i->rs1 >= 0 && m->spill[i->rd] == m->spill[i->rs1])
+            break;                      /* one variable by now */
         if (m->assign[i->rd] < 0) {     /* straight to the spill slot */
             a = src(i->rs1, R_T5);
             if (m->spill[i->rd] >= 0)
                 spill_slot("sw", a, m->spill[i->rd], R_T6);
         } else {
             rd = m->assign[i->rd];
-            mv(rd, src(i->rs1, rd == R_SP ? R_T5 : rd));
+            a = src(i->rs1, rd == R_SP ? R_T5 : rd);
+            mv(rd, a);
+            if (m->copy[i->rd] >= 0 && a != rd)
+                finish(i->rd);
+            else if (m->copy[i->rd] >= 0 && m->copy[i->rs1] != m->copy[i->rd])
+                finish(i->rd);
         }
         break;
     case M_BEQ: case M_BNE: case M_BLT: case M_BGE: case M_BLTU: case M_BGEU:
@@ -485,6 +512,7 @@ static void emit_ins(struct mins *i)
         bytes += 12;
         break;
     case M_CALL:
+        save_for_call((int)(i - m->code), 0);
         if (i->u.sym) {
             mnem("call");
             buf_puts(out, i->u.sym->asmname);
@@ -495,6 +523,7 @@ static void emit_ins(struct mins *i)
             buf_fmt(out, "\tjalr\t%s\n", rname[a]);
             bytes += 4;
         }
+        save_for_call((int)(i - m->code), 1);
         break;
     case M_RET:
         epilogue();
@@ -513,6 +542,7 @@ static void emit_body(const uint8_t *targeted)
     int b, i;
 
     bytes = 0;
+    next_save = 0;
     prologue();
     for (b = 0; b < m->nblocks; b++) {
         if (measuring)
@@ -747,6 +777,8 @@ void codegen(struct ir_func *f, struct buf *o)
 {
     static struct mfunc mf;
 
+    if (f->ssa)
+        optimize_late(f);
     legalize(f);
     ir_cfg(f, &bemem);
     if (opt_verify)

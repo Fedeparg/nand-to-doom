@@ -4,7 +4,7 @@
 
 int opt_level;
 int opt_dump, opt_verify;
-struct arena *irmem = &perm;
+struct arena *irmem = &perm;          /* memory for the IR: per unit, then per function */
 int opt_lowered;
 
 struct pass {
@@ -31,6 +31,12 @@ static const struct pass again[] = {
     {"value (again)", 2, pass_value},
     {"dce (again)", 2, pass_dce},
     {"cfg (again)", 2, pass_cfg},
+    {0, 0, 0}
+};
+
+/* Just before legalisation, when all inlining is done */
+static const struct pass late[] = {
+    {"expand 64", 2, pass_expand64},
     {0, 0, 0}
 };
 
@@ -85,9 +91,14 @@ void optimize_func(struct ir_func *f)
     }
 }
 
-void optimize_lowered(struct ir_func *f)
+void optimize_late(struct ir_func *f)
 {
     irmem = &bemem;
+    run_passes(late, f);
+}
+
+void optimize_lowered(struct ir_func *f)
+{
     opt_lowered = 1;
     run_passes(lowered, f);
 }

@@ -4,9 +4,10 @@
  *  1. liveness, segments and definitions of every virtual register;
  *  2. coalescing: registers connected by a move share a class unless one is written
  *     while the other holds a different value that is still needed;
- *  3. classes take registers in order of spill cost per unit of length. What does not
- *     fit, or is not worth saving a callee-saved register, lives in a stack slot or
- *     is computed again at every use.
+ *  3. classes take registers in order of spill cost per unit of length. What lives
+ *     across calls gets a callee-saved register, or a caller-saved one that is saved
+ *     around those calls, or lives in a stack slot, or is computed again at every use:
+ *     whatever is cheapest.
  * Physical registers used explicitly (arguments, results) are busy in the ranges where
  * they are; calls write every caller-saved register.
  * t5 and t6 are never allocated: they carry spilled values and far addresses. */
@@ -39,6 +40,10 @@ static struct mfunc *m;
 static struct range *rg;
 static int *parent;             /* union-find */
 static uint32_t *occupied[32];  /* bitmap of positions */
+static uint32_t *busy[32];      /* the same without what calls destroy */
+static int *calls;              /* instruction numbers */
+static uint32_t *call_freq;
+static int ncalls;
 
 #define SAVED_MASK 0x0ffc0300u  /* s0-s11 */
 #define ENTRY 256               /* frequency of the entry block */
@@ -60,10 +65,8 @@ static int find(int r)
 
 /* ---- occupied positions of physical registers -------------------------- */
 
-static void occupy(int r, int start, int end)
+static void set_bits(uint32_t *o, int start, int end)
 {
-    uint32_t *o = occupied[r];
-
     for (; start < end && (start & 31); start++)
         o[start >> 5] |= (uint32_t)1 << (start & 31);
     for (; start + 32 <= end; start += 32)
@@ -72,9 +75,14 @@ static void occupy(int r, int start, int end)
         o[start >> 5] |= (uint32_t)1 << (start & 31);
 }
 
-static int is_occupied(int r, int start, int end)
+static void occupy(int r, int start, int end)
 {
-    const uint32_t *o = occupied[r];
+    set_bits(occupied[r], start, end);
+    set_bits(busy[r], start, end);
+}
+
+static int is_occupied(const uint32_t *o, int start, int end)
+{
     int first = start >> 5, last = (end - 1) >> 5, k;
     uint32_t head = 0xffffffffu << (start & 31), tail = 0xffffffffu >> (31 - ((end - 1) & 31));
 
@@ -88,10 +96,10 @@ static int is_occupied(int r, int start, int end)
     return 0;
 }
 
-static int fits(int r, const struct seg *s)
+static int fits(const uint32_t *o, const struct seg *s)
 {
     for (; s; s = s->next)
-        if (is_occupied(r, s->start, s->end))
+        if (is_occupied(o, s->start, s->end))
             return 0;
     return 1;
 }
@@ -116,6 +124,7 @@ static void find_occupied(void)
 
     for (i = 0; i < 32; i++) {
         occupied[i] = NEWN(&bemem, uint32_t, words);
+        busy[i] = NEWN(&bemem, uint32_t, words);
         last_def[i] = 0;                /* live on entry */
     }
     for (i = 0; i < m->ncode; i++) {
@@ -129,8 +138,10 @@ static void find_occupied(void)
                 if (n->imm >> k & 1)
                     phys_use(R_A0 + k, i);
             for (k = 5; k < 32; k++)
-                if (!(SAVED_MASK >> k & 1))
-                    phys_def(k, i);
+                if (!(SAVED_MASK >> k & 1)) {
+                    last_def[k] = 2 * i + 1;
+                    set_bits(occupied[k], 2 * i + 1, 2 * i + 2);
+                }
         } else if (n->op == M_RET) {
             for (k = 0; k < 2; k++)
                 if (n->imm >> k & 1)
@@ -139,6 +150,24 @@ static void find_occupied(void)
         if (n->rd > 0 && n->rd < FIRST_VREG)
             phys_def(n->rd, i);
     }
+}
+
+static void find_calls(void)
+{
+    int b, i;
+
+    ncalls = 0;
+    for (i = 0; i < m->ncode; i++)
+        ncalls += m->code[i].op == M_CALL;
+    calls = NEWN(&bemem, int, ncalls + 1);
+    call_freq = NEWN(&bemem, uint32_t, ncalls + 1);
+    ncalls = 0;
+    for (b = 0; b < m->nblocks; b++)
+        for (i = m->blocks[b].first; i < m->blocks[b].end; i++)
+            if (m->code[i].op == M_CALL) {
+                calls[ncalls] = i;
+                call_freq[ncalls++] = m->blocks[b].freq;
+            }
 }
 
 /* ---- liveness --------------------------------------------------------- */
@@ -546,12 +575,68 @@ static int recomputable(int c)
     return -1;
 }
 
+/* Calls that class c is live across: from *first on, how often they run in total. */
+static uint32_t calls_crossed(int c, int *first)
+{
+    const struct seg *s;
+    int lo = 0, hi = ncalls;
+    uint32_t sum = 0;
+
+    *first = -1;
+    if (ncalls == 0)
+        return 0;
+    while (lo < hi) {                   /* first call after the start of the class */
+        int mid = (lo + hi) / 2;
+        if (2 * calls[mid] + 1 < rg[c].segs->start)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    for (s = rg[c].segs; s && lo < ncalls; s = s->next) {
+        while (lo < ncalls && 2 * calls[lo] + 1 < s->start)
+            lo++;
+        for (; lo < ncalls && 2 * calls[lo] + 1 < s->end; lo++) {
+            if (*first < 0)
+                *first = lo;
+            sum += call_freq[lo];
+        }
+    }
+    return sum;
+}
+
+static int capsaves;
+
+static void save_around_calls(int c, int first, int slot, int store)
+{
+    const struct seg *s = rg[c].segs;
+    int k;
+
+    for (k = first; s && k < ncalls; k++) {
+        while (s && s->end <= 2 * calls[k] + 1)
+            s = s->next;
+        if (!s || s->start > 2 * calls[k] + 1)
+            continue;
+        if (m->nsaves == capsaves) {
+            struct call_save *v = NEWN(&bemem, struct call_save, capsaves * 2 + 64);
+            if (m->nsaves)
+                memcpy(v, m->saves, (size_t)m->nsaves * sizeof *v);
+            m->saves = v;
+            capsaves = capsaves * 2 + 64;
+        }
+        m->saves[m->nsaves].call = calls[k];
+        m->saves[m->nsaves].reg = m->assign[c];
+        m->saves[m->nsaves].slot = (int16_t)slot;
+        m->saves[m->nsaves++].store = (uint8_t)store;
+    }
+}
+
 static void colour(int c, int nregs)
 {
-    uint32_t gain[32], cost;
+    uint32_t gain[32], price, cost, in_memory, crossed, at_def = 0;
     struct hint *h;
     struct seg *s;
-    int k, best = -1, again;
+    struct def *d;
+    int k, best = -1, volat = -1, again, first;
 
     memset(gain, 0, sizeof gain);
     for (h = hints[c]; h; h = h->next) {
@@ -559,25 +644,46 @@ static void colour(int c, int nregs)
         if (r > 0 && allowed(r))
             gain[r] += h->freq;
     }
+    price = 0;                          /* of best */
     for (k = 0; k < nregs; k++) {
         int r = order[k];
-        if (!allowed(r) || (best >= 0 && gain[r] <= gain[best]))
+        uint32_t p = (SAVED_MASK >> r & 1) && !(m->used_saved >> r & 1) ? 2 * ENTRY : 0;
+        if (!allowed(r) || (best >= 0 && gain[r] + price <= gain[best] + p))
             continue;
-        if (fits(r, rg[c].segs))
+        if (fits(occupied[r], rg[c].segs)) {
             best = r;
+            price = p;
+        }
     }
     again = recomputable(c);
-    if (best >= 0 && (SAVED_MASK >> best & 1) && !(m->used_saved >> best & 1)) {
-        /* another callee-saved register: one that is saved already, or is it worth it? */
-        for (k = 0; k < nregs; k++)
-            if (allowed(order[k]) && (m->used_saved >> order[k] & 1) && fits(order[k], rg[c].segs)) {
-                best = order[k];
-                break;
+    in_memory = rg[c].weight;
+    if (again >= 0 && m->code[again].op != M_LA)
+        in_memory -= in_memory / 4;
+    if (best < 0 || price > 0) {
+        /* a caller-saved register that is stored and loaded around calls? */
+        crossed = calls_crossed(c, &first);
+        for (d = rg[c].defs; d; d = d->next)
+            at_def += m->blocks[d->block].freq;
+        cost = crossed + (at_def < crossed ? at_def : crossed);
+        if (first >= 0 && cost < in_memory && (best < 0 || cost < price)) {
+            for (k = 0; k < nregs; k++) {
+                int r = order[k];
+                if (allowed(r) && !(SAVED_MASK >> r & 1) && (volat < 0 || gain[r] > gain[volat])
+                    && fits(busy[r], rg[c].segs))
+                    volat = r;
             }
-        cost = rg[c].weight;
-        if (again >= 0)
-            cost -= m->code[again].op == M_LA ? 0 : cost / 4;
-        if (!(m->used_saved >> best & 1) && cost <= 2 * ENTRY)
+        }
+        if (volat >= 0) {
+            int slot = new_slot(m->ir, 4, 4, MT_I32);
+            m->assign[c] = (int16_t)volat;
+            if (at_def < crossed)
+                m->copy[c] = slot;
+            save_around_calls(c, first, slot, at_def >= crossed);
+            for (s = rg[c].segs; s; s = s->next)
+                occupy(volat, s->start, s->end);
+            return;
+        }
+        if (best >= 0 && in_memory <= price)
             best = -1;
     }
     if (best < 0) {
@@ -594,6 +700,24 @@ static void colour(int c, int nregs)
         occupy(best, s->start, s->end);
 }
 
+/* Order by call. */
+static void sort_saves(void)
+{
+    struct call_save *v = NEWN(&bemem, struct call_save, m->nsaves + 1);
+    int *start = NEWN(&bemem, int, m->ncode + 1), k, sum = 0;
+
+    for (k = 0; k < m->nsaves; k++)
+        start[m->saves[k].call]++;
+    for (k = 0; k < m->ncode; k++) {
+        int n = start[k];
+        start[k] = sum;
+        sum += n;
+    }
+    for (k = 0; k < m->nsaves; k++)
+        v[start[m->saves[k].call]++] = m->saves[k];
+    m->saves = v;
+}
+
 void regalloc(struct mfunc *mf)
 {
     int *list, n = 0, i;
@@ -604,14 +728,18 @@ void regalloc(struct mfunc *mf)
     m->assign = NEWN(&bemem, int16_t, m->nregs);
     m->spill = NEWN(&bemem, int32_t, m->nregs);
     m->again = NEWN(&bemem, int32_t, m->nregs);
+    m->copy = NEWN(&bemem, int32_t, m->nregs);
+    m->saves = NULL;
+    m->nsaves = capsaves = 0;
     parent = NEWN(&bemem, int, m->nregs);
     rg = NEWN(&bemem, struct range, m->nregs);
     for (i = 0; i < m->nregs; i++) {
         m->assign[i] = (int16_t)(i < FIRST_VREG ? i : -1);
-        m->spill[i] = m->again[i] = -1;
+        m->spill[i] = m->again[i] = m->copy[i] = -1;
         parent[i] = i;
     }
     find_occupied();
+    find_calls();
     find_global();
     find_liveness();
     build_ranges();
@@ -629,5 +757,8 @@ void regalloc(struct mfunc *mf)
         m->assign[i] = m->assign[c];
         m->spill[i] = m->spill[c];
         m->again[i] = m->again[c];
+        m->copy[i] = m->copy[c];
     }
+    if (m->nsaves)
+        sort_saves();
 }

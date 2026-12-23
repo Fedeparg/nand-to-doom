@@ -63,6 +63,12 @@ struct mblock {
     int *succ;
 };
 
+struct call_save {              /* a caller-saved register kept in memory during a call */
+    int call;                   /* instruction */
+    int16_t reg, slot;
+    uint8_t store;              /* also written here, not only read back */
+};
+
 struct mfunc {
     struct ir_func *ir;
     struct mins *code;
@@ -76,6 +82,9 @@ struct mfunc {
     int16_t *assign;            /* per register number: physical register, or -1 */
     int32_t *spill;             /* frame slot of a spilled register, or -1 */
     int32_t *again;             /* instruction that recomputes a register at every use, or -1 */
+    int32_t *copy;              /* slot that receives a copy whenever the register is written, or -1 */
+    struct call_save *saves;    /* ordered by call */
+    int nsaves;
     uint32_t used_saved;        /* callee-saved registers in use */
 };
 

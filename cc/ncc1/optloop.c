@@ -283,7 +283,7 @@ void pass_licm(struct ir_func *f)
 
 /* ---- induction variables ----------------------------------------------- */
 
-struct group {                          /* addresses inv + (x << k) of one array */
+struct group {                          /* addresses inv + x * scale of one array */
     int inv;                            /* invariant vreg or leaf */
     int scale;
     int q, q2;                          /* the new variable and its value after the step */
@@ -349,13 +349,29 @@ static int address_form(struct ins *i, int *inv, uint32_t *scale, int *after)
     return !(du.def[*inv]->op == IR_CONST);
 }
 
-static struct group *find_group(int inv, uint32_t scale, int add)
+/* Is b the same as a plus a small constant? */
+static int near_address(int a, int b, uint32_t *delta)
+{
+    struct ins *x = du.def[a], *y = du.def[b];
+
+    *delta = 0;
+    if (a == b)
+        return 1;
+    if (!x || !y || x->op != y->op || (x->op != IR_SYM && x->op != IR_SLOT) || x->sym != y->sym
+        || x->slot != y->slot)
+        return 0;
+    *delta = (uint32_t)((y->imm - x->imm) & 0xffffffffu);
+    return *delta + 1024u < 2048u;
+}
+
+static struct group *find_group(int inv, uint32_t scale, int add, uint32_t *delta)
 {
     int k;
 
     for (k = 0; k < ngroups; k++)
-        if (groups[k].inv == inv && (uint32_t)groups[k].scale == scale)
+        if ((uint32_t)groups[k].scale == scale && near_address(groups[k].inv, inv, delta))
             return &groups[k];
+    *delta = 0;
     if (!add || ngroups == MAXGROUPS)
         return NULL;
     memset(&groups[ngroups], 0, sizeof groups[0]);
@@ -474,7 +490,7 @@ static void reduce(struct ins *phi)
     struct block *p = preheader(l), *exit_blk = NULL, *b;
     struct ins *i, *next, *cmp = NULL;
     int k, n, x0 = -1, x2 = -1, end = -1, stays = 0, removable, g, after = 0, inv = -1;
-    uint32_t gain = 0, cost, scale = 0, add = 0;
+    uint32_t gain = 0, cost, scale = 0, add = 0, delta;
     struct group *best = NULL;
     struct use_ctx c;
 
@@ -506,7 +522,7 @@ static void reduce(struct ins *phi)
                 continue;
             }
             if (address_form(i, &inv, &scale, &after)) {
-                struct group *gr = find_group(inv, scale, 1);
+                struct group *gr = find_group(inv, scale, 1, &delta);
                 if (gr) {
                     gain += b->freq;
                     if (!gr->solid) {   /* used as an address right here? */
@@ -550,7 +566,7 @@ static void reduce(struct ins *phi)
                 for (b2 = fn->blocks; b2 && n < du.uses[i->dst]; b2 = b2->next)
                     for (u = b2->first; u && in_loop(b2, l); u = u->next)
                         if (address_form(u, &inv, &scale, &after) && (u->a == i->dst || u->b == i->dst)
-                            && find_group(inv, scale, 0))
+                            && find_group(inv, scale, 0, &delta))
                             n++;
             }
             if (n < du.uses[i->dst]) {
@@ -615,11 +631,11 @@ static void reduce(struct ins *phi)
             struct group *gr;
             next = i->next;
             if (i == step || !address_form(i, &inv, &scale, &after)
-                || !(gr = find_group(inv, scale, 0)))
+                || !(gr = find_group(inv, scale, 0, &delta)))
                 continue;
-            i->op = IR_COPY;
             i->a = after ? gr->q2 : gr->q;
-            i->b = -1;
+            i->op = delta ? IR_ADD : IR_COPY;
+            i->b = delta ? emit_const(delta) : -1;
         }
     }
 }
@@ -675,6 +691,28 @@ static void settle(struct ins *phi, struct ins *d, struct block *b)
     ir_insert_before(b, lastx->next, d);
 }
 
+/* If the only uses of d are in the latch p and in the header's phis, compute it there. */
+static void sink(struct ins *d, struct block *p, struct loop *l)
+{
+    struct ins *i, *first = NULL;
+    int n = 0, k;
+
+    for (i = l->header->first; i->op == IR_PHI; i = i->next)
+        for (k = 0; k < i->x.phi->n; k++)
+            n += i->x.phi->args[k] == d->dst;
+    for (i = p->first; i; i = i->next) {
+        int r = i->op == IR_PHI ? 0 : reads(i, d->dst);
+        if (r && !first)
+            first = i;
+        n += r;
+    }
+    if (n != du.uses[d->dst])
+        return;
+    ir_remove(du.blk[d->dst], d);
+    ir_insert_before(p, first ? first : p->last, d);
+    du.blk[d->dst] = p;
+}
+
 void pass_settle(struct ir_func *f)
 {
     struct loop *l;
@@ -691,8 +729,11 @@ void pass_settle(struct ir_func *f)
             for (k = 0; k < i->x.phi->n; k++) {
                 int v = i->x.phi->args[k];
                 d = v < du.cap ? du.def[v] : NULL;
-                if (d && d->op >= IR_ADD && d->op <= IR_SHRU && d->a == i->dst && in_loop(du.blk[v], l))
-                    settle(i, d, du.blk[v]);
+                if (!d || d->op < IR_ADD || d->op > IR_SHRU || d->a != i->dst || !in_loop(du.blk[v], l))
+                    continue;
+                if (du.blk[v] != i->x.phi->preds[k])
+                    sink(d, i->x.phi->preds[k], l);
+                settle(i, d, du.blk[v]);
             }
 }
 
