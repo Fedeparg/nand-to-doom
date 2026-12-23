@@ -353,23 +353,29 @@ static void matvec(const struct lm_mat *mt, const int16_t *x, int e, int32_t *y)
     }
 }
 
-/* RMSNorm of the Q16 vector x into block form; returns the exponent */
+/* RMSNorm of the Q16 vector x into block form; returns the exponent.
+ * x / rms is computed with one reciprocal per vector: rms = M * 2^k with M in
+ * [2^15, 2^16), inv = 2^46 / M in (2^30, 2^31], x / rms (Q16) = x * inv * 2^-(30 + k). */
 static int rmsnorm_block(const int32_t *x, int n, int32_t *tmp, int16_t *out)
 {
     int64_t ss = 0;
-    uint32_t rms;
-    int i;
+    uint32_t rms, inv;
+    int i, k = 0;
     for (i = 0; i < n; i++)
         ss += (int64_t)x[i] * x[i];
     /* mean square in Q32, plus 1e-5 (as in the trainer) */
     rms = isqrt64((uint64_t)(ss / n) + 42950u);
-    if (rms == 0)
-        rms = 1;
-    for (i = 0; i < n; i++) {
-        int64_t num = (int64_t)x[i] * 65536;
-        int64_t q = (num >= 0 ? num + rms / 2 : num - rms / 2) / (int64_t)rms;
-        tmp[i] = (int32_t)q;
+    while (rms < 32768u) {
+        rms <<= 1;
+        k--;
     }
+    while (rms >= 65536u) {
+        rms >>= 1;
+        k++;
+    }
+    inv = (uint32_t)(((uint64_t)1 << 46) / rms);
+    for (i = 0; i < n; i++)
+        tmp[i] = shift_round((int64_t)x[i] * inv, 30 + k);
     return to_block(tmp, n, out);
 }
 
