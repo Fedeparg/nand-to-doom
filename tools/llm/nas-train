@@ -19,7 +19,8 @@ rev=f54c09fd23315a6f9c86f9dc80f725de7d8f9c64
 base=https://huggingface.co/datasets/roneneldan/TinyStories/resolve/$rev
 valid_sha=6874bae9a4c1a4e7edcf0e53b86c17817e9cf881fc75ff2368da457b80c0585d
 
-nas() { timeout "${NAS_TIMEOUT:-120}" ssh -o BatchMode=yes nas docker exec -i ml-lab bash -c "$1"; }
+# ssh joins its arguments and the remote shell splits them again, so quote the script for it.
+nas() { timeout "${NAS_TIMEOUT:-120}" ssh -o BatchMode=yes nas "docker exec -i ml-lab bash -c $(printf %q "$1")"; }
 
 case "${1:-}" in
 setup)
