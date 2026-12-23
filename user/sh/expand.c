@@ -20,6 +20,7 @@ struct ctx {
     struct field *v;
     int n, cap;
     int split;              /* "$@" and unquoted parameters may make fields */
+    int literal;            /* flags of plain characters */
 };
 
 void sh_error(const char *fmt, ...)
@@ -167,6 +168,75 @@ static char *trim(const char *value, const char *pattern, int suffix, int longes
     return copy;
 }
 
+/* Where the quotes, the braces or the substitution that p is in end: the
+ * position of the closing character, or end. They nest: "${a-"${b-"x"}"}". */
+static const char *close_brace(const char *p, const char *end, int quoted);
+
+static const char *skip_dollar(const char *p, const char *end, int quoted)
+{
+    if (p + 1 < end && p[1] == '{')
+        return close_brace(p + 2, end, quoted);
+    if (p + 1 < end && p[1] == '(') {
+        const char *q = parse_skip_subst(p + 2);
+        if (q && q <= end)
+            return q - 1;
+    }
+    return p;
+}
+
+static const char *close_backquote(const char *p, const char *end)
+{
+    while (p < end && *p != '`')
+        p += *p == '\\' && p + 1 < end ? 2 : 1;
+    return p;
+}
+
+static const char *close_dquote(const char *p, const char *end)
+{
+    for (; p < end && *p != '"'; p++) {
+        if (*p == '\\' && p + 1 < end)
+            p++;
+        else if (*p == '$')
+            p = skip_dollar(p, end, 1);
+        else if (*p == '`')
+            p = close_backquote(p + 1, end);
+        if (p >= end)
+            return end;
+    }
+    return p;
+}
+
+static const char *close_brace(const char *p, const char *end, int quoted)
+{
+    for (; p < end && *p != '}'; p++) {
+        if (*p == '\\' && p + 1 < end) {
+            p++;
+        } else if (*p == '\'' && !quoted) {
+            const char *q = memchr(p + 1, '\'', (size_t)(end - p - 1));
+            if (q)
+                p = q;
+        } else if (*p == '"') {
+            p = close_dquote(p + 1, end);
+        } else if (*p == '$') {
+            p = skip_dollar(p, end, quoted);
+        } else if (*p == '`') {
+            p = close_backquote(p + 1, end);
+        }
+        if (p >= end)
+            return end;
+    }
+    return p;
+}
+
+/* The word of ${name-word} and ${name+word}: unquoted, all of it is split. */
+static void scan_word(struct ctx *c, const char *s, const char *end, int quoted)
+{
+    int saved = c->literal;
+    c->literal = F_SPLIT;
+    scan(c, s, end, quoted, 0);
+    c->literal = saved;
+}
+
 /* The inside of ${...}: [s, end). */
 static void braced(struct ctx *c, const char *s, const char *end, int quoted)
 {
@@ -212,7 +282,7 @@ static void braced(struct ctx *c, const char *s, const char *end, int quoted)
         } else if (!op || (op == '-' && sh.args.n) || op == '=' || op == '?') {
             put_args(c, name[0] == '*', quoted);
         } else if ((op == '-' && !sh.args.n) || (op == '+' && sh.args.n)) {
-            scan(c, p, end, quoted, 0);
+            scan_word(c, p, end, quoted);
         }
         return;
     }
@@ -228,12 +298,12 @@ static void braced(struct ctx *c, const char *s, const char *end, int quoted)
         int missing = !value || (colon && !*value);
         if (op == '+') {
             if (!missing)
-                scan(c, p, end, quoted, 0);
+                scan_word(c, p, end, quoted);
             return;
         }
         if (missing) {
             if (op == '-') {
-                scan(c, p, end, quoted, 0);
+                scan_word(c, p, end, quoted);
             } else if (op == '=') {
                 char *w = expand_range(p, end, 0, 0);
                 if (is_name(name)) {
@@ -283,22 +353,7 @@ static const char *dollar(struct ctx *c, const char *s, const char *end, int quo
     size_t n = 0;
 
     if (s < end && *s == '{') {
-        const char *p = s + 1;
-        int depth = 0, dq = 0;
-        for (; p < end; p++) {
-            if (*p == '\\' && p + 1 < end)
-                p++;
-            else if (*p == '\'' && !dq && !quoted) {
-                const char *q = memchr(p + 1, '\'', (size_t)(end - p - 1));
-                if (q)
-                    p = q;
-            } else if (*p == '"')
-                dq = !dq;
-            else if (p[0] == '$' && p + 1 < end && p[1] == '{')
-                depth++;
-            else if (*p == '}' && !dq && !depth--)
-                break;
-        }
+        const char *p = close_brace(s + 1, end, quoted);
         braced(c, s + 1, p, quoted);
         return p < end ? p + 1 : end;
     }
@@ -386,23 +441,9 @@ static void scan(struct ctx *c, const char *s, const char *end, int quoted, int 
             if (s < end)
                 s++;
         } else if (ch == '"' && !heredoc) {
-            const char *p = s;
-            for (; p < end && *p != '"'; p++) {
-                if (*p == '\\' && p + 1 < end) {
-                    p++;
-                } else if (p[0] == '$' && p + 1 < end && p[1] == '(') {
-                    const char *q = parse_skip_subst(p + 2);
-                    if (q && q <= end)
-                        p = q - 1;
-                } else if (*p == '`') {
-                    const char *q = p + 1;
-                    while (q < end && *q != '`')
-                        q += *q == '\\' && q + 1 < end ? 2 : 1;
-                    p = q < end ? q : end - 1;
-                }
-            }
+            const char *p = close_dquote(s, end);
             /* "$@" with no arguments must vanish, anything else stays */
-            if (!(p - s == 2 && !memcmp(s, "$@", 2) && !sh.args.n))
+            if (sh.args.n || !((p - s == 2 && !memcmp(s, "$@", 2)) || (p - s == 4 && !memcmp(s, "${@}", 4))))
                 cur_field(c)->exists = 1;
             scan(c, s, p, 1, 0);
             s = p < end ? p + 1 : end;
@@ -423,7 +464,7 @@ static void scan(struct ctx *c, const char *s, const char *end, int quoted, int 
             free(out);
             buf_free(&t);
         } else {
-            put(c, ch, quoted ? F_QUOTED : 0);
+            put(c, ch, quoted ? F_QUOTED : c->literal);
         }
     }
 }
@@ -522,7 +563,7 @@ void expand_words(char *const *words, int count, struct vec *out)
     int w, i;
 
     for (w = 0; w < count; w++) {
-        struct ctx c = { NULL, 0, 0, 1 };
+        struct ctx c = { NULL, 0, 0, 1, 0 };
         expand_into(&c, words[w]);
         for (i = 0; i < c.n; i++)
             split_field(&c.v[i], out);
@@ -554,7 +595,7 @@ static char *join(struct ctx *c, int pattern)
 
 static char *expand_range(const char *s, const char *end, int pattern, int quoted)
 {
-    struct ctx c = { NULL, 0, 0, 0 };
+    struct ctx c = { NULL, 0, 0, 0, 0 };
     char *r;
 
     new_field(&c);
@@ -566,7 +607,7 @@ static char *expand_range(const char *s, const char *end, int pattern, int quote
 
 static char *expand_one(const char *word, int pattern)
 {
-    struct ctx c = { NULL, 0, 0, 0 };
+    struct ctx c = { NULL, 0, 0, 0, 0 };
     char *r;
 
     expand_into(&c, word);
@@ -580,7 +621,7 @@ char *expand_pattern(const char *word) { return expand_one(word, 1); }
 
 char *expand_heredoc(const char *body)
 {
-    struct ctx c = { NULL, 0, 0, 0 };
+    struct ctx c = { NULL, 0, 0, 0, 0 };
     char *r;
 
     new_field(&c);

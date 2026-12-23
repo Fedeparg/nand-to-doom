@@ -300,3 +300,11 @@ a=1 b=$a c=$((b+1)); echo $a$b$c; a=2 a=$a$a; echo $a
 x=$(exit 3); echo $?; x=1 y=$(false); echo $?; x=$(false) y=2; echo $?
 unset x; x=${x-new} y=${x-unset}; echo $x $y; : ${z:=5} ; q=$z; echo $q
 v=0; v=1 eval 'echo $v'; echo $v; v=3 sh -c 'echo $v'; echo $v
+#### quotes-in-expansion
+x='a b'; set -- ${x+"$x" c}; echo $#; set -- ${y:-"p q" r}; echo $#; echo "${y:-"in"}" "${y:-'q'}"
+echo "${x%"b"}" "${x#*' '}" ${x%%' '*}; z='*'; echo "${z#\*}" ; echo "${#x}" "${x:=k}"
+#### quotes-in-expansion-nested
+y='c d'; set -- ${n-"${m-"x} z"}"} ${y+a $y "$y"} "${n-$(echo "}")}" "${n-`echo "}"`}"; for i; do echo "[$i]"; done
+set -- ${n-a:b\ c 'd e'}; for i; do echo "[$i]"; done; IFS=:; set -- ${n-a:b\:c}; for i; do echo "[$i]"; done
+#### empty-at-braces
+f() { echo $#; }; f "${@}"; f "$@"; f x"$@"; f "" "$@"; f "${@}"y; set -- '' ; f "${@}"
