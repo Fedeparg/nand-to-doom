@@ -166,14 +166,15 @@ def shell(out_dir):
 
 def tty(out_dir):
     steps = [("line", "hello\n"), ("edit", "bad\x15goox\x7fd\n"), ("partial", "abcdef\n"), ("eof", "xyz\x04"),
-             ("eof2", "\x04"), ("intr", "\x03"), ("raw", "a\x03\x04\r\x7f")]
+             ("eof2", "\x04"), ("intr", "\x03"), ("raw", "a\x03\x04\r\x7f"),
+             ("flood", ("<" + "x" * 37 + ">\n") * 160 + "\x03")]
     m = Machine(f"{out_dir}/kernel.elf", 60)
     ok = m.expect("$ ")
     m.send("ttytest\n")
     for name, text in steps:
         ok = ok and m.expect(f"READY {name}\r\n")
         m.send(text)
-    ok = ok and m.expect("1..11") and m.expect("$ ")
+    ok = ok and m.expect("1..12") and m.expect("$ ")
     m.send("poweroff\n")
     code = m.finish()
     good, bad, plan = tap(m.text())
