@@ -1,7 +1,10 @@
 /* Deliberate crashes, so that the panic paths can be tested. Linked only into
  * kernel-crash.elf, which exists for those tests; every other kernel has
- * crash_none.c instead, and no process can take it down this way. */
-#include "proc.h"
+ * crash_none.c instead, and no process can take it down this way.
+ *
+ * In a directory of its own: whoever builds the kernel from every C file in
+ * kernel/ (mk/world.mk) gets crash_none.c, and not both. */
+#include "../proc.h"
 
 int crash_request(const char *how);
 

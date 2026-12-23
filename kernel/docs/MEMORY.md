@@ -55,5 +55,5 @@ path: `vm_pin` resolves the user page and the file system copies straight to its
 
 `init` exiting with status *n* ≠ 0: *n* (killed by signal *s*: 64+*s*) · 101 kernel panic · 102 trap to M mode ·
 103 kernel stack overflow. `echo panic|fault|overflow > /dev/kstat` provokes the kernel ones on purpose, but only in
-`kernel-crash.elf`, the kernel built for the tests of these paths (`crash.c`); in every other kernel the write gives
+`kernel-crash.elf`, the kernel built for the tests of these paths (`crash/crash.c`); in every other kernel the write gives
 `EINVAL` (`crash_none.c`).
