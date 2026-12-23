@@ -145,3 +145,9 @@ make --no-print-directory -s V=x; MAKEFLAGS= make --no-print-directory
 echo x > in
 printf 'out: in\n\t@echo build; touch out\n' > Makefile
 make; make; make -W in; make -n -W in
+#### make-pattern-chain
+printf 'all: x.c y.c\n\tcat x.c y.c\n%%.b: %%.a\n\t(cat $<; echo b) > $@\n%%.c: %%.b\n\t(cat $<; echo c) > $@\n%%: %%.gen\n\tcp $< $@\n.PRECIOUS: %%.b %%.a\n' > Makefile
+echo one > x.a; echo two > y.a; echo three > plain.gen
+make; make plain; cat plain
+rm x.a x.b x.c
+make x.c 2>/dev/null; echo "status $?"
