@@ -7,8 +7,8 @@ desktop, and on top of them the game.
 ![Doom in the page](docs/img/doom-browser.png)
 
 Doom (third party, like its data) is compiled by our compiler, linked with our C library, and runs on our kernel.
-The page runs it on our emulator; the chip is a circuit that we simulate, far too slowly to play on, and that agrees
-with the emulator instruction by instruction. One is never passed off as the other.
+The page runs it on our emulator; the chip is a circuit that we simulate, far too slowly to play on. Programs
+run on both in lock-step, and every instruction retired must be the same. One is never passed off as the other.
 
 ## Run it
 
@@ -77,8 +77,8 @@ Also: [Doom drawn by the simulated circuit](docs/img/doom-circuit.png), and the 
 - **Chip**: 103,564 two-input NAND gates and 6,132 flip-flops, plus memory macros for RAM, ROM, the buffers of the devices and a TLB of
   64 + 64 entries (`make -C rtl stats`). `nhdl equiv` proves with a SAT solver that the gate netlist of every
   module and the program that the fast simulator runs are the same function, for every state and input. What says
-  that the chip is *right* is another thing: riscv-tests, riscv-arch-test, random programs and our own kernel, with every retired
-  instruction compared with the emulator's. More in [`rtl/README.md`](rtl/README.md).
+  that the chip is *right* is another thing: riscv-tests, riscv-arch-test, random programs and our own kernel run on it,
+  most of them with every retired instruction compared with the emulator's. More in [`rtl/README.md`](rtl/README.md).
 - **Compiler**: `ncc`, C99 with an optimiser; `-O2` is what builds the system. `make TOOLCHAIN=gnu` builds the same system with RISC-V GCC,
   as a reference. How the two compare in speed: [`cc/docs/PERF.md`](cc/docs/PERF.md).
 - **Self-hosting**: inside the running system, `make world` in `/usr/src` rebuilds the toolchain, the libraries, the kernel, the boot ROM, the
@@ -139,8 +139,8 @@ machine, with limits of memory and CPU: elsewhere, leave it out.
 - Tested in headless Chrome, and by a person in one ordinary browser (Doom with sound, the desktop). Firefox and Safari have not been tried.
 - Keyboard layouts were tested with simulated events, not with physical keyboards (AltGr, Option on a Mac, input methods).
 - The disk is forgotten on reload. The console is not a VT100: it knows cursor left/right, erase and reset, and ignores colours.
-- The machine runs at 100 million instructions per second; the emulator reached 270 to 330 as WebAssembly on the development machine
-  (`web/test/run --bench`). On a slower one the guest runs slower than real time; the page shows the ratio.
+- The machine runs at 100 million instructions per second; as WebAssembly the emulator reaches about 270 million on the
+  development machine while it is busy (`web/test/run --bench`; [`STATUS.md`](STATUS.md) has 330 from an earlier run). On a slower one the guest runs slower than real time; the page shows the ratio.
 
 **The software**
 - The host's GCC builds our compiler the first time, and Rust builds the emulator and the HDL tools, which are not part of the self-hosting; nor is `/bin/llm`.
