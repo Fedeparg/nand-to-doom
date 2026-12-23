@@ -450,6 +450,43 @@ static void t_commit_files(void)
     EQ(st, 0);
 }
 
+/* Page tables are memory too: one page in each of many 4 MiB regions. */
+static void t_commit_tables(void)
+{
+    int go[2], ready[2], hold[2], w, st;
+    u32 len, i;
+    u8 *p;
+    char c;
+    EQ(sys_pipe2(go, 0), 0);
+    EQ(sys_pipe2(ready, 0), 0);
+    EQ(sys_pipe2(hold, 0), 0);
+    for (w = 0; w < 3; w++)
+        if (sys_fork() == 0) {
+            u32 n = 0;
+            sys_close(hold[1]);
+            for (i = 0x10000000; i < 0x70000000; i += 0x400000, n++)
+                if (IS_ERR(sys_mmap(i, 4096, RW, ANON | N2D_MAP_FIXED, -1, 0))) break;
+            sys_write(ready[1], &c, 1);
+            sys_read(go[0], &c, 1);
+            for (i = 0x10000000; n > 0; i += 0x400000, n--) *(volatile u32 *)i = 1;
+            sys_write(ready[1], &c, 1);
+            sys_read(hold[0], &c, 1);
+            sys_exit(0);
+        }
+    for (w = 0; w < 3; w++) EQ(sys_read(ready[0], &c, 1), 1);
+    len = kstat("pages_available") * 4096;
+    while (IS_ERR(p = (u8 *)sys_mmap(0, len, RW, ANON, -1, 0))) len -= 4096;
+    EQ(sys_write(go[1], "123", 3), 3);
+    for (i = 0; i < len; i += 4096) p[i] = 1;
+    sys_close(ready[1]);
+    for (w = 0; w < 3; w++) EQ(sys_read(ready[0], &c, 1), 1);
+    sys_close(hold[1]);
+    for (w = 0; w < 3; w++) {
+        CHECK(sys_wait4(-1, &st, 0) > 0);
+        EQ(st, 0);
+    }
+}
+
 static void t_prot_none(void)
 {
     fault_addr = sys_mmap(0, 4096, 0, N2D_MAP_SHARED | N2D_MAP_ANONYMOUS, -1, 0);
@@ -1899,7 +1936,7 @@ static const struct test tests[] = {
     T(ids), T(uname), T(unknown_syscall), T(sockets_absent), T(syscall_regs),
     T(bss_data), T(brk), T(faults), T(misaligned), T(mmap), T(mmap_file), T(mmap_shared),
     T(stack_growth), T(cow), T(cow_kernel_write), T(overcommit),
-    T(commit_readonly), T(commit_pipes), T(commit_files), T(commit_datagrams), T(prot_none),
+    T(commit_readonly), T(commit_pipes), T(commit_files), T(commit_datagrams), T(commit_tables), T(prot_none),
     T(exit_status), T(wait), T(orphan), T(fork_storm), T(fork_exit_loop),
     T(exec_args), T(exec_errors), T(exec_mutated), T(shebang), T(exec_fds), T(exec_storm),
     T(file_io), T(big_file), T(open_errors), T(dirs), T(getdents), T(unlink_open), T(rename), T(fds), T(dev),

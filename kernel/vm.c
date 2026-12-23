@@ -109,8 +109,15 @@ u32 vm_available(void)
 
 u32 vm_committed(void) { return committed; }
 
-static int charge(struct vm *vm, u32 n)
+static u32 *walk(struct vm *vm, u32 va, int create);
+
+/* Promise the pages of [start, end), and get the page tables they will need. */
+static int charge(struct vm *vm, u32 start, u32 end)
 {
+    u32 n = (end - start) >> PAGE_SHIFT, va;
+    if (n > vm_available()) return -N2D_ENOMEM;
+    for (va = start & ~0x3fffffu; va < end; va += 0x400000)
+        if (!(vm->root[L1(va)] & PTE_V) && (!vm_available() || !walk(vm, va, 1))) return -N2D_ENOMEM;
     if (n > vm_available()) return -N2D_ENOMEM;
     committed += n;
     vm->charged += n;
@@ -218,7 +225,7 @@ struct vm *vm_fork(struct vm *src)
         if (!n) goto fail;
         *n = *a;
         n->next = NULL;
-        if (area_charged(a) && charge(vm, (a->end - a->start) >> PAGE_SHIFT) < 0) {
+        if (area_charged(a) && charge(vm, a->start, a->end) < 0) {
             kfree(n);
             goto fail;
         }
@@ -288,7 +295,7 @@ int vm_map(struct vm *vm, u32 start, u32 len, u32 prot, u32 flags, u32 phys)
     a->flags = (u16)flags;
     a->phys = phys;
     if (area_charged(a)) {
-        r = charge(vm, len >> PAGE_SHIFT);
+        r = charge(vm, start, end);
         if (r < 0) {
             kfree(a);
             return r;
@@ -378,7 +385,7 @@ u32 vm_brk(struct vm *vm, u32 addr)
         if (!vm_range_free(vm, old_end, new_end)) return vm->brk_end;
         a = old_end > vm->brk_start ? find_area(vm, old_end - 1) : NULL;
         if (a && a->end == old_end && a->flags == 0 && a->prot == (N2D_PROT_READ | N2D_PROT_WRITE)) {
-            if (charge(vm, (new_end - old_end) >> PAGE_SHIFT) < 0) return vm->brk_end;
+            if (charge(vm, old_end, new_end) < 0) return vm->brk_end;
             a->end = new_end;
         } else if (vm_map(vm, old_end, new_end - old_end, N2D_PROT_READ | N2D_PROT_WRITE, 0, 0) < 0) {
             return vm->brk_end;
@@ -407,7 +414,7 @@ int vm_fault(struct vm *vm, u32 va, u32 access)
         /* Stack growth: the nearest area above must be the stack. */
         for (a = vm->areas; a && a->start <= va; a = a->next) {}
         if (!a || !(a->flags & AREA_STACK) || page < USER_STACK_TOP - USER_STACK_MAX) return -N2D_EFAULT;
-        if (charge(vm, (a->start - page) >> PAGE_SHIFT) < 0) return -N2D_ENOMEM;
+        if (charge(vm, page, a->start) < 0) return -N2D_ENOMEM;
         a->start = page;
     }
     if (!(a->prot & access)) return -N2D_EFAULT;
