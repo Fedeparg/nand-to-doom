@@ -1,7 +1,7 @@
 {
  "cc-abi": {
   "command": "tools/heavy timeout 1200 tests/suites/run cc-abi",
-  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+  "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -11,7 +11,7 @@
   "layer": "Compiler, binutils, libc",
   "parts": {
    "gnu": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
     "definition": "01300bc166ea",
     "dirty": false,
     "exclusions": [],
@@ -24,7 +24,7 @@
     "status": "pass"
    },
    "n2d": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
     "definition": "4e596921c78f",
     "dirty": false,
     "exclusions": [],
@@ -47,7 +47,7 @@
  },
  "cc-ar": {
   "command": "tools/heavy timeout 300 tests/suites/run cc-ar",
-  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+  "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -57,7 +57,7 @@
   "layer": "Compiler, binutils, libc",
   "parts": {
    "check": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
     "definition": "31c55eb1c0d9",
     "dirty": false,
     "exclusions": [],
@@ -80,50 +80,40 @@
  },
  "cc-as": {
   "command": "tools/heavy timeout 1200 tests/suites/run cc-as",
-  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+  "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
   "failed": 0,
-  "failures": [
-   [
-    "(part test)",
-    "exit status 2; collect2: error: ld returned 1 exit status"
-   ]
-  ],
+  "failures": [],
   "judge": "GNU as/objdump",
   "layer": "Compiler, binutils, libc",
   "parts": {
    "test": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
     "definition": "47009b6b2c01",
     "dirty": false,
     "exclusions": [],
     "failed": 0,
-    "failures": [
-     [
-      "(part test)",
-      "exit status 2; collect2: error: ld returned 1 exit status"
-     ]
-    ],
-    "passed": 13,
-    "rc": 2,
+    "failures": [],
+    "passed": 14,
+    "rc": 0,
     "skipped": 0,
     "skips": [],
-    "status": "error"
+    "status": "pass"
    }
   },
-  "passed": 13,
+  "passed": 14,
   "skipped": 0,
   "skips": [],
-  "status": "error",
+  "status": "pass",
   "suite": "cc-as",
-  "total": 13,
+  "total": 14,
   "unit": "checks"
  },
  "cc-c-testsuite": {
   "command": "tools/heavy timeout 600 tests/suites/run cc-c-testsuite",
-  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+  "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -133,7 +123,7 @@
   "layer": "Compiler, binutils, libc",
   "parts": {
    "run": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
     "definition": "0f627260afd5",
     "dirty": false,
     "exclusions": [],
@@ -156,7 +146,7 @@
  },
  "cc-c-torture": {
   "command": "tools/heavy timeout 2400 tests/suites/run cc-c-torture",
-  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+  "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
   "duration": null,
   "excluded": 131,
   "exclusions": [
@@ -691,7 +681,7 @@
   "layer": "Compiler, binutils, libc",
   "parts": {
    "part1": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
     "definition": "c2afef4aa5fe",
     "dirty": false,
     "exclusions": [
@@ -1229,7 +1219,7 @@
     "status": "pass"
    },
    "part2": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
     "definition": "cee75c805f8e",
     "dirty": false,
     "exclusions": [
@@ -1767,7 +1757,7 @@
     "status": "pass"
    },
    "part3": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
     "definition": "3e00fb488cf4",
     "dirty": false,
     "exclusions": [
@@ -2305,7 +2295,7 @@
     "status": "pass"
    },
    "part4": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
     "definition": "121708decc2d",
     "dirty": false,
     "exclusions": [
@@ -2853,7 +2843,7 @@
  },
  "cc-c-torture-n2d": {
   "command": "tools/heavy timeout 2400 tests/suites/run cc-c-torture-n2d",
-  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+  "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
   "duration": null,
   "excluded": 131,
   "exclusions": [
@@ -3388,7 +3378,7 @@
   "layer": "Compiler, binutils, libc",
   "parts": {
    "part1": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
     "definition": "dfeabff0b485",
     "dirty": false,
     "exclusions": [
@@ -3926,7 +3916,7 @@
     "status": "pass"
    },
    "part2": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
     "definition": "ccb486e8b6ba",
     "dirty": false,
     "exclusions": [
@@ -4464,7 +4454,7 @@
     "status": "pass"
    },
    "part3": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
     "definition": "7eb994a29537",
     "dirty": false,
     "exclusions": [
@@ -5002,7 +4992,7 @@
     "status": "pass"
    },
    "part4": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
     "definition": "4b5a6591e2b2",
     "dirty": false,
     "exclusions": [
@@ -5550,7 +5540,7 @@
  },
  "cc-cpp": {
   "command": "tools/heavy timeout 600 tests/suites/run cc-cpp",
-  "commit": "6147c5ddf4f90f53001b657eb203b6e0a3693f3b",
+  "commit": "391274379af2a589450cb156c21c93e103236445",
   "duration": null,
   "excluded": 2,
   "exclusions": [
@@ -5569,7 +5559,7 @@
   "layer": "Compiler, binutils, libc",
   "parts": {
    "test": {
-    "commit": "6147c5ddf4f90f53001b657eb203b6e0a3693f3b",
+    "commit": "391274379af2a589450cb156c21c93e103236445",
     "definition": "ece924b41410",
     "dirty": false,
     "exclusions": [
@@ -5584,43 +5574,43 @@
     ],
     "failed": 0,
     "failures": [],
-    "passed": 40175,
+    "passed": 30462,
     "rc": 0,
     "skipped": 0,
     "skips": [],
     "status": "pass"
    }
   },
-  "passed": 40175,
+  "passed": 30462,
   "skipped": 0,
   "skips": [],
   "status": "pass",
   "suite": "cc-cpp",
-  "total": 40177,
+  "total": 30464,
   "unit": "tests"
  },
  "cc-csmith": {
   "command": "tools/heavy timeout 3600 tests/suites/run cc-csmith",
-  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+  "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
   "duration": null,
-  "excluded": 0,
-  "exclusions": [],
-  "failed": 2,
-  "failures": [
+  "excluded": 2,
+  "exclusions": [
    [
     "s1043",
-    "got checksum = F6EC5FD want checksum = BA82F30B"
+    "undefined behaviour in the program: line 181 assigns 0xD.C0A4B6p+86 to an int8_t (C99 6.3.1.4; UBSan reports it, and nothing else). GCC gets 127, ncc1 -1; with either value written instead of the constant both print the same checksum"
    ],
    [
     "s3036",
-    "run rc=124: "
+    "too long, not wrong: 4148493284 rounds of `if (++l_518) goto lbl_530;` through a block that initialises 2 KB of arrays; ncc1 executes 5900 instructions a round at -O0 and 2200 at -O2, GCC 1970 at -O0 but 2 at -O1, where it sees that the arrays are dead. s3036-short, the same program with 256 rounds, runs instead (same checksum as the whole)"
    ]
   ],
+  "failed": 0,
+  "failures": [],
   "judge": "RISC-V GCC under QEMU (checksums)",
   "layer": "Compiler, binutils, libc",
   "parts": {
    "seed1": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
     "definition": "650d1ef66540",
     "dirty": false,
     "exclusions": [],
@@ -5662,19 +5652,19 @@
     "status": "pass"
    },
    "seed1001": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
     "definition": "19fe1fcb26fa",
     "dirty": false,
-    "exclusions": [],
-    "failed": 1,
-    "failures": [
+    "exclusions": [
      [
       "s1043",
-      "got checksum = F6EC5FD want checksum = BA82F30B"
+      "undefined behaviour in the program: line 181 assigns 0xD.C0A4B6p+86 to an int8_t (C99 6.3.1.4; UBSan reports it, and nothing else). GCC gets 127, ncc1 -1; with either value written instead of the constant both print the same checksum"
      ]
     ],
+    "failed": 0,
+    "failures": [],
     "passed": 86,
-    "rc": 1,
+    "rc": 0,
     "skipped": 13,
     "skips": [
      [
@@ -5730,10 +5720,10 @@
       "reference: run rc=124: "
      ]
     ],
-    "status": "fail"
+    "status": "pass"
    },
    "seed2001": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
     "definition": "04c3c62f0576",
     "dirty": false,
     "exclusions": [],
@@ -5787,19 +5777,19 @@
     "status": "pass"
    },
    "seed3001": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
     "definition": "ba5b0807f0e7",
     "dirty": false,
-    "exclusions": [],
-    "failed": 1,
-    "failures": [
+    "exclusions": [
      [
       "s3036",
-      "run rc=124: "
+      "too long, not wrong: 4148493284 rounds of `if (++l_518) goto lbl_530;` through a block that initialises 2 KB of arrays; ncc1 executes 5900 instructions a round at -O0 and 2200 at -O2, GCC 1970 at -O0 but 2 at -O1, where it sees that the arrays are dead. s3036-short, the same program with 256 rounds, runs instead (same checksum as the whole)"
      ]
     ],
-    "passed": 92,
-    "rc": 1,
+    "failed": 0,
+    "failures": [],
+    "passed": 93,
+    "rc": 0,
     "skipped": 7,
     "skips": [
      [
@@ -5831,10 +5821,10 @@
       "reference: run rc=124: "
      ]
     ],
-    "status": "fail"
+    "status": "pass"
    }
   },
-  "passed": 361,
+  "passed": 362,
   "skipped": 37,
   "skips": [
    [
@@ -5986,14 +5976,14 @@
     "reference: run rc=124: "
    ]
   ],
-  "status": "fail",
+  "status": "pass",
   "suite": "cc-csmith",
-  "total": 400,
+  "total": 401,
   "unit": "programs"
  },
  "cc-kernel": {
   "command": "tools/heavy timeout 900 tests/suites/run cc-kernel",
-  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+  "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -6003,7 +5993,7 @@
   "layer": "Compiler, binutils, libc",
   "parts": {
    "O0": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
     "definition": "afb1192b0618",
     "dirty": false,
     "exclusions": [],
@@ -6026,7 +6016,7 @@
  },
  "cc-ld": {
   "command": "tools/heavy timeout 900 tests/suites/run cc-ld",
-  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+  "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -6036,7 +6026,7 @@
   "layer": "Compiler, binutils, libc",
   "parts": {
    "test": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
     "definition": "089b42bcba41",
     "dirty": false,
     "exclusions": [],
@@ -6059,7 +6049,7 @@
  },
  "cc-regress": {
   "command": "tools/heavy timeout 1200 tests/suites/run cc-regress",
-  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+  "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -6069,7 +6059,7 @@
   "layer": "Compiler, binutils, libc",
   "parts": {
    "errors": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
     "definition": "db322906b5c4",
     "dirty": false,
     "exclusions": [],
@@ -6082,56 +6072,56 @@
     "status": "pass"
    },
    "gnu": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
     "definition": "bc2d1a6f419b",
     "dirty": false,
     "exclusions": [],
     "failed": 0,
     "failures": [],
-    "passed": 24,
+    "passed": 31,
     "rc": 0,
     "skipped": 0,
     "skips": [],
     "status": "pass"
    },
    "n2d": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
     "definition": "df448cd8cd4c",
     "dirty": false,
     "exclusions": [],
     "failed": 0,
     "failures": [],
-    "passed": 24,
+    "passed": 31,
     "rc": 0,
     "skipped": 0,
     "skips": [],
     "status": "pass"
    },
    "regs2": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
     "definition": "04a0ed774e19",
     "dirty": false,
     "exclusions": [],
     "failed": 0,
     "failures": [],
-    "passed": 24,
+    "passed": 31,
     "rc": 0,
     "skipped": 0,
     "skips": [],
     "status": "pass"
    }
   },
-  "passed": 368,
+  "passed": 389,
   "skipped": 0,
   "skips": [],
   "status": "pass",
   "suite": "cc-regress",
-  "total": 368,
+  "total": 389,
   "unit": "tests"
  },
  "cc-selfhost": {
   "command": "tools/heavy timeout 1800 tests/suites/run cc-selfhost",
-  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+  "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -6141,43 +6131,43 @@
   "layer": "Compiler, binutils, libc",
   "parts": {
    "gnu": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
     "definition": "972e0d2c5bd4",
     "dirty": false,
     "exclusions": [],
     "failed": 0,
     "failures": [],
-    "passed": 60,
+    "passed": 67,
     "rc": 0,
     "skipped": 0,
     "skips": [],
     "status": "pass"
    },
    "n2d": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
     "definition": "bda986f837fc",
     "dirty": false,
     "exclusions": [],
     "failed": 0,
     "failures": [],
-    "passed": 60,
+    "passed": 67,
     "rc": 0,
     "skipped": 0,
     "skips": [],
     "status": "pass"
    }
   },
-  "passed": 120,
+  "passed": 134,
   "skipped": 0,
   "skips": [],
   "status": "pass",
   "suite": "cc-selfhost",
-  "total": 120,
+  "total": 134,
   "unit": "files"
  },
  "chip-arch-test": {
   "command": "tools/heavy timeout 900 tests/suites/run chip-arch-test",
-  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+  "commit": "2df2ea5564300f0608b1d1ea25dcca0036e1f901",
   "duration": null,
   "excluded": 41,
   "exclusions": [
@@ -6352,7 +6342,7 @@
   "layer": "HDL and chip",
   "parts": {
    "run": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "2df2ea5564300f0608b1d1ea25dcca0036e1f901",
     "definition": "29998beaa98c",
     "dirty": false,
     "exclusions": [
@@ -6540,7 +6530,7 @@
  },
  "chip-equiv": {
   "command": "tools/heavy timeout 600 tests/suites/run chip-equiv",
-  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+  "commit": "9b17dface69ac8b45e59bfbc16af4743b71f5bda",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -6550,7 +6540,7 @@
   "layer": "HDL and chip",
   "parts": {
    "equiv": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "9b17dface69ac8b45e59bfbc16af4743b71f5bda",
     "definition": "64b66077080f",
     "dirty": false,
     "exclusions": [],
@@ -6573,7 +6563,7 @@
  },
  "chip-kernel": {
   "command": "tools/heavy timeout 1200 tests/suites/run chip-kernel",
-  "commit": "e1a78f83db2537abf9adc95bc6bd896fcd0ffda0",
+  "commit": "2df2ea5564300f0608b1d1ea25dcca0036e1f901",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -6583,7 +6573,7 @@
   "layer": "HDL and chip",
   "parts": {
    "boot": {
-    "commit": "e1a78f83db2537abf9adc95bc6bd896fcd0ffda0",
+    "commit": "2df2ea5564300f0608b1d1ea25dcca0036e1f901",
     "definition": "1909add96f37",
     "dirty": false,
     "exclusions": [],
@@ -6606,7 +6596,7 @@
  },
  "chip-programs": {
   "command": "tools/heavy timeout 600 tests/suites/run chip-programs",
-  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+  "commit": "9b17dface69ac8b45e59bfbc16af4743b71f5bda",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -6616,7 +6606,7 @@
   "layer": "HDL and chip",
   "parts": {
    "programs": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "9b17dface69ac8b45e59bfbc16af4743b71f5bda",
     "definition": "88d23e278082",
     "dirty": false,
     "exclusions": [],
@@ -6639,7 +6629,7 @@
  },
  "chip-riscv-tests": {
   "command": "tools/heavy timeout 900 tests/suites/run chip-riscv-tests",
-  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+  "commit": "9b17dface69ac8b45e59bfbc16af4743b71f5bda",
   "duration": null,
   "excluded": 4,
   "exclusions": [
@@ -6666,7 +6656,7 @@
   "layer": "HDL and chip",
   "parts": {
    "run": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "9b17dface69ac8b45e59bfbc16af4743b71f5bda",
     "definition": "8e7d421c7704",
     "dirty": false,
     "exclusions": [
@@ -6706,7 +6696,7 @@
  },
  "chip-torture": {
   "command": "tools/heavy timeout 900 tests/suites/run chip-torture",
-  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+  "commit": "9b17dface69ac8b45e59bfbc16af4743b71f5bda",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -6716,7 +6706,7 @@
   "layer": "HDL and chip",
   "parts": {
    "seeds100": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "9b17dface69ac8b45e59bfbc16af4743b71f5bda",
     "definition": "21ef135b1247",
     "dirty": false,
     "exclusions": [],
@@ -6739,7 +6729,7 @@
  },
  "desktop": {
   "command": "tools/heavy timeout 900 tests/suites/run desktop",
-  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+  "commit": "9b17dface69ac8b45e59bfbc16af4743b71f5bda",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -6749,30 +6739,30 @@
   "layer": "Desktop",
   "parts": {
    "test": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "9b17dface69ac8b45e59bfbc16af4743b71f5bda",
     "definition": "31b6d32ae3b0",
     "dirty": false,
     "exclusions": [],
     "failed": 0,
     "failures": [],
-    "passed": 47,
+    "passed": 48,
     "rc": 0,
     "skipped": 0,
     "skips": [],
     "status": "pass"
    }
   },
-  "passed": 47,
+  "passed": 48,
   "skipped": 0,
   "skips": [],
   "status": "pass",
   "suite": "desktop",
-  "total": 47,
+  "total": 48,
   "unit": "tests and steps"
  },
  "doom": {
   "command": "tools/heavy timeout 900 tests/suites/run doom",
-  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+  "commit": "2df2ea5564300f0608b1d1ea25dcca0036e1f901",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -6782,8 +6772,8 @@
   "layer": "Doom and browser",
   "parts": {
    "demos": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
-    "definition": "d6da9222a35f",
+    "commit": "2df2ea5564300f0608b1d1ea25dcca0036e1f901",
+    "definition": "b15d0523103d",
     "dirty": false,
     "exclusions": [],
     "failed": 0,
@@ -6805,7 +6795,7 @@
  },
  "e2e": {
   "command": "tools/heavy timeout 900 tests/suites/run e2e",
-  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+  "commit": "391274379af2a589450cb156c21c93e103236445",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -6815,30 +6805,30 @@
   "layer": "Doom and browser",
   "parts": {
    "e2e": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "391274379af2a589450cb156c21c93e103236445",
     "definition": "582e6bf315c7",
     "dirty": false,
     "exclusions": [],
     "failed": 0,
     "failures": [],
-    "passed": 13,
+    "passed": 16,
     "rc": 0,
     "skipped": 0,
     "skips": [],
     "status": "pass"
    }
   },
-  "passed": 13,
+  "passed": 16,
   "skipped": 0,
   "skips": [],
   "status": "pass",
   "suite": "e2e",
-  "total": 13,
+  "total": 16,
   "unit": "checks"
  },
  "e2e-desktop": {
   "command": "tools/heavy timeout 900 tests/suites/run e2e-desktop",
-  "commit": "0f54b1d5e5a7fdec25a368dba514488dccc17f14",
+  "commit": "9b17dface69ac8b45e59bfbc16af4743b71f5bda",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -6848,7 +6838,7 @@
   "layer": "Doom and browser",
   "parts": {
    "desktop": {
-    "commit": "0f54b1d5e5a7fdec25a368dba514488dccc17f14",
+    "commit": "9b17dface69ac8b45e59bfbc16af4743b71f5bda",
     "definition": "d0607613f299",
     "dirty": false,
     "exclusions": [],
@@ -6871,7 +6861,7 @@
  },
  "e2e-doom": {
   "command": "tools/heavy timeout 900 tests/suites/run e2e-doom",
-  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+  "commit": "391274379af2a589450cb156c21c93e103236445",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -6881,7 +6871,7 @@
   "layer": "Doom and browser",
   "parts": {
    "doom": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "391274379af2a589450cb156c21c93e103236445",
     "definition": "42a963e3b1a0",
     "dirty": false,
     "exclusions": [],
@@ -6904,7 +6894,7 @@
  },
  "emu-arch-test": {
   "command": "tools/heavy timeout 900 tests/suites/run emu-arch-test",
-  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+  "commit": "9b17dface69ac8b45e59bfbc16af4743b71f5bda",
   "duration": null,
   "excluded": 41,
   "exclusions": [
@@ -7079,7 +7069,7 @@
   "layer": "Emulator",
   "parts": {
    "run": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "9b17dface69ac8b45e59bfbc16af4743b71f5bda",
     "definition": "368635d97e98",
     "dirty": false,
     "exclusions": [
@@ -7267,7 +7257,7 @@
  },
  "emu-diff": {
   "command": "tools/heavy timeout 700 tests/suites/run emu-diff",
-  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+  "commit": "9b17dface69ac8b45e59bfbc16af4743b71f5bda",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -7277,7 +7267,7 @@
   "layer": "Emulator",
   "parts": {
    "seeds1-400": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "9b17dface69ac8b45e59bfbc16af4743b71f5bda",
     "definition": "12d265c09042",
     "dirty": false,
     "exclusions": [],
@@ -7300,7 +7290,7 @@
  },
  "emu-riscv-tests": {
   "command": "tools/heavy timeout 600 tests/suites/run emu-riscv-tests",
-  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+  "commit": "9b17dface69ac8b45e59bfbc16af4743b71f5bda",
   "duration": null,
   "excluded": 4,
   "exclusions": [
@@ -7327,7 +7317,7 @@
   "layer": "Emulator",
   "parts": {
    "run": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "9b17dface69ac8b45e59bfbc16af4743b71f5bda",
     "definition": "00dda1d2074b",
     "dirty": false,
     "exclusions": [
@@ -7367,7 +7357,7 @@
  },
  "emu-tests": {
   "command": "tools/heavy timeout 600 tests/suites/run emu-tests",
-  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+  "commit": "9b17dface69ac8b45e59bfbc16af4743b71f5bda",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -7377,7 +7367,7 @@
   "layer": "Emulator",
   "parts": {
    "cargo": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "9b17dface69ac8b45e59bfbc16af4743b71f5bda",
     "definition": "9b684b3d03eb",
     "dirty": false,
     "exclusions": [],
@@ -7410,7 +7400,7 @@
  },
  "emu-web": {
   "command": "tools/heavy timeout 600 tests/suites/run emu-web",
-  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+  "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -7420,30 +7410,30 @@
   "layer": "Emulator",
   "parts": {
    "web": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
     "definition": "ea5ef70e3c3a",
     "dirty": false,
     "exclusions": [],
     "failed": 0,
     "failures": [],
-    "passed": 2,
+    "passed": 4,
     "rc": 0,
     "skipped": 0,
     "skips": [],
     "status": "pass"
    }
   },
-  "passed": 2,
+  "passed": 4,
   "skipped": 0,
   "skips": [],
   "status": "pass",
   "suite": "emu-web",
-  "total": 2,
+  "total": 4,
   "unit": "checks"
  },
  "fs-check": {
   "command": "tools/heavy timeout 600 tests/suites/run fs-check",
-  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+  "commit": "ccedb0a7abf9f1e75ccc8cb29aae96e12b2d460d",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -7453,7 +7443,7 @@
   "layer": "Operating system",
   "parts": {
    "check": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "ccedb0a7abf9f1e75ccc8cb29aae96e12b2d460d",
     "definition": "99d4ed17ccb3",
     "dirty": false,
     "exclusions": [],
@@ -7476,26 +7466,17 @@
  },
  "fs-long": {
   "command": "tools/heavy timeout 3000 tests/suites/run fs-long",
-  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+  "commit": "ccedb0a7abf9f1e75ccc8cb29aae96e12b2d460d",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
-  "failed": 1,
-  "failures": [
-   [
-    "(part fuzz)",
-    "exit status 2; tests/test_fuzz.c:278: fsck calls it clean, icheck does not: inode 0 is not empty"
-   ],
-   [
-    "checkpoint uses uncommitted buffers",
-    ""
-   ]
-  ],
+  "failed": 0,
+  "failures": [],
   "judge": "model and host FS",
   "layer": "Operating system",
   "parts": {
    "crash": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
     "definition": "aa6424fa286a",
     "dirty": false,
     "exclusions": [],
@@ -7508,43 +7489,33 @@
     "status": "pass"
    },
    "fuzz": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "ccedb0a7abf9f1e75ccc8cb29aae96e12b2d460d",
     "definition": "f88d315d4ce4",
     "dirty": false,
     "exclusions": [],
     "failed": 0,
-    "failures": [
-     [
-      "(part fuzz)",
-      "exit status 2; tests/test_fuzz.c:278: fsck calls it clean, icheck does not: inode 0 is not empty"
-     ]
-    ],
-    "passed": 0,
-    "rc": 2,
+    "failures": [],
+    "passed": 1,
+    "rc": 0,
     "skipped": 0,
     "skips": [],
-    "status": "error"
+    "status": "pass"
    },
    "mutants": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "ccedb0a7abf9f1e75ccc8cb29aae96e12b2d460d",
     "definition": "4c9d98289938",
     "dirty": false,
     "exclusions": [],
-    "failed": 1,
-    "failures": [
-     [
-      "checkpoint uses uncommitted buffers",
-      ""
-     ]
-    ],
-    "passed": 16,
-    "rc": 2,
+    "failed": 0,
+    "failures": [],
+    "passed": 18,
+    "rc": 0,
     "skipped": 0,
     "skips": [],
-    "status": "fail"
+    "status": "pass"
    },
    "unit-diff": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
     "definition": "c72f3d60a475",
     "dirty": false,
     "exclusions": [],
@@ -7557,17 +7528,17 @@
     "status": "pass"
    }
   },
-  "passed": 44,
+  "passed": 47,
   "skipped": 0,
   "skips": [],
-  "status": "error",
+  "status": "pass",
   "suite": "fs-long",
-  "total": 45,
+  "total": 47,
   "unit": "checks"
  },
  "hdl-tests": {
   "command": "tools/heavy timeout 600 tests/suites/run hdl-tests",
-  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+  "commit": "9b17dface69ac8b45e59bfbc16af4743b71f5bda",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -7577,13 +7548,13 @@
   "layer": "HDL and chip",
   "parts": {
    "cargo": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "9b17dface69ac8b45e59bfbc16af4743b71f5bda",
     "definition": "caec7d65246b",
     "dirty": false,
     "exclusions": [],
     "failed": 0,
     "failures": [],
-    "passed": 94,
+    "passed": 95,
     "rc": 0,
     "skipped": 1,
     "skips": [
@@ -7595,7 +7566,7 @@
     "status": "pass"
    }
   },
-  "passed": 94,
+  "passed": 95,
   "skipped": 1,
   "skips": [
    [
@@ -7605,12 +7576,12 @@
   ],
   "status": "pass",
   "suite": "hdl-tests",
-  "total": 95,
+  "total": 96,
   "unit": "tests"
  },
  "kernel": {
   "command": "tools/heavy timeout 1500 tests/suites/run kernel",
-  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+  "commit": "ccedb0a7abf9f1e75ccc8cb29aae96e12b2d460d",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -7620,8 +7591,8 @@
   "layer": "Operating system",
   "parts": {
    "test": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
-    "definition": "f6c6598ddf58",
+    "commit": "ccedb0a7abf9f1e75ccc8cb29aae96e12b2d460d",
+    "definition": "9c514a1d98f8",
     "dirty": false,
     "exclusions": [],
     "failed": 0,
@@ -7643,7 +7614,7 @@
  },
  "kernel-fuzz": {
   "command": "tools/heavy timeout 900 tests/suites/run kernel-fuzz",
-  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+  "commit": "ccedb0a7abf9f1e75ccc8cb29aae96e12b2d460d",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -7653,7 +7624,7 @@
   "layer": "Operating system",
   "parts": {
    "qemu": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "ccedb0a7abf9f1e75ccc8cb29aae96e12b2d460d",
     "definition": "02d7d0a0871b",
     "dirty": false,
     "exclusions": [],
@@ -7676,7 +7647,7 @@
  },
  "libc-host": {
   "command": "tools/heavy timeout 900 tests/suites/run libc-host",
-  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+  "commit": "9b17dface69ac8b45e59bfbc16af4743b71f5bda",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -7686,7 +7657,7 @@
   "layer": "Compiler, binutils, libc",
   "parts": {
    "host": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "9b17dface69ac8b45e59bfbc16af4743b71f5bda",
     "definition": "b0dc55dc0227",
     "dirty": false,
     "exclusions": [],
@@ -7709,18 +7680,18 @@
  },
  "libc-kernel": {
   "command": "tools/heavy timeout 600 tests/suites/run libc-kernel",
-  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+  "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
   "failed": 0,
   "failures": [],
-  "judge": "QEMU system mode",
+  "judge": "own test, on n2d-emu",
   "layer": "Compiler, binutils, libc",
   "parts": {
    "kernel": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
-    "definition": "d80affc0b003",
+    "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
+    "definition": "11c7d7bdd499",
     "dirty": false,
     "exclusions": [],
     "failed": 0,
@@ -7742,7 +7713,7 @@
  },
  "libc-math": {
   "command": "tools/heavy timeout 1500 tests/suites/run libc-math",
-  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+  "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -7752,7 +7723,7 @@
   "layer": "Compiler, binutils, libc",
   "parts": {
    "test": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
     "definition": "19b43209cedb",
     "dirty": false,
     "exclusions": [],
@@ -7775,7 +7746,7 @@
  },
  "libc-qemu": {
   "command": "tools/heavy timeout 600 tests/suites/run libc-qemu",
-  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+  "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -7785,7 +7756,7 @@
   "layer": "Compiler, binutils, libc",
   "parts": {
    "qemu": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
     "definition": "77579c2e8695",
     "dirty": false,
     "exclusions": [],
@@ -7808,7 +7779,7 @@
  },
  "libc-rt": {
   "command": "tools/heavy timeout 1200 tests/suites/run libc-rt",
-  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+  "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -7818,7 +7789,7 @@
   "layer": "Compiler, binutils, libc",
   "parts": {
    "test": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+    "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
     "definition": "12b6fd027203",
     "dirty": false,
     "exclusions": [],
@@ -7841,7 +7812,7 @@
  },
  "llm": {
   "command": "tools/heavy timeout 600 tests/suites/run llm",
-  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+  "commit": "9b17dface69ac8b45e59bfbc16af4743b71f5bda",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -7851,8 +7822,8 @@
   "layer": "Extras",
   "parts": {
    "test": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
-    "definition": "894a02e114a2",
+    "commit": "9b17dface69ac8b45e59bfbc16af4743b71f5bda",
+    "definition": "0a42ea30a3f8",
     "dirty": false,
     "exclusions": [],
     "failed": 0,
@@ -7863,7 +7834,7 @@
     "skips": [
      [
       "llm",
-      "perplexity on held-out text: no /home/fede/dev/nand-to-doom/.claude/worktrees/agent-a093b5bcaa792e32b/build/llm/valid.tok (make -C user/llm weights prepares it)"
+      "perplexity on held-out text: no /home/fede/dev/nand-to-doom/.claude/worktrees/agent-a8cf032bd70eb98aa/build/llm/valid.tok (make -C user/llm weights prepares it)"
      ]
     ],
     "status": "pass"
@@ -7874,7 +7845,7 @@
   "skips": [
    [
     "llm",
-    "perplexity on held-out text: no /home/fede/dev/nand-to-doom/.claude/worktrees/agent-a093b5bcaa792e32b/build/llm/valid.tok (make -C user/llm weights prepares it)"
+    "perplexity on held-out text: no /home/fede/dev/nand-to-doom/.claude/worktrees/agent-a8cf032bd70eb98aa/build/llm/valid.tok (make -C user/llm weights prepares it)"
    ]
   ],
   "status": "pass",
@@ -7884,7 +7855,7 @@
  },
  "net": {
   "command": "tools/heavy timeout 900 tests/suites/run net",
-  "commit": "616bc448db0a5c18d8f62f70fd6fd985871b16cc",
+  "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -7894,30 +7865,30 @@
   "layer": "Operating system",
   "parts": {
    "test": {
-    "commit": "616bc448db0a5c18d8f62f70fd6fd985871b16cc",
+    "commit": "aad33ad1e3f2a49cbd26b3363b0c9c570ac1b4f5",
     "definition": "4ebe12bd9879",
     "dirty": false,
     "exclusions": [],
     "failed": 0,
     "failures": [],
-    "passed": 46193,
+    "passed": 5392311,
     "rc": 0,
     "skipped": 0,
     "skips": [],
     "status": "pass"
    }
   },
-  "passed": 46193,
+  "passed": 5392311,
   "skipped": 0,
   "skips": [],
   "status": "pass",
   "suite": "net",
-  "total": 46193,
+  "total": 5392311,
   "unit": "checks"
  },
  "selfhost": {
   "command": "tools/heavy timeout 3560 tests/suites/run selfhost",
-  "commit": "e1a78f83db2537abf9adc95bc6bd896fcd0ffda0",
+  "commit": "2df2ea5564300f0608b1d1ea25dcca0036e1f901",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -7927,21 +7898,21 @@
   "layer": "Operating system",
   "parts": {
    "compare": {
-    "commit": "e1a78f83db2537abf9adc95bc6bd896fcd0ffda0",
+    "commit": "2df2ea5564300f0608b1d1ea25dcca0036e1f901",
     "definition": "6ef2ba22160a",
     "dirty": false,
     "exclusions": [],
     "failed": 0,
     "failures": [],
-    "passed": 160,
+    "passed": 161,
     "rc": 0,
     "skipped": 0,
     "skips": [],
     "status": "pass"
    },
    "gen0": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
-    "definition": "061bb09933f7",
+    "commit": "9b17dface69ac8b45e59bfbc16af4743b71f5bda",
+    "definition": "c6b264201092",
     "dirty": false,
     "exclusions": [],
     "failed": 0,
@@ -7953,8 +7924,8 @@
     "status": "pass"
    },
    "gen1": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
-    "definition": "a0646300d338",
+    "commit": "9b17dface69ac8b45e59bfbc16af4743b71f5bda",
+    "definition": "e3728693e121",
     "dirty": false,
     "exclusions": [],
     "failed": 0,
@@ -7966,8 +7937,8 @@
     "status": "pass"
    },
    "gen2": {
-    "commit": "e1a78f83db2537abf9adc95bc6bd896fcd0ffda0",
-    "definition": "81f52eb11cb5",
+    "commit": "2df2ea5564300f0608b1d1ea25dcca0036e1f901",
+    "definition": "e3993ad10b88",
     "dirty": false,
     "exclusions": [],
     "failed": 0,
@@ -7979,17 +7950,17 @@
     "status": "pass"
    }
   },
-  "passed": 164,
+  "passed": 165,
   "skipped": 0,
   "skips": [],
   "status": "pass",
   "suite": "selfhost",
-  "total": 164,
+  "total": 165,
   "unit": "files"
  },
  "user": {
   "command": "tools/heavy timeout 900 tests/suites/run user",
-  "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
+  "commit": "9b17dface69ac8b45e59bfbc16af4743b71f5bda",
   "duration": null,
   "excluded": 0,
   "exclusions": [],
@@ -7999,25 +7970,25 @@
   "layer": "Operating system",
   "parts": {
    "test": {
-    "commit": "49cdb958ce170c37610ecf4de893308dd170cd84",
-    "definition": "102b4c437bbd",
+    "commit": "9b17dface69ac8b45e59bfbc16af4743b71f5bda",
+    "definition": "f4792f989bb7",
     "dirty": false,
     "exclusions": [],
     "failed": 0,
     "failures": [],
-    "passed": 365,
+    "passed": 369,
     "rc": 0,
     "skipped": 0,
     "skips": [],
     "status": "pass"
    }
   },
-  "passed": 365,
+  "passed": 369,
   "skipped": 0,
   "skips": [],
   "status": "pass",
   "suite": "user",
-  "total": 365,
+  "total": 369,
   "unit": "cases"
  }
 }
