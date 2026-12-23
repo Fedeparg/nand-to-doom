@@ -1,0 +1,231 @@
+#!/usr/bin/env python3
+"""run [SITEDIR]: boot the demo image (default build/demo) in headless Chrome and use it.
+
+Serves SITEDIR, waits for the shell prompt on the page's console, types commands with real key
+events, checks what comes back, then the framebuffer canvas, mouse capture, pause, reset and the
+error panel. Screenshots: build/e2e/shell.png and build/e2e/screen.png. Exit 0 only if all passed.
+
+Needs `make image` first. Heavy (Chrome): tools/heavy timeout 300 tests/e2e/run
+"""
+import json
+import os
+import re
+import select
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
+sys.path.insert(0, os.path.join(ROOT, "web/test"))
+sys.dont_write_bytecode = True
+from chrome import Chrome  # noqa: E402
+
+TOTAL = 240  # seconds for the whole run
+OUT = os.path.join(ROOT, "build/e2e")
+CONSOLE = 'document.getElementById("console").textContent'
+PROMPT = "\n$ "
+
+
+class Failure(Exception):
+    pass
+
+
+class Page:
+    def __init__(self, chrome):
+        self.chrome = chrome
+
+    def js(self, expression):
+        return self.chrome.evaluate(expression)
+
+    def expect(self, what, expression, timeout=30):
+        if not self.chrome.wait(expression, timeout):
+            raise Failure(f"timed out after {timeout} s waiting for {what}")
+
+    def key(self, key, code, vk, text=""):
+        down = {"type": "keyDown" if text else "rawKeyDown", "key": key, "code": code, "windowsVirtualKeyCode": vk}
+        if text:
+            down["text"] = down["unmodifiedText"] = text
+        self.chrome.call("Input.dispatchKeyEvent", **down)
+        self.chrome.call("Input.dispatchKeyEvent", type="keyUp", key=key, code=code, windowsVirtualKeyCode=vk)
+
+    def type(self, text):
+        for c in text:
+            if c == "\n":
+                self.key("Enter", "Enter", 13, "\r")
+            else:
+                self.key(c, "", 0, c)
+
+    def command(self, line, timeout=30):
+        """Type a shell line; return what the console shows from its echo to the next prompt."""
+        mark = len(self.js(CONSOLE))
+        self.type(line + "\n")
+        done = f"{CONSOLE}.slice({mark}).includes({json.dumps(PROMPT)}) && {CONSOLE}.endsWith('$ ')"
+        self.expect(f"the prompt after {line!r}", done, timeout)
+        return self.js(f"{CONSOLE}.slice({mark})")
+
+    def mouse(self, kind, x, y, **more):
+        self.chrome.call("Input.dispatchMouseEvent", type=kind, x=x, y=y, **more)
+
+    def click_on(self, element):
+        box = json.loads(self.js(f"JSON.stringify(document.getElementById('{element}').getBoundingClientRect())"))
+        x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+        self.mouse("mousePressed", x, y, button="left", buttons=1, clickCount=1)
+        self.mouse("mouseReleased", x, y, button="left", clickCount=1)
+        return x, y
+
+
+def step(name):
+    print(f"ok {name}", flush=True)
+
+
+def boot(page):
+    page.expect("the shell prompt", f"{CONSOLE}.includes('init: starting /bin/sh') && {CONSOLE}.endsWith('$ ')", 60)
+    if page.js('document.getElementById("status").dataset.state') != "running":
+        raise Failure("the status is not 'running'")
+    if not page.js('document.getElementById("display").hidden'):
+        raise Failure("the canvas is visible although the guest has drawn nothing")
+
+
+def scenario(page, url):
+    page.chrome.open(url)
+    boot(page)
+    if page.js("document.activeElement.id") != "console":
+        raise Failure("the console does not have the keyboard at boot")
+    step("boot to the shell prompt")
+
+    got = page.command("echo hello-from-browser")
+    if got != "echo hello-from-browser\nhello-from-browser\n$ ":
+        raise Failure(f"echo: got {got!r}")
+    step("echo hello-from-browser")
+
+    got = page.command("ls /bin")
+    for name in ("cat", "echo", "init", "ls", "sh"):
+        if not re.search(rf"^- +[1-9]\d* {name}$", got, re.M):
+            raise Failure(f"ls /bin: no line for {name} in {got!r}")
+    step("ls /bin")
+
+    mark = len(page.js(CONSOLE))
+    page.type("echo typo")
+    for _ in range(4):
+        page.key("Backspace", "Backspace", 8)
+    page.command("fixed")
+    if not page.js(f"{CONSOLE}.slice({mark})").startswith("echo fixed\nfixed\n"):
+        raise Failure(f"Backspace: got {page.js(f'{CONSOLE}.slice({mark})')!r}")
+    step("Backspace edits the line")
+
+    page.expect("the speed readout", 'document.getElementById("speed").textContent.includes("% of real time")', 5)
+    page.chrome.screenshot(os.path.join(OUT, "shell.png"))
+    step("screenshot build/e2e/shell.png")
+
+    page.click_on("pause")
+    page.expect("pause", 'document.getElementById("status").dataset.state === "paused"', 5)
+    page.click_on("pause")
+    page.expect("resume", 'document.getElementById("status").dataset.state === "running"', 5)
+    page.click_on("console")
+    page.command("echo resumed")
+    step("pause and resume")
+
+    got = page.command("ktest fb", 60)
+    if "# 0 failed" not in got:
+        raise Failure(f"ktest fb: {got!r}")
+    page.expect("the canvas", '!document.getElementById("display").hidden', 5)
+    if page.js("document.activeElement.id") != "console":
+        raise Failure("the canvas took the keyboard from a user who was typing")
+    step("the canvas appears once the guest presents a frame")
+
+    # Mouse and keyboard reach the guest: intest prints every input event until Escape.
+    mark = len(page.js(CONSOLE))
+    page.type("intest\n")
+    page.expect("intest to start", f"{CONSOLE}.slice({mark}).includes('intest\\n')", 5)
+    time.sleep(0.5)  # it must have opened /dev/input before the events are sent
+    x, y = page.click_on("screen")
+    events = lambda pattern: f"/event {pattern}/.test({CONSOLE}.slice({mark}))"
+    page.expect("the screen to have the focus", 'document.activeElement.id === "screen"', 5)
+    locked = page.chrome.wait('document.pointerLockElement?.id === "screen"', 5)
+    if locked:
+        page.mouse("mouseMoved", x + 7, y + 5)
+        page.expect("a mouse move in the guest", events("03[0-9a-f]{6}"), 10)
+        page.mouse("mousePressed", x + 7, y + 5, button="left", buttons=1, clickCount=1)
+        page.mouse("mouseReleased", x + 7, y + 5, button="left", clickCount=1)
+        page.expect("a button press in the guest", events("04000001"), 10)
+        step("pointer lock: mouse motion and buttons reach the guest")
+    else:
+        print("WARN pointer lock refused by this Chrome: mouse capture NOT tested", flush=True)
+    page.key("a", "KeyA", 65, "a")
+    page.expect("the A key in the guest", events("01000004"), 10)
+    page.key("Escape", "Escape", 27)
+    page.expect("intest to end", f"{CONSOLE}.slice({mark}).includes('intest: done') && {CONSOLE}.endsWith('$ ')", 10)
+    step("keyboard events reach the guest from the canvas")
+    page.chrome.screenshot(os.path.join(OUT, "screen.png"))
+
+    page.js("document.exitPointerLock()")
+    page.js('window.before_reset = 1')
+    page.click_on("reset")
+    page.expect("the reload", "window.before_reset === undefined && window.n2d !== undefined", 30)
+    boot(page)
+    step("Reset boots again")
+
+    page.js(f"location.href = {json.dumps(url + 'index.html?rom=missing.bin')}")
+    page.expect("the error panel", '!!document.getElementById("error") && !document.getElementById("error").hidden && '
+                'document.getElementById("error-message").textContent.includes("HTTP 404")', 30)
+    step("a failed load shows the error panel")
+
+
+def serve(site):
+    server = subprocess.Popen([sys.executable, "-I", os.path.join(ROOT, "tools/serve"), site, "0"],
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    if not select.select([server.stdout], [], [], 10)[0]:
+        server.kill()
+        raise Failure("tools/serve did not start")
+    found = re.search(rb"at (http://\S+)", server.stdout.readline())
+    if not found:
+        server.kill()
+        raise Failure("tools/serve did not print its address")
+    return server, found[1].decode()
+
+
+def main():
+    site = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "build/demo"))
+    for name in ("index.html", "n2d_emu.wasm", "rom.bin", "disk.img"):
+        if not os.path.isfile(os.path.join(site, name)):
+            sys.exit(f"e2e: {site}/{name} is missing: run `make image` first")
+    os.makedirs(OUT, exist_ok=True)
+    for name in ("shell.png", "screen.png", "failure.png"):
+        if os.path.exists(os.path.join(OUT, name)):
+            os.remove(os.path.join(OUT, name))
+
+    def too_long(*_):
+        raise Failure(f"the run exceeded {TOTAL} s")
+
+    signal.signal(signal.SIGALRM, too_long)
+    signal.alarm(TOTAL)
+    server = chrome = page = None
+    try:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
+            try:
+                server, url = serve(site)
+                chrome = Chrome(profile, TOTAL)
+                page = Page(chrome)
+                scenario(page, url)
+            except (Failure, TimeoutError, RuntimeError) as error:
+                print(f"FAIL {error}", flush=True)
+                signal.alarm(20)
+                if page and chrome.session:
+                    print("---- console ----\n" + str(page.js(CONSOLE))[-2000:])
+                    print("status:", page.js('document.getElementById("status").textContent'))
+                    chrome.screenshot(os.path.join(OUT, "failure.png"))
+                return 1
+            finally:
+                if chrome:
+                    chrome.close()
+    finally:
+        if server:
+            server.kill()
+            server.wait()
+    print("e2e: PASS")
+    return 0
+
+
+sys.exit(main())
