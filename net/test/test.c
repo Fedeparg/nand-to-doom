@@ -1545,6 +1545,8 @@ static void random_mode(uint64_t seed, unsigned count)
         close_case(sub, l.loss, (int)(rnd(&r) % 2), (int)(rnd(&r) % 3), rnd(&r) % 400, rnd(&r) % 400, (int)(rnd(&r) % 2));
         if (i % 50 == 49) printf("  random: %u done, %d failures\n", i + 1, failures);
     }
+    /* The retry in transfer() must stay the exception: well below 1 % is expected. */
+    CHECK((unsigned)half_open <= 2 + count / 200);
     checks += (int)count;
 }
 
