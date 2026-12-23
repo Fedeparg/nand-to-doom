@@ -159,16 +159,17 @@ static struct mins *last_real(struct mblock *b, struct mins **before)
     return last;
 }
 
-/* b ends with a branch over a block that is just a jump: branch there instead. Only
- * branch tables can still lead to such a block, all else has been redirected. */
-static void branch_over_jump(int b, struct mins *c, const uint8_t *in_table)
+/* b ends with a branch over a block that is just a jump: branch there instead, unless
+ * something else still leads to that block or to an empty one in front of it (a branch
+ * table, or a jump that could not be redirected: the block jumps to itself). */
+static void branch_over_jump(int b, struct mins *c, const uint8_t *entered)
 {
     struct mins *j, *p;
     int e = b + 1;
 
-    while (e < m->nblocks && !first_real(&m->blocks[e]) && !in_table[e])
+    while (e < m->nblocks && !first_real(&m->blocks[e]) && !entered[e])
         e++;
-    if (e >= m->nblocks || in_table[e])
+    if (e >= m->nblocks || entered[e])
         return;
     j = last_real(&m->blocks[e], &p);
     if (j && !p && j->op == M_J && falls_into(e, c->target)) {
@@ -180,7 +181,7 @@ static void branch_over_jump(int b, struct mins *c, const uint8_t *in_table)
 
 static void jumps(void)
 {
-    uint8_t *in_table = NEWN(&bemem, uint8_t, m->nblocks + 1);
+    uint8_t *entered = NEWN(&bemem, uint8_t, m->nblocks + 1);  /* by a table or a jump */
     int b, i, k;
 
     for (b = 0; b < m->nblocks; b++)
@@ -190,8 +191,11 @@ static void jumps(void)
                 c->target = destination(c->target);
             else if (c->op == M_JTAB)
                 for (k = 0; k < c->u.sw->n; k++)
-                    in_table[c->u.sw->cases[k].blk->id] = 1;
+                    entered[c->u.sw->cases[k].blk->id] = 1;
         }
+    for (i = 0; i < m->ncode; i++)              /* where they lead after redirecting */
+        if (m->code[i].op >= M_BEQ && m->code[i].op <= M_J)
+            entered[m->code[i].target] = 1;
     for (b = 0; b < m->nblocks; b++) {
         struct mins *p, *c = last_real(&m->blocks[b], &p);
         if (!c)
@@ -203,7 +207,7 @@ static void jumps(void)
             c = p;
         }
         if (c->op >= M_BEQ && c->op <= M_BGEU)
-            branch_over_jump(b, c, in_table);
+            branch_over_jump(b, c, entered);
         if (c->op >= M_BEQ && c->op <= M_J && falls_into(b, c->target)) {
             c->op = M_NOP;
             continue;
