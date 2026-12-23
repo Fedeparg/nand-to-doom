@@ -8,7 +8,7 @@
 # Include it before the first rule. It leaves the default goal alone and defines
 #
 #   TDIR          the output tree: lib/ include/ obj/ kernel.elf rom.bin root/ ...
-#   HBIN          host programs (build/host/bin), the same for both toolchains
+#   TC_HBIN       host programs (build/host/bin), the same for both toolchains
 #   TC_CC         C compiler driver; also assembles and preprocesses .S files
 #   TC_AS TC_LD TC_AR TC_NM    assembler (.s only), linker, archiver, symbol lister
 #   TC_OBJDUMP    disassembler that knows -dr
@@ -28,7 +28,7 @@ export TOOLCHAIN
 
 CROSS ?= riscv64-unknown-elf-
 HOSTCC ?= gcc
-HBIN := $(TC_ROOT)/build/host/bin
+TC_HBIN := $(TC_ROOT)/build/host/bin
 EMU ?= $(or $(N2D_EMU),$(TC_ROOT)/target/release/n2d-emu)
 
 ifeq ($(TOOLCHAIN),n2d)
@@ -36,12 +36,12 @@ ifeq ($(TOOLCHAIN),n2d)
 TDIR := $(TC_ROOT)/build/target-n2d
 DK := $(TC_ROOT)/mk/no-container
 TC_CONTAINER :=
-TC_CC := $(HBIN)/ncc
-TC_AS := $(HBIN)/nas
-TC_LD := $(HBIN)/nld
-TC_AR := $(HBIN)/nar
-TC_NM := $(HBIN)/nnm
-TC_OBJDUMP := $(HBIN)/ndis
+TC_CC := $(TC_HBIN)/ncc
+TC_AS := $(TC_HBIN)/nas
+TC_LD := $(TC_HBIN)/nld
+TC_AR := $(TC_HBIN)/nar
+TC_NM := $(TC_HBIN)/nnm
+TC_OBJDUMP := $(TC_HBIN)/ndis
 N2D_OPT ?= -O0
 TC_OPT := $(N2D_OPT)
 TC_LEVELS := $(filter-out $(N2D_OPT),-O0 -O1 -O2)
@@ -50,13 +50,13 @@ TC_MACHINE := $(EMU) --fast --kernel
 # ncc: headers and libraries of this tree, and never a GNU stage
 export NCC_SYSROOT := $(TDIR)
 export NCC_TOOLCHAIN := n2d
-TC_DEPS := $(addprefix $(HBIN)/,ncc ncpp ncc1 nas nld nar nnm ndis)
+TC_DEPS := $(addprefix $(TC_HBIN)/,ncc ncpp ncc1 nas nld nar nnm ndis)
 # cc/ decides what is out of date; parallel makes take turns. An unchanged program keeps its
 # time, so nothing else is rebuilt. The outer make's variables (CC, OUT, ...) are not cc/'s.
 .PHONY: tc-build
 tc-build:
-	@mkdir -p $(HBIN)
-	@MAKEFLAGS= MAKEOVERRIDES= flock $(HBIN)/.lock $(MAKE) -s --no-print-directory -C $(TC_ROOT)/cc all CC=$(HOSTCC)
+	@mkdir -p $(TC_HBIN)
+	@MAKEFLAGS= MAKEOVERRIDES= flock $(TC_HBIN)/.lock $(MAKE) -s --no-print-directory -C $(TC_ROOT)/cc all CC=$(HOSTCC)
 $(TC_DEPS): tc-build ;
 
 else ifeq ($(TOOLCHAIN),gnu)
