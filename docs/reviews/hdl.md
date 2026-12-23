@@ -59,8 +59,8 @@ ports; any number of write ports in a fixed order, each with separately enabled 
 
 - **Truth by enumeration.** Five small designs (arithmetic, shifts, products, registers with an assertion, a memory with two write ports), 750 netlists with one
   damaged gate. Each verdict was compared with the result of trying every state and input: 674 harmful ones all refuted, 76 harmless ones all accepted.
-- **Everything but gates**: 273 netlists with a wrong flip-flop input, power-up value, macro address, enable or data, or assertion: none accepted that simulation can tell apart; 205 refuted, 68 unknown
-  (mostly nets that are read before they are computed).
+- **Everything but gates**: 273 netlists with a wrong flip-flop input, power-up value, macro address, enable or data, or assertion: none accepted that simulation can tell apart; 205 refuted, 68 unknown. (A net that
+  is read before it is computed is always unknown; the 68 were not sorted by cause.)
 - **No effort allowed** (0 conflicts): 62 of 200 become unknown, none wrongly equal.
 - **Meaning of tape instructions**: each of the 26 kinds without memory on 600 random operands against the interpreter; macro reads and writes beyond the end on all engines (`macro_addresses_beyond_the_end`).
 - **Skipped blocks**: the fast simulator does not run a block whose inputs did not change. The proof checks that everything a block reads is announced to it.
@@ -75,7 +75,7 @@ Simulation in lock-step tests those.
 every value as a list of bits. It covers what `fuzz.rs` does not: nested expressions with as few parentheses as the precedence table allows, context-given widths,
 `logic` blocks with `if`, `match`, `for`, `let` and `var`, run-time indices on both sides of an assignment, structs, arrays, enums, functions, partial memory writes,
 parameterised instances, items in any order. Names, outputs, registers and memories are compared, `equiv` runs on every program, and the proof on a sample.
-Result: 6,000 single modules and 2,600 four-level hierarchies, none rejected, no difference. Of 180 programs given to the proof, 173 were proven completely and none refuted; the 7
+Result: 6,000 single modules and 2,000 four-module hierarchies, none rejected, no difference. Of 180 programs given to the proof, 173 were proven completely and none refuted; the 7
 others have products in different forms, on which the solver gives up (0.4 % of all bits).
 More: `N2D_FUZZ_SEEDS=FIRST..LAST cargo test --release -p n2d-hdl --test fuzz_programs single_modules`.
 The first versions of the generator produced invalid programs; every rejection that was looked at was the generator's mistake, not the compiler's.
