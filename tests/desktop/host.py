@@ -40,9 +40,9 @@ def test(f):
     return f
 
 
-def unit(*args, status=0, timeout=100):
+def unit(*args, status=0, timeout=100, env=None):
     try:
-        r = subprocess.run([UNIT, *map(str, args)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
+        r = subprocess.run([UNIT, *map(str, args)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout, env=env)
     except subprocess.TimeoutExpired:
         raise Failure(f"unit {args}: not done after {timeout} s") from None
     if r.returncode != status:
@@ -265,12 +265,28 @@ def big_numbers(tmp):
 
 
 @test
+def big_pages(tmp):
+    """Little text that wants much memory: the browser keeps to a part of what a small machine has."""
+    note = "The page is too big"
+    few = dict(os.environ, ASAN_OPTIONS="hard_rss_limit_mb=350:quarantine_size_mb=1:max_malloc_fill_size=1:malloc_context_size=0")
+    for html, cut in (("<b>" * 2500000, True), ("<p " + "a " * 3500000 + ">x", True), ("<p a>" * 1500000, True), ("a<br>" * 1500000, True),
+                      ("<style>" + ("a," * 99 + "b{top:0;margin:0}") * 34000 + "</style><p>x", False),
+                      ("<style>" + "b{" + "margin:0;" * 800000 + "}</style><p>x", False),
+                      ("<p style='" + "margin:0;" * 800000 + "'>x", False),
+                      ("<pre>" + "x" * 7000000, False), ("<pre>" + "a\n" * 3500000, True), ("<p style='width:1px'>" + "a " * 3500000, True)):
+        open(tmp + "/page.html", "w").write(html)
+        text = unit("layout", tmp + "/page.html", 600, env=few)
+        equal(note in text, cut, "the page is cut: " + html[:30])
+        assert cut or "x" in text
+
+
+@test
 def long_things(tmp):
     """What is long takes time in proportion; the numbers are such that its square would be minutes."""
     text = layout(tmp, "<p>" + "x" * 1000000, timeout=20)
     equal(sum(len(m) for m in re.findall(r'"(x+)"', text)), 1000000, "letters of a long word")
-    text = layout(tmp, "<ol start=5><li>x<li value=9>x<li>" + "<li>x" * 100000 + "</ol>", timeout=20)
-    equal(re.findall(r'"(\d+)\."', text), [str(n) for n in [5, *range(9, 100011)]], "numbers of a long list")
+    text = layout(tmp, "<ol start=5><li>x<li value=9>x<li>" + "<li>x" * 45000 + "</ol>", timeout=20)
+    equal(re.findall(r'"(\d+)\."', text), [str(n) for n in [5, *range(9, 45011)]], "numbers of a long list")
     layout(tmp, "<table>" + "<caption>x" * 20000 + "<tr><td>y</table>", timeout=20)
 
 

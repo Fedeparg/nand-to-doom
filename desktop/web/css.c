@@ -54,8 +54,12 @@ struct rule {
     struct rule *next;                  /* in its bucket */
 };
 
+#define TEXT_MAX (1 << 20)              /* bytes of style sheets, and rules, that a page can have; more is ignored */
+#define RULES_MAX 10000
+
 struct sheet {
     struct arena mem;
+    int text;
     int view_width, order, origin;
     struct rule *by_tag[TAG_OTHER + 1], *by_key[64], *any;
 };
@@ -570,8 +574,10 @@ static int selector(struct sheet *s, struct in *p, struct rule *r)
 
 static void file_rule(struct sheet *s, const struct rule *r, struct decl *decls)
 {
-    struct rule *n = arena_get(&s->mem, sizeof *n), **bucket;
+    struct rule *n, **bucket;
     const struct simple *last = &r->part[r->n - 1];
+    if (s->order >= RULES_MAX) return;
+    n = arena_get(&s->mem, sizeof *n);
     *n = *r;
     n->decls = decls;
     n->order = s->order++;
@@ -652,11 +658,19 @@ static void rules(struct sheet *s, struct in *p)
     }
 }
 
-void css_add(struct sheet *s, const char *text, int len)
+static struct in input(struct sheet *s, const char *text, int len)
 {
     struct in p;
+    if (len > TEXT_MAX - s->text) len = TEXT_MAX - s->text;
+    s->text += len;
     p.s = text;
     p.end = text + len;
+    return p;
+}
+
+void css_add(struct sheet *s, const char *text, int len)
+{
+    struct in p = input(s, text, len);
     rules(s, &p);
 }
 
@@ -921,9 +935,7 @@ static void compute(struct sheet *s, struct document *doc, struct node *n, const
         }
     }
     if ((v = node_attr(n, "style")) != NULL) {
-        struct in p;
-        p.s = v;
-        p.end = v + strlen(v);
+        struct in p = input(s, v, (int)strlen(v));
         own = declarations(s, &p);
     }
     for (pass = 0; pass < 4; pass++) {          /* font size first: em depends on it; then colour of borders */

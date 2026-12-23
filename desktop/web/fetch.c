@@ -15,7 +15,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#define BODY_MAX (16 << 20)
+#define BODY_MAX (8 << 20)              /* the machine has 128 MiB for everything */
 
 enum { RESOLVING, CONNECTING, READING };
 
@@ -35,7 +35,7 @@ static int room(struct fetch *f, int more)
     char *p;
     if (f->n + more + 1 <= f->cap) return 1;
     while (cap < f->n + more + 1) cap *= 2;
-    p = cap > 2 * BODY_MAX ? NULL : realloc(f->in, (size_t)cap);
+    p = cap > BODY_MAX ? NULL : realloc(f->in, (size_t)cap);
     if (!p) {
         fetch_fail(f, "The document is too big.");
         return 0;

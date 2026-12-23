@@ -8,6 +8,7 @@
 #define MAX_COLS 64
 #define FAR (1 << 28)                   /* no place is further away, and no line longer; a few of these still fit an int */
 #define COL_MAX (1 << 20)               /* no column is wider */
+#define ITEMS_MAX 200000                /* text after so many is left out */
 
 struct flow { int y, margin, minus; };  /* margins waiting for something to come after them, collapsed */
 
@@ -327,7 +328,7 @@ static void add_text(struct ctx *c, struct line *ln, struct node *n, const struc
     }
     if (ln->x <= ln->width || !wraps) return;
     if (ln->bp > 0 || (ln->bp == 0 && ln->blen)) line_break(c, ln);
-    while (ln->x > ln->width && ln->n) {        /* a word longer than the line */
+    while (ln->x > ln->width && ln->n && c->l->n < ITEMS_MAX) {         /* a word longer than the line */
         int fit, rest;
         p = &ln->piece[ln->n - 1];
         it = &c->l->item[p->item];
@@ -369,8 +370,10 @@ static void text_node(struct ctx *c, struct line *ln, struct node *n, const stru
     const char *s = n->text, *end = n->text + n->len;
 
     if (st->space == WS_PRE || st->space == WS_PRE_WRAP) {
-        int col = 0;
-        q = t = arena_get(&c->l->mem, (size_t)n->len * 8 + 1);
+        int col = 0, tabs = 0;
+        for (; s < end; s++) tabs += *s == '\t';
+        s = n->text;
+        q = t = arena_get(&c->l->mem, (size_t)n->len + 7 * (size_t)tabs + 1);
         while (s < end) {                       /* tabs to spaces, then line by line */
             if (*s == '\t') do *q++ = ' '; while (++col % 8);
             else if (*s == '\n') *q++ = '\n', col = 0;
@@ -382,7 +385,7 @@ static void text_node(struct ctx *c, struct line *ln, struct node *n, const stru
         for (;;) {
             int len = (int)strcspn(t, "\n");
             if (len) add_text(c, ln, n, st, t, len);
-            if (!t[len]) return;
+            if (!t[len] || c->l->n >= ITEMS_MAX) return;
             line_end(c, ln, 1);
             t += len + 1;
         }
@@ -398,7 +401,7 @@ static void text_node(struct ctx *c, struct line *ln, struct node *n, const stru
         }
     }
     *q = 0;
-    while (*t) {
+    while (*t && c->l->n < ITEMS_MAX) {
         int len;
         if (*t == ' ') {
             t++;
@@ -982,6 +985,21 @@ static void measure(struct node *n, int *min, int *max)
 
 /* ---- the page ---- */
 
+/* Says that text was left out. */
+static void incomplete(struct ctx *c, struct flow *f)
+{
+    static const char note[] = "[The page is too big: its rest is missing.]";
+    struct item *it = new_item(c, I_TEXT);
+    it->font = font_get(F_TEXT);
+    it->text = note;
+    it->len = (int)sizeof note - 1;
+    it->w = font_width(it->font, note, -1);
+    it->h = it->font->height;
+    it->x = 8;
+    it->y = f->y;
+    f->y = sum(f->y, it->h);
+}
+
 /* The background of an inline element: a box behind each line of its text */
 static void after_page(struct layout *l)
 {
@@ -1019,6 +1037,7 @@ struct layout *layout_page(struct document *d, int width)
     l->bg = d->body->style->has_bg ? d->body->style->bg : d->html->style->has_bg ? d->html->style->bg : 0xffffff;
     block_box(&c, d->html, &f, 0, width);
     settle(&f);
+    if (l->n >= ITEMS_MAX) incomplete(&c, &f);
     l->h = f.y;
     after_page(l);
     return l;
