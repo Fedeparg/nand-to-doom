@@ -47,6 +47,7 @@ struct defs {
     struct ins **def;           /* the only definition of a vreg, or NULL */
     struct block **blk;         /* its block */
     int *uses;                  /* number of operands that read it */
+    int cap;                    /* vregs made later are not in the tables */
 };
 void find_defs(struct ir_func *f, struct defs *d);      /* in tmpmem */
 struct ins *ins_copy(struct ins *i);    /* unlinked duplicate with its own operand lists */
@@ -85,5 +86,10 @@ void pass_out_of_ssa(struct ir_func *f);
 void pass_value(struct ir_func *f);             /* optval.c: folding, GVN, load elimination */
 void pass_dce(struct ir_func *f);
 void pass_dead_stores(struct ir_func *f);       /* optmem.c */
+
+void pass_licm(struct ir_func *f);              /* optloop.c */
+void pass_ivs(struct ir_func *f);
+void pass_settle(struct ir_func *f);
+void pass_bases(struct ir_func *f);             /* optbase.c */
 
 #endif

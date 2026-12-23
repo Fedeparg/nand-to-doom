@@ -314,6 +314,19 @@ static void finish(int r)               /* write a spilled result back */
         spill_slot("sw", R_T5, m->spill[r], R_T6);
 }
 
+static void sym_access(const char *op, int val, int scratch, struct symbol *s, int32_t off)
+{
+    mnem("lui");
+    buf_fmt(out, "%s, %%hi(", rname[scratch]);
+    sym_ref(s, off);
+    buf_puts(out, ")\n");
+    mnem(op);
+    buf_fmt(out, "%s, %%lo(", rname[val]);
+    sym_ref(s, off);
+    buf_fmt(out, ")(%s)\n", rname[scratch]);
+    bytes += 8;
+}
+
 static void emit_mem(struct mins *i)
 {
     const char *op = mname[i->op];
@@ -325,6 +338,15 @@ static void emit_mem(struct mins *i)
         rd = R_T5;                      /* scratch for the address */
     } else {
         val = rd = dst(i->rd);
+    }
+    if (i->mode == A_IMM && i->rs1 >= FIRST_VREG && m->again[i->rs1] >= 0) {
+        struct mins *a = &m->code[m->again[i->rs1]];
+        if (a->op == M_LA) {            /* the offset can join the address */
+            sym_access(op, val, rd, a->u.sym, (int32_t)((uint32_t)a->imm + (uint32_t)off));
+            if (!store)
+                finish(i->rd);
+            return;
+        }
     }
     switch (i->mode) {
     case A_IMM:
@@ -340,15 +362,7 @@ static void emit_mem(struct mins *i)
         bytes += 4;
         break;
     case A_SYM:
-        mnem("lui");
-        buf_fmt(out, "%s, %%hi(", rname[rd]);
-        sym_ref(i->u.sym, off);
-        buf_puts(out, ")\n");
-        mnem(op);
-        buf_fmt(out, "%s, %%lo(", rname[rd]);
-        sym_ref(i->u.sym, off);
-        buf_fmt(out, ")(%s)\n", rname[rd]);
-        bytes += 8;
+        sym_access(op, val, rd, i->u.sym, off);
         break;
     default:
         frame_ref(i->mode, i->slot, off, &base, &off);

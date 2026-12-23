@@ -4,6 +4,7 @@ programs in this directory, of ncc1 (a fixed version) compiling one of its own f
 
 usage: bench/run [--doom] [--gcc] [--only NAME,...] [--levels 0,1,2] [--write]
   --gcc     rebuild the GCC columns (one container; they are kept in build/bench)
+  --no-gcc  only our columns (no container)
   --doom    also Doom (needs make -C ports/doom; see doom() for what is built)
   --write   replace the tables in cc/docs/PERF.md
 Every program prints a checksum; different output between compilers is an error.
@@ -54,6 +55,8 @@ if only:
     programs = {n: s for n, s in programs.items() if n in only.split(",")}
 levels = option("--levels", "0,1,2").split(",")
 columns = ["gcc-O0", "gcc-O2"] + [f"ncc-O{n}" for n in levels]
+if "--no-gcc" in args:
+    columns = columns[2:]
 
 
 def sh(*cmd, **kw):
@@ -192,6 +195,10 @@ def doom():
 
 
 count, size, bad = measure()
+if "--no-gcc" in args:
+    for name in programs:
+        print(f"{name:10}" + "".join(f"{count.get((name, c), 0) / 1e6:9.3f}{size.get((name, c), 0):8}" for c in columns))
+    sys.exit(bad)
 blocks = {"instructions": table(programs, columns, count, 1e6, "M instructions"),
           "size": table(programs, columns, size, 1, "code bytes")}
 print(blocks["instructions"] + "\n\n" + blocks["size"])

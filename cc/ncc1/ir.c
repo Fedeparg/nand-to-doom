@@ -653,3 +653,39 @@ void ir_verify(struct ir_func *f, const char *when)
     if (f->ssa)
         verify_ssa(f);
 }
+
+/* ---- addresses -------------------------------------------------------- */
+
+struct access_ctx {
+    struct ins *i;
+    int64_t *off;
+};
+
+static void note_access(int *v, void *ctx)
+{
+    struct access_ctx *c = ctx;
+    int64_t k = (c->i->op == IR_LOAD || c->i->op == IR_STORE) && v == &c->i->a
+        ? (int64_t)(c->i->imm & 0xffffffffu) : -2;
+
+    if (c->off[*v] == -1)
+        c->off[*v] = k;
+    else if (c->off[*v] != k)
+        c->off[*v] = -2;
+}
+
+/* For every vreg: if it is only used as the address of loads and stores, all with the
+ * same offset, that offset; else a negative number. */
+int64_t *ir_access_offsets(struct ir_func *f, struct arena *a)
+{
+    struct access_ctx c;
+    struct block *b;
+    int k;
+
+    c.off = NEWN(a, int64_t, f->nvregs + 1);
+    for (k = 0; k < f->nvregs; k++)
+        c.off[k] = -1;
+    for (b = f->blocks; b; b = b->next)
+        for (c.i = b->first; c.i; c.i = c.i->next)
+            ir_uses(c.i, note_access, &c);
+    return c.off;
+}

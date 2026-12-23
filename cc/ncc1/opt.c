@@ -32,6 +32,13 @@ static const struct pass lowered[] = {
     {"value (lowered)", 1, pass_value},
     {"dce (lowered)", 1, pass_dce},
     {"cfg (lowered)", 1, pass_cfg},
+    {"licm", 2, pass_licm},
+    {"ivs", 2, pass_ivs},
+    {"value (after loops)", 2, pass_value},
+    {"dce (after loops)", 2, pass_dce},
+    {"cfg (after loops)", 2, pass_cfg},
+    {"settle", 1, pass_settle},
+    {"bases", 1, pass_bases},
     {"frequencies", 1, pass_frequencies},
     {"out-of-ssa", 1, pass_out_of_ssa},
     {0, 0, 0}

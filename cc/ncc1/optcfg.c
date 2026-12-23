@@ -353,6 +353,7 @@ void find_defs(struct ir_func *f, struct defs *d)
     struct ins *i;
     int k, v;
 
+    d->cap = f->nvregs;
     d->def = NEWN(&tmpmem, struct ins *, f->nvregs + 1);
     d->blk = NEWN(&tmpmem, struct block *, f->nvregs + 1);
     d->uses = NEWN(&tmpmem, int, f->nvregs + 1);

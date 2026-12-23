@@ -13,6 +13,7 @@ static int *mat;                        /* register holding a materialised vreg 
 static int *mat_epoch;                  /* ... if this matches the current epoch */
 static int epoch;
 static int nir;                         /* IR vregs */
+static int64_t *access_off;             /* see ir_access_offsets() */
 
 /* ---- emission --------------------------------------------------------- */
 
@@ -152,6 +153,30 @@ static void move_to(int rd, int v)      /* into a given (physical) register */
         put_mv(rd, use(v));
 }
 
+/* Symbol among the operands of the addition d if its result only serves as an address
+ * with one offset: then the low part of the symbol can go into the accesses. */
+static struct ins *indexed(struct ins *d)
+{
+    struct ins *s;
+
+    if (!d || d->op != IR_ADD || access_off[d->dst] < 0)
+        return NULL;
+    if ((s = foldable(d->b)) != NULL && s->op == IR_SYM && !foldable(d->a))
+        return s;
+    if ((s = foldable(d->a)) != NULL && s->op == IR_SYM && !foldable(d->b))
+        return s;
+    return NULL;
+}
+
+static void put_hi(int rd, struct symbol *s, uint32_t off)
+{
+    struct mins *i = put(M_LUI);
+
+    i->rd = rd;
+    i->u.sym = s;
+    i->imm = (int32_t)off;
+}
+
 /* ---- arithmetic ------------------------------------------------------- */
 
 static int log2_exact(uint32_t k)
@@ -179,6 +204,14 @@ static void sel_binary(struct ins *i)
         ra = use(a);
         n = use(b);
         put_rr(i->op == IR_MULHU ? M_MULHU : M_MULH, rd, ra, n);
+        return;
+    }
+    if (i->op == IR_ADD && indexed(i)) {
+        struct ins *s = indexed(i);
+        ra = use(s == foldable(b) ? a : b);
+        n = new_reg();
+        put_hi(n, s->sym, (uint32_t)((s->imm + (uint64_t)access_off[i->dst]) & 0xffffffffu));
+        put_rr(M_ADD, rd, ra, n);
         return;
     }
     if ((i->op == IR_ADD || i->op == IR_AND || i->op == IR_OR || i->op == IR_XOR || i->op == IR_MUL)
@@ -294,7 +327,7 @@ static void sel_memory(struct ins *i)
     static const uint8_t store[] = {0, M_SB, M_SB, M_SH, M_SH, M_SW};
     int is_load = i->op == IR_LOAD, val = -1, base = -1, mode = A_IMM;
     uint32_t off = (uint32_t)(i->imm & 0xffffffffu);
-    struct ins *d = foldable(i->a);
+    struct ins *d = foldable(i->a), *x = indexed(def[i->a]);
     struct mins *n;
 
     if (!is_load)
@@ -308,12 +341,14 @@ static void sel_memory(struct ins *i)
             mode = A_SYM;
         } else {
             base = new_reg();
-            n = put(M_LUI);
-            n->rd = base;
-            n->u.sym = d->sym;
-            n->imm = (int32_t)off;
+            put_hi(base, d->sym, off);
             mode = A_LO;
         }
+    } else if (x) {
+        off += (uint32_t)(x->imm & 0xffffffffu);
+        base = vreg(i->a);
+        mode = A_LO;
+        d = x;
     } else {
         if (d) {                        /* absolute address */
             uint32_t k = off + (uint32_t)(d->imm & 0xffffffffu);
@@ -605,6 +640,7 @@ static void analyse(void)
     nuses = NEWN(&bemem, int, nir + 1);
     mat = NEWN(&bemem, int, nir + 1);
     mat_epoch = NEWN(&bemem, int, nir + 1);
+    access_off = ir_access_offsets(fn, &bemem);
     for (b = fn->blocks; b; b = b->next)
         for (i = b->first; i; i = i->next) {
             i->flags &= (uint8_t)~INS_FUSED;

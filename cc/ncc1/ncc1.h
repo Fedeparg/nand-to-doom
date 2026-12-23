@@ -613,6 +613,7 @@ void place_block(struct ir_func *f, struct block *b);
 void ir_cfg(struct ir_func *f, struct arena *a);        /* prune, number, compute preds */
 int ir_nsuccs(struct ins *term);
 struct block *ir_succ(struct ins *term, int i);
+int64_t *ir_access_offsets(struct ir_func *f, struct arena *a);
 void ir_uses(struct ins *i, void (*fn)(int *v, void *ctx), void *ctx);
 void ir_dump(struct ir_func *f, struct buf *b);
 void ir_verify(struct ir_func *f, const char *when);
