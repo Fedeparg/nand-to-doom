@@ -867,7 +867,8 @@ int main(int argc, char **argv)
 
     while (step < h.steps) {
         double ts = now(), loss, norm;
-        if (budget > 0 && ts - t0 + 1.5 * step_time + 5 > budget) {
+        /* every run makes progress: the budget is looked at after the first step */
+        if (budget > 0 && step_time > 0 && ts - t0 + 1.5 * step_time + 5 > budget) {
             if (ckpt_write(ckpt, &h, step) != 0)
                 return 1;
             fprintf(stderr, "train: paused at step %d of %d (time budget); run again to continue\n", step,
