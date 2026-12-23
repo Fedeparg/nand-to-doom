@@ -21,6 +21,7 @@ programs that do not depend on the data model, host GCC with ASan/UBSan.
 | 12 | high for code with packed bit-fields (none in the system today) | `decl.c` access units, `irgen.c` `store_value` | A bit-field is read and written through a unit of 1, 2, 4 or 8 bytes. For a packed record whose size is not a power of two the unit of its last bit-field reached past the end: `struct __attribute__((packed)) { int f : 20; }` is 3 bytes and a store to `f` loaded and stored 4. The optimiser takes two objects as apart, so in `a.f = 1; b = 7; a.f = 2;` the second store reused the bytes loaded for the first and put the old value of the neighbour `b` back (seen with globals in `.data`; at -O0 the byte is only rewritten with itself, which still loses an update made by an interrupt or signal handler in between). Fix: such a field gets a unit of 3, 5, 6 or 7 bytes, loaded and stored in pieces. Unpacked records keep the milder form inside the record: `struct { int b : 20; char c; }` rewrites `c` when `b` is stored (allowed in C99, a data race since C11) — not changed. | -O1, -O2 (wrong value); all (extra bytes written) | `regress/rv-bitfield-overhang.c` | 2b078b9 |
 | 14 | medium (differs from the reference GCC where C99 leaves room) | `expr.c` `promoted` | The integer promotions looked at the width of a bit-field only when the operand was the member itself. The value of `s.f = e`, `s.f op= e`, `++s.f`, `s.f--` and `(e, s.f)` kept the declared type: with `unsigned b : 3`, `(s.b = 7) - 8 < 0` and `s.b-- - 2 < 0` were false, and `printf("%d", s.g++)` with `long long g : 20` passed 64 bits of variable arguments. In GCC those values are still the bit-field's (an int here): the comparisons are true and `printf` gets an int, so every later argument was read from the wrong place by code that is correct under GCC. C99 does not say which type such a value has (other compilers keep the declared one, as ours did); the system is built by GCC during bootstrap and judged against it, so ours now does what GCC does. Not matched on purpose: `sizeof (s.b = 1)` without an operator around it, where GCC answers with the size of its internal type of the field (1 for 3 bits). | all | `regress/rv-bitfield-value.c` | 92e9518 |
 | 17 | low (GNU builtin, not used by the system) | `isel.c` `IR_FRAMEADDR` | `__builtin_return_address(0)` copied the register `ra` where the builtin stands: after any call in the function that is an address inside the function itself (`g(); return __builtin_return_address(0);` at every level; at -O0 every use after a call). It is now loaded from the slot where the prologue saves `ra`. Found by reading. | all | `regress/rv-return-address.c` | 1feda21 |
+| 18 | low (accepts an invalid program, GNU case ranges) | `stmt.c` `case_label` | Only equal first values count as a duplicate case label: `case 1 ... 8:` next to `case 3:` is accepted (GCC: "duplicate case value"). The range is then tested first, so 3 goes to the range. | all | — | not fixed |
 | 13 | info (limitation) | `decl.c` | A packed bit-field that touches nine bytes (`long long x : 60` starting at bit 5) is refused with "packed bit-field spans more than 8 bytes"; GCC accepts it. | all | — | not fixed |
 | 5 | low (crash on hostile input) | front end, `irgen.c` | Recursive descent without a depth limit: input nested deeper than about 21 000 levels (parentheses, blocks, `?:`, casts, declarators, initialisers, struct bodies, … 22 kinds tried) overflowed the host stack (SIGSEGV, no diagnostic). | all | `run-errors` (`deep` cases) | 9468ba1: refused above 5000 levels with a message |
 | 6 | low (compile time) | optimiser at -O2 | Deeply nested loops cost about O(depth³): 1000 nested `for` 2.9 s, 2000 nested 22.5 s on the host. 9900 nested `?:` or `&&` at -O2 on the 16 MiB target end with "out of memory" (clean message). | -O2 | — | not fixed (optimiser author) |
@@ -84,7 +85,11 @@ Every mutant is killed by at least one generator. No back-end mutants were tried
 
 ### Reading
 Read in full: `optmem.c`, `optval.c`, `optfold.c`, `optslot.c`, `optloop.c`, `optssa.c` (mem2reg half), `opt.c`,
-`optcfg.c` (`thread_jump`, `skip_phis`, `skip_empty`, `join`), `post.c`, the call-save half of `regalloc.c` and `emit.c`,
+`optcfg.c` (`thread_jump`, `skip_phis`, `skip_empty`, `join`), `post.c`, `regalloc.c`, `emit.c`, `isel.c`, `legal.c`
+(findings 15 and 17 came from reading `isel.c`; `legal.c` — the argument words of the psABI, 64-bit arithmetic, shifts and
+comparisons, soft-float calls, switch tables and trees — and the frame layout, prologue and epilogue of `emit.c` are
+right as far as reading can tell), `builtin.c`, `stmt.c`, and of `irgen.c` calls, records by value, `va_arg`, parameters,
+loops, switches, returns and the stack level kept for variable length arrays (finding 16),
 and the whole diff of the optimiser branch that landed (pass gating by `opt_did`, lazy `need_defs`, `find_defs_room`,
 the value table growth, `cond_branch` with `REACH 4000`, inlining limits): no further finding.
 Found sound: range analysis and algebraic rewrites of the value pass, store/load forwarding across merges and loop
@@ -176,8 +181,10 @@ kind would read 0 instead of stopping the compiler; it cannot be made an error w
 - `setjmp` by name only (finding 8).
 
 ## Not reviewed
-- Not read: `legal.c`, `isel.c`, the colouring/coalescing/splitting half of `regalloc.c`, out-of-ssa, `optinline.c`,
-  `opt64.c`, `optbase.c`, the front end (beyond fuzzing), the preprocessor, the driver, `nas`, `nld`.
+- Not read: `optinline.c`, `opt64.c`, `optbase.c` (the second review, `compiler-optimiser-2.md`, has the mid-end),
+  of the front end `lex.c`, `type.c`, `init.c`, `complex.c`, `fp.c` and most of `decl.c` and `expr.c` (covered by
+  `gensem.py`, `genlayout.py`, `genconst.py`, the fuzzing and two hand-written probes of initialisers, scopes, old-style
+  functions and VLAs, not by reading), the preprocessor, the driver, `nas`, `nld`.
 - No generator for: struct layout of packed and over-aligned objects against GCC, string-literal merging, bit-field
   layout, the calling convention seen from the other side (`run-abi` links ncc objects with GCC objects; it was not
   run in this review).
