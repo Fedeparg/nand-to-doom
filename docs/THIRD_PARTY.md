@@ -4,6 +4,12 @@ None of this is committed. `tools/third_party/fetch [name...]` downloads it into
 `third_party/` (gitignored) and writes `third_party/MANIFEST.md`. "Judge only"
 means it is used to test our code and is never part of the system we ship.
 
+The demo needs only `doomgeneric` and `freedoom` (63 MB on disk, seconds to fetch). All six components that
+`fetch` knows take about 100 MB; `gcc-c-torture` also downloads the whole 92 MB GCC tarball and discards the rest.
+
+A demo image built with Doom contains GPL code: whoever distributes it must offer the source
+(`ports/doom/README.md`). Both licences are installed in it, in `/usr/share/doom`.
+
 | Name | URL | Pinned version | License | Role |
 |---|---|---|---|---|
 | riscv-tests | https://github.com/riscv-software-src/riscv-tests | `d11abcf43810c3f3abcb3e033d4b7de165cd07e7`, env submodule (riscv/riscv-test-env) `6de71edb142be36319e380ce782c3d1830c65d68` | BSD-3-Clause | judge only |

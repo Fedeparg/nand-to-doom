@@ -5,9 +5,15 @@
 - Everything heavy (cargo, `docker build`, test suites, Chrome) goes through
   `tools/heavy timeout <secs> <cmd>`, applied **by the caller**.
 - No script or Makefile calls `tools/heavy` itself: nested calls deadlock.
-- Put `timeout` after `tools/heavy`, so waiting for the lock does not count. The
-  lock is shared by every work tree of this project; a command that seems hung
+- `tools/heavy` runs at most three commands at a time, each in a systemd user
+  scope with 1.8 GB (`HEAVY_MEM`) and two CPUs. It needs `flock` and
+  `systemd-run --user`. It exists because this machine is shared: elsewhere, run
+  the same commands without `tools/heavy timeout <secs>`.
+- Put `timeout` after `tools/heavy`, so waiting for a slot does not count. The
+  slots are shared by every work tree of this project; a command that seems hung
   may only be queued.
+- `make -n` is not a dry run here: make executes recipe lines that contain
+  `$(MAKE)`, and some of them start a real build in the container.
 - Never `docker system prune`; never remove images or containers this project did
   not create; never stop processes you did not start.
 
@@ -16,6 +22,8 @@
 ```sh
 tools/heavy timeout 1800 tools/setup     # image (if missing) + wasm target + versions
 tools/third_party/fetch                  # third-party sources (network, not heavy)
+tools/heavy timeout 600 docker build --memory 2g -t n2d-archtest:1 -f tools/docker/Dockerfile.archtest tools/docker
+                                         # only for riscv-arch-test: adds the Sail reference model
 ```
 
 `tools/setup` does not rebuild an existing image. After editing
@@ -49,8 +57,8 @@ tools/heavy timeout 600 tools/dk make -C some/dir
   leave the container running. `SIGTERM`, as sent by `timeout`, is forwarded.
 - In a linked work tree the common git directory is mounted read-only: `git
   status`/`log` work inside, commits are made on the host.
-- Only the current work tree is visible. `third_party/` is per work tree (about
-  100 MB; run `fetch` in each); a symlink to another tree will not resolve.
+- Only the current work tree is visible, plus the main checkout's `third_party/`
+  (see the last section); a symlink to any other tree will not resolve.
 - Start-up costs about 0.3-0.5 s. For many small jobs, call one script inside the
   container rather than `tools/dk` once per file.
 
@@ -73,8 +81,9 @@ tools/heavy timeout 600 tools/dk make -C some/dir
 - **riscv-arch-test (3.10.0, old framework):** tests are plain `.S` files that
   need `riscv-test-suite/env` plus our own `model_test.h` and linker script, and
   `-DXLEN=32 -DTEST_CASE_1`. They run in M-mode (not under `qemu-riscv32`).
-  `riscof` and the Sail reference model are **not** installed; compare
-  signatures against QEMU or our emulator. The newer ACT4 framework was not
+  `riscof` is not used. The Sail reference model is not in this image but in
+  `n2d-archtest:1` (see Setup); `tests/suites/run emu-arch-test` and
+  `chip-arch-test` compare signatures with it. The newer ACT4 framework was not
   chosen because it needs that reference model.
 - **Csmith:** headers in `/usr/include/csmith`. It reads or creates
   `platform.info` in the current directory; for rv32 write `integer size = 4`
@@ -113,4 +122,8 @@ One `chrome-shot` run, the very first on this host, hung until its 60 s timeout.
 It did not recur; the tools now retry a timed-out run once.
 
 ## Shared third-party tree
-The suites are fetched once into the main checkout (`/home/fede/dev/nand-to-doom/third_party`); `tools/dk` mounts that path read-only inside every worktree, so runners should reference it through `N2D_THIRD_PARTY` (default: `$(git rev-parse --path-format=absolute --git-common-dir)/../third_party`). Build suite outputs under your own `build/`, never inside `third_party/`.
+`tools/third_party/fetch` writes to `third_party/` of the tree it is run in. Run it once, in the main checkout
+(about 100 MB): `tools/dk` mounts that directory read-only inside every linked work tree. Runners should reference it
+through `N2D_THIRD_PARTY` (default: `$(git rev-parse --path-format=absolute --git-common-dir)/../third_party`); some
+ignore a copy fetched into a linked work tree. In an ordinary clone the two are the same directory. Build suite
+outputs under your own `build/`, never inside `third_party/`.
