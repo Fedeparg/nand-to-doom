@@ -40,7 +40,7 @@ top level and in `libc`, `libc/rt`, `libc/math`, `rom`, `kernel`, `fs` (`target`
 and `ports/doom`; the choice reaches every make started from there. The definitions are in
 `mk/toolchain.mk`; a new directory includes that file and uses its `TC_*` variables and `TDIR`.
 
-| | `n2d` (default) | `gnu` (the reference) |
+| | `n2d` | `gnu` (the reference) |
 |---|---|---|
 | tools | `ncc` (`ncpp`, `ncc1`), `nas`, `nld`, `nar`, `nnm`, `ndis` from `cc/`, rebuilt by the host gcc when their sources change; a new tool rebuilds the target objects | `riscv64-unknown-elf-` gcc 14.2 and binutils, in the container unless on `PATH` |
 | output | `build/target-n2d` | `build/target` |
