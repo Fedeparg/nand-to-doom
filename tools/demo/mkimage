@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Assemble the self-contained static demo site from what `make image` has built (run that, not
+# this):  mkimage [OUTDIR]   (default build/demo)
+# OUTDIR gets the page, n2d_emu.wasm, rom.bin and disk.img (boot header, kernel with its initrd,
+# file-system region).
+set -euo pipefail
+root=$(cd "$(dirname "$0")/../.." && pwd)
+cd "$root"
+out=${1:-build/demo}
+
+rm -rf "$out.tmp"
+mkdir -p "$out.tmp"
+cp -r web/dist/. "$out.tmp/"
+cp build/target/rom.bin "$out.tmp/"
+build/host/bin/mkdisk -k build/target/kernel.elf -s 16 -o "$out.tmp/disk.img"
+# Once the file system is in the tree, format its region (the kernel mounts it on /mnt).
+if [ -f fs/Makefile ]; then
+    build/fs/bin/mkfs.n2fs "$out.tmp/disk.img"
+fi
+size=$(stat -c %s "$out.tmp/disk.img")
+[ $((size % 512)) -eq 0 ] || { echo "mkimage: disk size $size is not a multiple of 512" >&2; exit 1; }
+rm -rf "$out"
+mv "$out.tmp" "$out"
+echo "demo image in $out: $(du -sh "$out" | cut -f1)"

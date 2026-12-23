@@ -3,7 +3,10 @@
 SUBDIRS := cc libc rom kernel fs net user desktop ports/doom rtl web tests
 ACTIVE  := $(foreach d,$(SUBDIRS),$(if $(wildcard $(d)/Makefile),$(d)))
 
-.PHONY: all check test gen clean $(ACTIVE)
+PORT ?= 8000
+DEMO := build/demo
+
+.PHONY: all check test gen clean image serve demo demo-native $(ACTIVE)
 all: gen
 	@for d in $(ACTIVE); do $(MAKE) -C $$d all || exit 1; done
 	@if ls crates/*/Cargo.toml >/dev/null 2>&1; then cargo build --release --workspace; fi
@@ -16,8 +19,29 @@ check:
 	@for d in $(ACTIVE); do echo "== check $$d"; $(MAKE) -C $$d check || exit 1; done
 	@cargo test --workspace --release -q
 
+# KERNEL_DONE: tests/ need not repeat the kernel runner that `make -C kernel test` has just run.
 test: check
-	@for d in $(ACTIVE); do echo "== test $$d"; $(MAKE) -C $$d test || exit 1; done
+	@for d in $(ACTIVE); do echo "== test $$d"; KERNEL_DONE=1 $(MAKE) -C $$d test || exit 1; done
+
+# The demo. `image` is heavy (tools/heavy timeout 900 make image); `serve` is light and runs until
+# interrupted, so never put it, or `demo`, under tools/heavy: it would keep the lock for ever.
+# One step after another, to stay within the memory cap of tools/heavy.
+image:
+	$(MAKE) -C kernel all
+	$(MAKE) -C web all
+	$(if $(wildcard fs/Makefile),$(MAKE) -C fs all)
+	cargo build --release -p n2d-emu
+	tools/demo/mkimage $(DEMO)
+
+serve:
+	@test -f $(DEMO)/disk.img || { echo "no demo image: run 'make image' first"; exit 1; }
+	python3 -I tools/serve $(DEMO) $(PORT)
+
+demo: image
+	@$(MAKE) --no-print-directory serve
+
+demo-native: image
+	tools/demo/run-native $(DEMO)
 
 clean:
 	rm -rf build
