@@ -231,7 +231,8 @@ module Core<RAM_SIZE: nat = 0x0800_0000>(
   let walk_prv = if walk_data && status.mprv { status.mpp } else { prv };
   let leaf_ok = pte[6] && (walk_leaf_level || pte[19:10] == 0)
     && leaf_permits(leaf, walk_access, walk_prv == PRV_U, status.sum, status.mxr);
-  let pte_ok = pte[0] && !(pte[2] && !pte[1]) && (if pte_leaf { leaf_ok } else { !walk_leaf_level });
+  // In a pointer to the next table D, A and U are reserved and must be 0.
+  let pte_ok = pte[0] && !(pte[2] && !pte[1]) && (if pte_leaf { leaf_ok } else { !walk_leaf_level && (pte & 0xd0) == 0 });
   let pte_ready = state == State.WalkWait && bus.ready;
 
   tlb.fill = pte_ready && pte_ok && pte_leaf;
