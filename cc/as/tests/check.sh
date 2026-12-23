@@ -35,6 +35,28 @@ printf 'x: addi a0, a0, 1 # one\n# two\n  nop#three\n.data\n.asciz "//kept" # fo
 cmp "$tmp/slash.o" "$tmp/hash.o"
 echo "ok nas // comments"
 
+# Two sources that must give the same object.
+same() {
+    printf '%b\n' "$1" > "$tmp/one.s"
+    printf '%b\n' "$2" > "$tmp/two.s"
+    "$bin/nas" "$tmp/one.s" -o "$tmp/one.o"
+    "$bin/nas" "$tmp/two.s" -o "$tmp/two.o"
+    "$bin/ndis" -c "$tmp/one.o" | grep -v '^sym ' > "$tmp/one.dump"
+    "$bin/ndis" -c "$tmp/two.o" | grep -v '^sym ' > "$tmp/two.dump"
+    diff "$tmp/one.dump" "$tmp/two.dump" || { echo "FAIL not the same: $1"; exit 1; }
+}
+# Expected values are GNU as's.
+same '.equ B, 0x80000000\nli t0, B>>12\nli t1, (B>0)\n.quad B, B/2' \
+     'li t0, 0x80000\nli t1, -1\n.quad 0x80000000, 0x40000000'
+echo "ok nas .equ values are 64 bits wide"
+same '.word 3 == 1 + 2, 1 < 2 + 5, 1 + 1 == 2 | 4, 1 == 2 == 0' '.word -1, -1, 0, -1'
+echo "ok nas comparisons bind less than + and -"
+same '.set i, 0\n.word i\n.set i, i+1\n.word i\n.set i, i+1\n.word i' '.word 0, 1, 2'
+echo "ok nas .set redefinition"
+same 'a: auipc a4, %pcrel_hi(.Lx)\nlw a2, %pcrel_lo(a)(a4)\nlw a3, %pcrel_lo(a+4)(a4)\n.Lx: .word 1, 2' \
+     'auipc a4, 0\nlw a2, 12(a4)\nlw a3, 16(a4)\n.word 1, 2'
+echo "ok nas %pcrel_lo with an addend"
+
 # Must fail: a diagnostic, exit status 1 and no output file.
 fails() {
     printf '%b\n' "$1" > "$tmp/bad.s"

@@ -69,7 +69,7 @@ size_t fread(void *p, size_t size, size_t n, FILE *f)
             memcpy(d + done, f->buf + f->rpos, k);
             f->rpos += k;
             done += k;
-        } else if (f->flags & (F_EOF | F_ERR)) {
+        } else if (f->flags & F_EOF) {
             break;
         } else if (want >= f->cap) {
             size_t k = read_some(f, d + done, want);
@@ -88,21 +88,24 @@ size_t fread(void *p, size_t size, size_t n, FILE *f)
 
 char *fgets(char *s, int n, FILE *f)
 {
-    int i = 0, c;
+    int i = 0, c = 0, failed, old;
 
     if (n <= 0)
         return NULL;
+    old = f->flags & F_ERR;     /* only an error of this call counts */
+    f->flags &= ~F_ERR;
     while (i < n - 1) {
         c = fgetc(f);
-        if (c == EOF) {
-            if (!i || (f->flags & F_ERR))
-                return NULL;
+        if (c == EOF)
             break;
-        }
         s[i++] = (char)c;
         if (c == '\n')
             break;
     }
+    failed = c == EOF && (!i || (f->flags & F_ERR));
+    f->flags |= old;
+    if (failed)
+        return NULL;
     s[i] = 0;
     return s;
 }
