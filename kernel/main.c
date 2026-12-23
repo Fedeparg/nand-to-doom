@@ -100,6 +100,8 @@ void kernel_start(u32 magic)
     }
     kprintf("\nN2D kernel: %s mode, %u MiB RAM, timebase %u Hz\n",
             machine.n2d ? "n2d" : "qemu", machine.ram_size >> 20, machine.hz);
+    /* The device window follows 1 GiB of identity-mapped RAM. */
+    if (machine.ram_size > 0x40000000) machine.ram_size = 0x40000000;
     page_init((u32)_end, N2D_RAM_BASE + machine.ram_size);
     vm_boot_init();
     console_use_paging();
