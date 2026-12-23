@@ -24,6 +24,18 @@ BUGS = {
         "ram.addr = trunc(a[30:2]);",
         "ram.addr = trunc(a[30:23] ++ a[20] ++ a[21] ++ a[22] ++ a[19:2]);",
         [(f"riscv-tests {QUICK}", 1, "words of memory differ")]),
+    # The caches are right and the memory behind them wrong.
+    "waiting-store-forgets-its-bytes": ("soc/memory.nhdl",
+        "let w_be = if storing { r_be } else { be };",
+        "let w_be = if storing { 0b1111 } else { be };",
+        [(f"n2d-chip --latency 6 {DEVICES}", 0, ""), (f"riscv-tests {QUICK}", 0, ""),
+         (f"riscv-tests {QUICK} --latency 7", 1, "Mismatch")]),
+    # Only self-modifying code sees it: directed/code.S.
+    "stores-miss-the-instruction-cache": ("soc/memory.nhdl",
+        "inst icache = Cache<clog2(WORDS), LINES>(addr: addr, read: en && !write && fetch, write: en && write,",
+        "inst icache = Cache<clog2(WORDS), LINES>(addr: addr, read: en && !write && fetch, write: 0,",
+        [(f"n2d-chip --latency 6 {DEVICES}", 0, ""), (f"riscv-tests {QUICK}", 0, ""),
+         (f"riscv-tests {QUICK} --latency 7", 1, "code.elf  Mismatch")]),
 }
 
 

@@ -1,9 +1,10 @@
 # The chip. The caller wraps these in `tools/heavy timeout N make -C rtl ...`.
 #   check  every module elaborates, both simulators agree on every module, bare-metal programs in
-#          lock-step with the emulator on both simulators
+#          lock-step with the emulator on both simulators, random programs with and without a slow RAM
 #   emu-diff  the random programs of tests/emu-diff (made for the comparison with QEMU) in lock-step: SEEDS=100
 #   torture   our own random programs, with damaged page tables and external interrupts: SEEDS=100
-#   test   check, riscv-tests (all on `fast`, a sample on `gate`), random programs, long equivalence runs
+#   seeded    puts known bugs into copies of the chip and checks that the runs above notice
+#   test   check, riscv-tests (all on `fast`, a sample on `gate`), random programs, long equivalence runs, seeded
 #   stats  gate and flip-flop counts
 # Build output goes to build/rtl.
 TOP    := ..
@@ -25,7 +26,7 @@ MODULES := core/decode:Decoder core/alu:Alu core/alu:BranchUnit core/alu:AmoAlu 
   soc/sysregs:Finisher soc/sysregs:SysInfo soc/blk:Blk soc/audio:Audio soc/fbctl:FbCtl soc/input:Input soc/net:Net \
   soc/memory:MemMacro soc/memory:Rom soc/memory:Cache soc/memory:MainMemory:LATENCY=5 machine:Machine
 
-.PHONY: all check test tools equiv programs riscv-tests emu-diff emu-diff-quick torture stats
+.PHONY: all check test tools equiv programs riscv-tests emu-diff emu-diff-quick torture seeded stats
 all: $(B)/hello.elf $(B)/devices.elf $(B)/disk.img
 
 $(B)/hello.elf: tests/hello.S tests/link.ld
@@ -66,8 +67,11 @@ endef
 EMU_DIFF_QUICK := 1 2 5 6 9 11 12 13
 emu-diff-quick: tools
 	$(call emu_diff,$(B)/emu-diff-quick,$(EMU_DIFF_QUICK))
+	$(SUITE) $(B)/emu-diff-quick --halt --latency 7 --max-cycles 20000000
 emu-diff: tools
 	$(call emu_diff,$(B)/emu-diff,$(shell seq 1 $(SEEDS)))
+	$(SUITE) $(B)/emu-diff --halt --latency 1 --max-cycles 20000000
+	$(SUITE) $(B)/emu-diff --halt --latency 30 --max-cycles 40000000
 
 riscv-tests: tools
 	@mkdir -p $(B)/riscv-tests
@@ -82,7 +86,10 @@ torture: tools
 	$(SUITE) $(B)/torture --halt --tally --timebase 1000000 --max-cycles 8000000
 	$(SUITE) $(B)/torture --max-cycles 24000000 --latency 7 --every 4
 
-test: check riscv-tests emu-diff torture
+seeded: programs emu-diff-quick
+	python3 tests/seeded.py
+
+test: check riscv-tests emu-diff torture seeded
 	@$(MAKE) equiv CYCLES=20000
 
 stats: tools
