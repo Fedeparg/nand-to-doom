@@ -243,6 +243,16 @@ def colour_with_nul(tmp):
     layout(tmp, b"<style>p { color: red\0" + b"x" * 300 + b"}</style><p>a")
 
 
+@test
+def long_things(tmp):
+    """What is long takes time in proportion; the numbers are such that its square would be minutes."""
+    text = layout(tmp, "<p>" + "x" * 1000000, timeout=20)
+    equal(sum(len(m) for m in re.findall(r'"(x+)"', text)), 1000000, "letters of a long word")
+    text = layout(tmp, "<ol start=5><li>x<li value=9>x<li>" + "<li>x" * 100000 + "</ol>", timeout=20)
+    equal(re.findall(r'"(\d+)\."', text), [str(n) for n in [5, *range(9, 100011)]], "numbers of a long list")
+    layout(tmp, "<table>" + "<caption>x" * 20000 + "<tr><td>y</table>", timeout=20)
+
+
 class Handler(http.server.SimpleHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 

@@ -23,11 +23,14 @@ struct line {
                                            (then bw wide); bx: where the rest begins. bp < 0: nowhere */
 };
 
+/* List item whose bullet or number is not drawn yet; NULL if there is none */
+struct marker { struct node *item; int x, number; };
+
 struct ctx {
     struct layout *l;
     struct node *link;
-    struct node *marker;                /* list item whose bullet is not drawn yet */
-    int marker_x;
+    struct marker marker;
+    int number;                         /* of the list item that comes next */
 };
 
 /* ---- fonts ---- */
@@ -121,24 +124,16 @@ static void roman(int n, char *out)
 
 static void put_marker(struct ctx *c, int baseline)
 {
-    struct node *n = c->marker, *k;
+    struct node *n = c->marker.item;
     const struct style *st = n->style;
     const struct font *f = font_of(st);
     char text[32];
-    int number = 1, i;
-    const char *v;
+    int number = c->marker.number, i;
     struct item *it;
     struct node *link = c->link;
 
-    c->marker = NULL;
+    c->marker.item = NULL;
     if (st->list == LIST_NONE) return;
-    if (n->parent && (v = node_attr(n->parent, "start")) != NULL) number = atoi(v);
-    for (k = n->parent ? n->parent->first : n; k && k != n; k = k->next) {
-        if (k->tag != TAG_li) continue;
-        if ((v = node_attr(k, "value")) != NULL) number = atoi(v);
-        number++;
-    }
-    if ((v = node_attr(n, "value")) != NULL) number = atoi(v);
     switch (st->list) {
     case LIST_DISC: strcpy(text, "\342\200\242"); break;
     case LIST_CIRCLE: strcpy(text, "\302\260"); break;
@@ -160,7 +155,7 @@ static void put_marker(struct ctx *c, int baseline)
     it->len = (int)strlen(text);
     it->w = font_width(f, text, -1);
     it->h = f->height;
-    it->x = c->marker_x - 8 - it->w;
+    it->x = c->marker.x - 8 - it->w;
     it->y = baseline - f->ascent;
     it->node = n;
 }
@@ -199,7 +194,7 @@ static void line_end(struct ctx *c, struct line *ln, int forced)
         struct piece *p = &ln->piece[i];
         shift(c->l, p->item, p->item + p->count, ln->x0 + p->x + dx, ln->flow->y + up - p->up);
     }
-    if (c->marker) put_marker(c, ln->flow->y + up);
+    if (c->marker.item) put_marker(c, ln->flow->y + up);
     if (ln->x0 + ln->x + dx > c->l->w) c->l->w = ln->x0 + ln->x + dx;
     ln->flow->y += up + down;
     line_reset(ln);
@@ -325,7 +320,7 @@ static void add_text(struct ctx *c, struct line *ln, struct node *n, const struc
     if (ln->x <= ln->width || !wraps) return;
     if (ln->bp > 0 || (ln->bp == 0 && ln->blen)) line_break(c, ln);
     while (ln->x > ln->width && ln->n) {        /* a word longer than the line */
-        int fit;
+        int fit, rest;
         p = &ln->piece[ln->n - 1];
         it = &c->l->item[p->item];
         if (it->kind != I_TEXT || p->count != 1) return;
@@ -341,7 +336,8 @@ static void add_text(struct ctx *c, struct line *ln, struct node *n, const struc
         len = it->len - fit;
         it->len = fit;
         w = font_width(it->font, it->text, fit);
-        ln->x -= p->w - w;
+        rest = p->w - w;                        /* not measured again: a long word would take for ever */
+        ln->x -= rest;
         it->w = p->w = w;
         line_end(c, ln, 0);
         {
@@ -352,7 +348,7 @@ static void add_text(struct ctx *c, struct line *ln, struct node *n, const struc
             new->y = (h - f->height) / 2;
             new->text = s;
             new->len = len;
-            new->w = font_width(f, s, len);
+            new->w = rest;
             add_piece(c, ln, c->l->n - 1, 1, new->w, up, h - up, V_BASELINE);
         }
     }
@@ -524,11 +520,11 @@ static void inline_block(struct ctx *c, struct line *ln, struct node *n)
     const struct style *st = n->style;
     int from = c->l->n, min, max, side = edge(st, 1, ln->width) + edge(st, 3, ln->width), w, bg = -1, ml = length_px(st->margin[3], ln->width);
     struct flow f = { 0, 0, 0 };
-    struct node *marker = c->marker;
+    struct marker marker = c->marker;
 
     measure(n, &min, &max);
     w = !st->width.is_auto ? length_px(st->width, ln->width) : max < ln->width - side ? max : min > ln->width - side ? min : ln->width - side;
-    c->marker = NULL;
+    c->marker.item = NULL;
     if (st->has_bg) bg = c->l->n, new_item(c, I_RECT);
     f.y = edge(st, 0, ln->width);
     contents(c, n, &f, ml + edge(st, 3, ln->width), w);
@@ -540,9 +536,17 @@ static void inline_block(struct ctx *c, struct line *ln, struct node *n)
     add_atom(c, ln, from, w + side + ml + length_px(st->margin[1], ln->width), f.y, 5 + edge(st, 2, ln->width), st);
 }
 
+static int list_number(const struct node *n, const char *name, int missing)
+{
+    const char *v = node_attr(n, name);
+    int k = v ? atoi(v) : missing;
+    return k < -100000000 ? -100000000 : k > 100000000 ? 100000000 : k;
+}
+
 static void inside(struct ctx *c, struct line *ln, struct node *n)
 {
     struct node *k;
+    int number = list_number(n, "start", 1);
     for (k = n->first; k; k = k->next) {
         const struct style *st = k->style;
         struct node *link = c->link;
@@ -553,6 +557,8 @@ static void inside(struct ctx *c, struct line *ln, struct node *n)
             if (!n->style->hidden) text_node(c, ln, k, n->style);
             continue;
         }
+        c->number = list_number(k, "value", number);
+        if (k->tag == TAG_li) number = c->number + 1;
         if (st->display == D_NONE) continue;
         note_place(c, k, ln->flow->y + ln->flow->margin);
         if (k->tag == TAG_br) {
@@ -738,13 +744,12 @@ static void table_box(struct ctx *c, struct node *n, struct flow *f, int x, int 
     const struct style *st = n->style;
     struct table *t;
     struct node *k;
-    int gap = st->cell_spacing, side = edge(st, 1, avail) + edge(st, 3, avail), w, i, r, y0, bg = -1, top;
+    int gap = st->cell_spacing, side = edge(st, 1, avail) + edge(st, 3, avail), w, i, r, y0, bg = -1, top, min, max, measured = 0;
     int *row_y, given = !st->width.is_auto;
 
     for (k = n->first; k; k = k->next)
         if (k->tag != TAG_NONE && k->style->display == D_CAPTION) {
-            int min, max;
-            measure(n, &min, &max);
+            if (!measured++) measure(n, &min, &max);
             block_box(c, k, f, x, max + side < avail ? max + side : avail);
         }
     t = table_read(n);
@@ -842,11 +847,12 @@ static void block_box(struct ctx *c, struct node *n, struct flow *f, int x, int 
     if (st->has_bg) bg = c->l->n, new_item(c, I_RECT);
     f->y += edge(st, 0, avail);
     if (st->display == D_LIST_ITEM) {
-        c->marker = n;
-        c->marker_x = x + ml + el;
+        c->marker.item = n;
+        c->marker.x = x + ml + el;
+        c->marker.number = c->number;
     }
     contents(c, n, f, x + ml + el, w);
-    if (st->display == D_LIST_ITEM && c->marker == n) {         /* an empty item */
+    if (st->display == D_LIST_ITEM && c->marker.item == n) {         /* an empty item */
         const struct font *font = font_of(st);
         settle(f);
         put_marker(c, f->y + font->ascent);
