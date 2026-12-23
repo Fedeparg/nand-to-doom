@@ -82,23 +82,37 @@ static u32 desc(int kind)
     return fds[kind == ANY ? below(3) : (u32)kind][below(8)];
 }
 
-static u32 path(void)
+/* Would this path, somewhere in our buffer, lead out of the scratch directory? */
+static int leads_out(const u8 *q)
 {
-    /* everything written to is relative to the scratch directory */
+    const u8 *end = data + sizeof data;
+    if (*q == '/') return 1;
+    for (; q + 1 < end && *q; q++)
+        if (q[0] == '.' && q[1] == '.') return 1;
+    return 0;
+}
+
+/* Nothing outside the scratch directory may change: other tests come after us.
+ * Names that lead there are only for calls that just look. */
+static u32 path(int look)
+{
     static const char *const names[] = {
-        "a", "b", "c", "d", "d/a", "d/b", "d/c", "d/d", "d/d/a", "d/d/d", "e", "e/a", "e/d", ".", "..", "", "./a", "d/",
-        "d/..", "d/../e", "a/", "a/b", "d/.", "//", "/", "/dev", "/etc", "/dev/null", "/dev/zero", "/dev/random",
-        "/dev/console", "/dev/fb0", "/dev/input", "/dev/audio", "/dev/net", "/bin/hello", "/bin/script", "/nope/x"
+        "a", "b", "c", "d", "d/a", "d/b", "d/c", "d/d", "d/d/a", "d/d/d", "e", "e/a", "e/d", ".", "", "./a", "d/",
+        "d/..", "d/../e", "a/", "a/b", "d/.", "/nope/x", "//", "/", "..", "/dev", "/etc", "/dev/null", "/dev/zero",
+        "/dev/random", "/dev/console", "/dev/fb0", "/dev/input", "/dev/audio", "/dev/net", "/bin/hello", "/bin/script"
     };
     static char odd[1200];
-    if (one_in(16)) return pointer();
+    if (one_in(16)) {
+        u32 q = one_in(2) ? any_word() : (u32)data + below(sizeof data);
+        if (look || q < (u32)data || q >= (u32)data + sizeof data || !leads_out((const u8 *)q)) return q;
+    }
     if (one_in(24)) {
         u32 n = below(5) ? 250 + below(10) : 1015 + below(20);
         memset(odd, 'n', n);
         odd[n] = 0;
         return (u32)odd;
     }
-    return (u32)names[one_in(3) ? below(ARRAY_LEN(names)) : below(13)];
+    return (u32)names[!one_in(3) ? below(13) : below(look ? ARRAY_LEN(names) : 23)];
 }
 
 static u32 dirfd(void) { return one_in(4) ? desc(DIR) : (u32)N2D_AT_FDCWD; }
@@ -273,6 +287,8 @@ static void one_call(int depth)
         N2D_IOC_TTY_GETMODE, N2D_IOC_TTY_GETSIZE, N2D_IOC_FB_GETMODE, N2D_IOC_FB_SETMODE, N2D_IOC_FB_PRESENT,
         N2D_IOC_AUDIO_SETRATE, N2D_IOC_AUDIO_LEVEL
     };
+    static const char *const devices[] = { "/dev/null", "/dev/zero", "/dev/random", "/dev/console", "/dev/fb0",
+                                           "/dev/input", "/dev/audio", "/dev/net", "/bin/hello", "/bin/script" };
     static const char *const asks[] = { "ping 127.0.0.1", "ping", "resolve localhost", "resolve", "resolve a.b", "wait",
                                         "static 10.0.0.2 255.0.0.0 0.0.0.0 1.2.3.4", "static", "static 1", "x", "" };
     u32 n = plain[below(ARRAY_LEN(plain))], a, b, c, d, e, f;
@@ -303,27 +319,30 @@ static void one_call(int depth)
     case SYS_dup3: b = desc(ANY); c = one_in(4) ? any_word() : one_in(2) ? N2D_O_CLOEXEC : 0; break;
     case SYS_fcntl: b = below(6); c = one_in(2) ? N2D_O_NONBLOCK : any_word(); break;
     case SYS_ioctl: c = one_in(3) ? filled(n) : b; b = ioctls[below(ARRAY_LEN(ioctls))]; break;
-    case SYS_mkdirat: a = dirfd(); b = path(); break;
-    case SYS_unlinkat: a = dirfd(); b = path(); c = one_in(2) ? N2D_AT_REMOVEDIR : 0; break;
-    case SYS_renameat: a = dirfd(); b = path(); c = dirfd(); d = path(); break;
+    case SYS_mkdirat: a = dirfd(); b = path(0); break;
+    case SYS_unlinkat: a = dirfd(); b = path(0); c = one_in(2) ? N2D_AT_REMOVEDIR : 0; break;
+    case SYS_renameat: a = dirfd(); b = path(0); c = dirfd(); d = path(0); break;
     case SYS_ftruncate: b = one_in(2) ? below(30000) : any_word(); break;
     case SYS_chdir:
         if (!one_in(4)) return;             /* mostly stay in the scratch directory */
-        a = path();
-        if (*(const char *)a == '/') return;
+        a = path(0);
         break;
     case SYS_openat:
-        a = dirfd(); b = path();
+        a = dirfd(); b = path(0);
         c = below(3) | (one_in(2) ? N2D_O_CREAT : 0) | (one_in(6) ? N2D_O_TRUNC : 0) | (one_in(6) ? N2D_O_APPEND : 0) |
             (one_in(2) ? N2D_O_NONBLOCK : 0) | (one_in(8) ? N2D_O_EXCL : 0) | (one_in(4) ? N2D_O_DIRECTORY : 0) |
             (one_in(40) ? rnd() : 0);
         d = 0755;
+        if (one_in(8)) {                    /* a device, or a file outside that must stay as it is */
+            b = (u32)devices[below(ARRAY_LEN(devices))];
+            c &= ~(N2D_O_CREAT | N2D_O_TRUNC | (*(const char *)(b + 1) == 'b' ? 3u : 0));
+        }
         if (c & N2D_O_DIRECTORY) c &= ~(3u | N2D_O_CREAT | N2D_O_TRUNC);
         break;
     case SYS_close: if (!one_in(3)) return; break;
     case SYS_pipe2: a = b; b = one_in(2) ? N2D_O_NONBLOCK : one_in(8) ? any_word() : 0; break;
     case SYS_lseek: b = one_in(2) ? below(20000) : any_word(); c = below(4); break;
-    case SYS_fstatat: a = dirfd(); c = b; b = path(); d = one_in(8); break;
+    case SYS_fstatat: a = dirfd(); c = b; b = path(1); d = one_in(8); break;
     case SYS_nanosleep: a = filled(n); break;
     case SYS_clock_gettime: a = below(3); break;
     case SYS_kill:
@@ -421,27 +440,24 @@ static u32 kstat(const char *key)
     return 0;
 }
 
-static void remove_tree(const char *name, int depth)
+/* The tree can be deeper than the longest path. Returns 0 if it is gone. */
+static int remove_tree(int at, const char *name)
 {
-    u32 words[256], tries;
-    char *b = (char *)words, *sub;
-    int fd = sys_open(name, N2D_O_DIRECTORY), n, at;
-    if (fd < 0) return;
-    sub = (char *)sys_mmap(0, 4096, 3, N2D_MAP_PRIVATE | N2D_MAP_ANONYMOUS, -1, 0);
-    for (tries = 0; tries < 2; tries++) {
+    u32 words[256];
+    char *b = (char *)words;
+    int fd = SC4(SYS_openat, at, name, N2D_O_DIRECTORY, 0), n, i, pass;
+    for (pass = 0; fd >= 0 && pass < 2; pass++) {
         sys_lseek(fd, 0, 0);
         while ((n = sys_getdents(fd, b, sizeof words)) > 0)
-            for (at = 0; at < n; at += ((struct n2d_dirent *)(b + at))->d_reclen) {
-                struct n2d_dirent *d = (struct n2d_dirent *)(b + at);
+            for (i = 0; i < n; i += ((struct n2d_dirent *)(b + i))->d_reclen) {
+                struct n2d_dirent *d = (struct n2d_dirent *)(b + i);
                 if (str_eq(d->d_name, ".") || str_eq(d->d_name, "..")) continue;
-                snprint(sub, 1024, "%s/%s", name, d->d_name);
-                if (d->d_type == 4 && depth < 12) remove_tree(sub, depth + 1);
-                else sys_unlink(sub);
+                if (d->d_type == 4) remove_tree(fd, d->d_name);
+                else SC3(SYS_unlinkat, fd, d->d_name, 0);
             }
     }
-    sys_munmap((u32)sub, 4096);
-    sys_close(fd);
-    sys_rmdir(name);
+    if (fd >= 0) sys_close(fd);
+    return SC3(SYS_unlinkat, at, name, N2D_AT_REMOVEDIR);
 }
 
 static u32 number(const char *s)
@@ -456,7 +472,7 @@ int main(int argc, char **argv)
 {
     char dir[64];
     u32 first = argc > 1 ? number(argv[1]) : 1, rounds = argc > 2 ? number(argv[2]) : 20, i, w, t, calls = 0, before, pokes;
-    u32 free0, procs0, free1 = 0, bad = 0;
+    u32 free0, procs0, free1 = 0, bad = 0, slack;
     int k;
 
     sh = (struct shared *)sys_mmap(0, sizeof *sh, 3, N2D_MAP_SHARED | N2D_MAP_ANONYMOUS, -1, 0);
@@ -504,7 +520,10 @@ int main(int argc, char **argv)
             while (sys_wait4(-1, NULL, N2D_WNOHANG) > 0) {}
             msleep(5);
         }
-        remove_tree(dir, 0);
+        if (remove_tree(N2D_AT_FDCWD, dir) < 0) {
+            dprint(1, "# cannot remove %s\n", dir);
+            bad++;
+        }
         if (argc > 4)
             for (w = 0; w < 1100; w++)
                 if (sh->done[w]) dprint(1, "# %u: %u of %u\n", w, sh->good[w], sh->done[w]);
@@ -512,13 +531,15 @@ int main(int argc, char **argv)
     while (sys_wait4(-1, NULL, N2D_WNOHANG) > 0) {}
     if (kstat("procs") != procs0) bad++;
     dprint(1, "\n%s 1 - survived # %u calls, %u processes left\n", bad ? "not ok" : "ok", calls, kstat("procs") - procs0);
-    /* connections being closed keep their buffers for some seconds */
+    /* Closed connections keep their buffers for half a minute. A short run on
+     * QEMU, where that is real time, does not wait for them. */
+    slack = rounds < 50 && !kstat("n2d") ? 16 : 2;
     for (t = 0; t < 400; t++) {
         free1 = kstat("pages_free");
-        if (free1 + 8 >= free0) break;
+        if (free1 + slack >= free0) break;
         msleep(100);
     }
-    if (free1 + 8 < free0) bad++;
-    dprint(1, "%s 2 - no_leaks # free pages %u -> %u\n1..2\n", free1 + 8 < free0 ? "not ok" : "ok", free0, free1);
+    if (free1 + slack < free0) bad++;
+    dprint(1, "%s 2 - no_leaks # free pages %u -> %u\n1..2\n", free1 + slack < free0 ? "not ok" : "ok", free0, free1);
     return bad != 0;
 }
