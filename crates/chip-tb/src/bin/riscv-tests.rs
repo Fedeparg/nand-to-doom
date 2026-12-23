@@ -84,7 +84,7 @@ fn main() {
         names.sort();
     }
 
-    let design: Arc<Design> = compile_machine(Config { ram_bytes: RAM, timebase_hz: TIMEBASE, ram_latency: latency, cache_lines: 16 }).unwrap_or_else(|e| die(e));
+    let design: Arc<Design> = compile_machine(Config { ram_bytes: RAM, timebase_hz: TIMEBASE, ram_latency: latency, cache_lines: 16, trace: true }).unwrap_or_else(|e| die(e));
     let mut table: BTreeMap<String, [u32; 3]> = BTreeMap::new();
     let (mut notes, mut failures) = (vec![], vec![]);
     let (mut cycles, mut records) = (0, 0);

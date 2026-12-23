@@ -84,6 +84,7 @@ fn main() {
         }
     }
     let Some(image) = o.image.clone() else { die(USAGE) };
+    o.config.trace = o.lockstep || o.trace.is_some();
     let design = compile_machine(o.config).unwrap_or_else(|e| die(e));
     let code = if o.gate { run(GateSim::new(design), &o, &image) } else { run(FastSim::new(design), &o, &image) };
     exit(code)

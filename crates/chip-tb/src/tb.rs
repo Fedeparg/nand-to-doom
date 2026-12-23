@@ -16,10 +16,12 @@ pub struct Config {
     pub ram_latency: u32,
     /// Lines (of 32 bytes) in each cache.
     pub cache_lines: u32,
+    /// Build the retirement port; needed for traces and lock-step.
+    pub trace: bool,
 }
 impl Default for Config {
     fn default() -> Self {
-        Config { ram_bytes: 128 << 20, timebase_hz: 50_000_000, ram_latency: 0, cache_lines: 128 }
+        Config { ram_bytes: 128 << 20, timebase_hz: 50_000_000, ram_latency: 0, cache_lines: 128, trace: true }
     }
 }
 
@@ -30,6 +32,7 @@ pub fn compile_machine(c: Config) -> Result<Arc<Design>, String> {
         ("TIMEBASE_HZ", c.timebase_hz as i128),
         ("RAM_LATENCY", c.ram_latency as i128),
         ("CACHE_LINES", c.cache_lines as i128),
+        ("TRACE", c.trace as i128),
     ];
     crate::compile("machine.nhdl", "Machine", &params)
 }
@@ -208,7 +211,10 @@ impl<S: Sim> Tb<S> {
             }
             let took_event = self.sim.get(self.p.attention) != 0 && {
                 if let Some(s) = self.serve() {
-                    return s;
+                    // The trace port is one cycle late: the store that halted the machine is still to come.
+                    self.sim.step();
+                    let agrees = !(self.tracing || self.golden.is_some()) || self.record();
+                    return if agrees { s } else { Status::Mismatch };
                 }
                 self.sim.get(self.p.ev_ready) != 0
             };

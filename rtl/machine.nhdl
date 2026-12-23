@@ -11,6 +11,11 @@ import "soc/audio.nhdl";
 import "soc/input.nhdl";
 import "soc/net.nhdl";
 
+struct TraceRecord {
+  trap: bit, prv: bits<2>, pc: bits<32>, insn: bits<32>, rd: bits<5>, rd_val: bits<32>,
+  st_size: bits<3>, st_addr: bits<32>, st_val: bits<32>, cause: bits<32>, tval: bits<32>,
+}
+
 // Kinds of external event (`ev_kind`).
 const EV_INPUT:    bits<2> = 0;      // ev_data = event word
 const EV_UART:     bits<2> = 1;      // ev_data[7:0] = received byte
@@ -44,7 +49,8 @@ fn select(a: bits<32>) -> Sel {
 // RAM_LATENCY > 0 makes RAM slow and puts caches of CACHE_LINES lines in front of it (soc/memory.nhdl); only the
 // number of clock cycles changes, nothing a program can observe.
 // `attention` is 1 in every cycle in which some output other than `trace` and `mtime` wants to be looked at.
-module Machine<RAM_SIZE: nat = 0x0800_0000, TIMEBASE_HZ: nat = 50000000, RAM_LATENCY: nat = 0, CACHE_LINES: nat = 128>(
+module Machine<RAM_SIZE: nat = 0x0800_0000, TIMEBASE_HZ: nat = 50000000, RAM_LATENCY: nat = 0, CACHE_LINES: nat = 128, TRACE: nat = 1>(
+  // Registered: each record appears in the cycle after the one it describes. All zero with TRACE = 0.
   port trace: TracePort,
   out mtime: bits<64>,
   out attention: bit,
@@ -170,7 +176,34 @@ module Machine<RAM_SIZE: nat = 0x0800_0000, TIMEBASE_HZ: nat = 50000000, RAM_LAT
   core.hold = due || net.settling || test.halted;
 
   // ---- outside world ----
-  core.trace <> trace;
+  if TRACE == 0 {
+    trace.valid = 0; trace.trap = 0; trace.prv = 0; trace.pc = 0; trace.insn = 0; trace.rd = 0; trace.rd_val = 0;
+    trace.st_size = 0; trace.st_addr = 0; trace.st_val = 0; trace.cause = 0; trace.tval = 0;
+  } else {
+    reg valid: bit = 0;
+    reg record: TraceRecord = zero();
+    logic {
+      valid <- core.trace.valid;
+      if core.trace.valid {
+        record <- TraceRecord(trap: core.trace.trap, prv: core.trace.prv, pc: core.trace.pc, insn: core.trace.insn,
+          rd: core.trace.rd, rd_val: core.trace.rd_val,
+          st_size: core.trace.st_size, st_addr: core.trace.st_addr, st_val: core.trace.st_val,
+          cause: core.trace.cause, tval: core.trace.tval);
+      }
+    }
+    trace.valid = valid;
+    trace.trap = record.trap;
+    trace.prv = record.prv;
+    trace.pc = record.pc;
+    trace.insn = record.insn;
+    trace.rd = record.rd;
+    trace.rd_val = record.rd_val;
+    trace.st_size = record.st_size;
+    trace.st_addr = record.st_addr;
+    trace.st_val = record.st_val;
+    trace.cause = record.cause;
+    trace.tval = record.tval;
+  }
   blk.disk <> disk;
   halted = test.halted;
   halt_status = test.status;
@@ -188,4 +221,8 @@ module Machine<RAM_SIZE: nat = 0x0800_0000, TIMEBASE_HZ: nat = 50000000, RAM_LAT
   net_tx_len = net.tx_len;
   net_tx_data = net.tx_data;
   attention = halted || ev_ready || uart_tx_valid || blk.busy || fb_present || audio_valid || net_tx_valid;
+  // Not used by anything: a flip-flop makes `attention` part of what the fast simulator evaluates anyway, and
+  // reading it in every cycle free.
+  reg attention_before: bit = 0;
+  attention_before <- attention;
 }
