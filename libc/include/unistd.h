@@ -35,6 +35,8 @@ pid_t getppid(void);
 int chdir(const char *path);
 char *getcwd(char *buf, size_t size);
 int unlink(const char *path);
+int link(const char *from, const char *to);
+int linkat(int olddirfd, const char *from, int newdirfd, const char *to, int flags);
 int rmdir(const char *path);
 int access(const char *path, int mode);
 int isatty(int fd);

@@ -1298,6 +1298,101 @@ static void t_mnt(void)
     EQ(sys_rmdir("/mnt"), -N2D_EBUSY);
 }
 
+/* ---- links, attributes, processes ---- */
+
+static int sys_link(const char *a, const char *b) { return (int)SC6(SYS_linkat, N2D_AT_FDCWD, a, N2D_AT_FDCWD, b, 0, 0); }
+static int sys_chmod(const char *p, u32 mode) { return SC4(SYS_fchmodat, N2D_AT_FDCWD, p, mode, 0); }
+static int sys_utimes(const char *p, const struct n2d_timespec *t) { return SC4(SYS_utimensat, N2D_AT_FDCWD, p, t, 0); }
+
+static void t_link(void)
+{
+    struct n2d_stat a, b;
+    char w[8];
+    write_file("/tmp/l1", "link", 0644);
+    EQ(sys_link("/tmp/l1", "/tmp/l2"), 0);
+    EQ(sys_stat("/tmp/l1", &a), 0);
+    EQ(sys_stat("/tmp/l2", &b), 0);
+    EQ(a.st_ino, b.st_ino);
+    EQ(b.st_nlink, 2);
+    EQ(sys_link("/tmp/l1", "/tmp/l2"), -N2D_EEXIST);
+    EQ(sys_link("/tmp/none", "/tmp/l3"), -N2D_ENOENT);
+    EQ(sys_link("/tmp", "/tmp/l3"), -N2D_EPERM);
+    EQ(sys_link("/tmp/l1", "/tmp/l3/"), -N2D_ENOENT);
+    EQ(sys_link("/tmp/l1", "/dev/l3"), -N2D_EXDEV);
+    EQ(sys_rename("/tmp/l1", "/tmp/l2"), 0);        /* two names of one file: nothing */
+    EQ(sys_unlink("/tmp/l1"), 0);
+    EQ(sys_stat("/tmp/l2", &b), 0);
+    EQ(b.st_nlink, 1);
+    EQ(sys_read(sys_open("/tmp/l2", 0), w, 8), 4);
+    CHECK(!memcmp(w, "link", 4));
+    EQ(sys_unlink("/tmp/l2"), 0);
+}
+
+static void t_attr(void)
+{
+    struct n2d_stat a;
+    struct n2d_timespec t[2];
+    int fd;
+    write_file("/tmp/at", "#!/bin/echo\n", 0644);
+    EQ(sys_chmod("/tmp/at", 0755), 0);
+    EQ(sys_stat("/tmp/at", &a), 0);
+    EQ(a.st_mode, N2D_S_IFREG | 0755);
+    EQ(sys_chmod("/tmp/at", N2D_S_IFDIR | 04700), 0);       /* the type stays */
+    EQ(sys_stat("/tmp/at", &a), 0);
+    EQ(a.st_mode, N2D_S_IFREG | 04700);
+    EQ(sys_chmod("/tmp/none", 0755), -N2D_ENOENT);
+    EQ(sys_chmod("/dev/null", 0), -N2D_EPERM);
+    memset(t, 0, sizeof t);
+    t[0].tv_sec = 111;
+    t[1].tv_sec = 222;
+    EQ(sys_utimes("/tmp/at", t), 0);
+    EQ(sys_stat("/tmp/at", &a), 0);
+    EQ((int)a.st_mtime_sec, 222);
+    t[0].tv_nsec = t[1].tv_nsec = N2D_UTIME_OMIT;
+    EQ(sys_utimes("/tmp/at", t), 0);
+    EQ(sys_stat("/tmp/at", &a), 0);
+    EQ((int)a.st_mtime_sec, 222);
+    t[1].tv_nsec = 1000000000;
+    EQ(sys_utimes("/tmp/at", t), -N2D_EINVAL);
+    EQ(sys_utimes("/tmp/at", (void *)8), -N2D_EFAULT);
+    EQ(sys_utimes("/tmp/at", 0), 0);
+    EQ(sys_stat("/tmp/at", &a), 0);
+    CHECK((int)a.st_mtime_sec != 222);
+    fd = sys_open("/tmp/at", N2D_O_RDWR);
+    t[0].tv_nsec = t[1].tv_nsec = 0;
+    EQ(SC4(SYS_utimensat, fd, 0, t, 0), 0);                 /* futimens */
+    EQ(sys_fstat(fd, &a), 0);
+    EQ((int)a.st_mtime_sec, 222);
+    EQ(SC4(SYS_utimensat, 99, 0, t, 0), -N2D_EBADF);
+    sys_close(fd);
+    EQ(sys_unlink("/tmp/at"), 0);
+}
+
+static void t_statfs(void)
+{
+    struct n2d_statfs s;
+    EQ(SC2(SYS_statfs, "/tmp", &s), 0);
+    CHECK(s.f_bsize == 4096 && s.f_blocks > 0 && s.f_bfree <= s.f_blocks && s.f_ffree <= s.f_files);
+    EQ(SC2(SYS_statfs, "/dev", &s), 0);
+    EQ(s.f_blocks, 0);
+    EQ(SC2(SYS_statfs, "/none", &s), -N2D_ENOENT);
+    EQ(SC2(SYS_statfs, "/", 8), -N2D_EFAULT);
+}
+
+static void t_procinfo(void)
+{
+    struct n2d_procinfo p;
+    int i, me = sys_getpid(), seen = 0, init = 0;
+    for (i = 0; SC2(SYS_procinfo, i, &p) == 0; i++) {
+        if (p.pid == 1) init = p.ppid == 0 && p.pages > 0;
+        if (p.pid == me) seen = p.ppid == sys_getppid() && p.state == N2D_PS_RUNNING && p.pages > 0;
+    }
+    EQ(SC2(SYS_procinfo, i, &p), -N2D_ESRCH);
+    EQ(SC2(SYS_procinfo, 0x7fffffff, &p), -N2D_ESRCH);
+    CHECK(init && seen);
+    EQ(SC2(SYS_procinfo, 0, 8), -N2D_EFAULT);
+}
+
 /* ---- pipes and poll ---- */
 
 static void t_pipe(void)
@@ -2021,7 +2116,7 @@ static const struct test tests[] = {
     T(commit_readonly), T(commit_pipes), T(commit_files), T(commit_datagrams), T(commit_tables), T(prot_none), T(stop_blocked), T(long_calls),
     T(exit_status), T(wait), T(orphan), T(fork_storm), T(fork_exit_loop),
     T(exec_args), T(exec_errors), T(exec_mutated), T(shebang), T(exec_fds), T(exec_storm),
-    T(file_io), T(big_file), T(open_errors), T(dirs), T(getdents), T(unlink_open), T(rename), T(fds), T(dev),
+    T(file_io), T(big_file), T(open_errors), T(dirs), T(getdents), T(unlink_open), T(rename), T(link), T(attr), T(statfs), T(procinfo), T(fds), T(dev),
     T(disk), T(fb), T(audio), T(mnt),
     T(pipe), T(pipe_big), T(pipe_atomic), T(nonblock), T(poll),
     T(signal), T(signal_mask), T(signal_stack), T(kill_child), T(eintr), T(signal_regs), T(signal_fault), T(stop_cont), T(sigchld),

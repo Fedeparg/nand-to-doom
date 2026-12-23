@@ -193,6 +193,19 @@ struct vm *vm_create(void)
     return vm;
 }
 
+u32 vm_pages(struct vm *vm)
+{
+    struct area *a;
+    u32 va, n = 0;
+    for (a = vm->areas; a; a = a->next)
+        for (va = a->start; va < a->end; va += PAGE_SIZE) {
+            u32 *pte = walk(vm, va, 0);
+            if (!pte) va = (va & ~0x3fffffu) + 0x400000 - PAGE_SIZE;    /* no table */
+            else if (*pte & PTE_V) n++;
+        }
+    return n;
+}
+
 void vm_destroy(struct vm *vm)
 {
     u32 i;

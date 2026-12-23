@@ -2,7 +2,8 @@
 # Assemble the self-contained static demo site from what `make image` has built (run that, not
 # this):  mkimage [OUTDIR]   (default build/demo)
 # OUTDIR gets the page, n2d_emu.wasm, rom.bin and disk.img (boot header, kernel, and an
-# n2fs root file system).
+# n2fs root file system: the userland of build/target/root, a few test programs, and
+# the system's own sources under /usr/src).
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$root"
@@ -13,23 +14,18 @@ mkdir -p "$out.tmp"
 cp -r web/dist/. "$out.tmp/"
 cp build/target/rom.bin "$out.tmp/"
 
-# The root file system: a disk with /bin/init is the kernel's root (kernel/main.c). The programs
-# are the throw-away set in user/mini until a real userland replaces them here.
+# The root file system: a disk with /bin/init is the kernel's root (kernel/main.c).
 tree=build/demo-root
 rm -rf "$tree"
-mkdir -p "$tree/bin" "$tree/etc" "$tree/home" "$tree/tmp"
-for p in init sh echo cat ls hello ktest ttytest intest; do
+[ -x build/target/root/bin/init ] || { echo "mkimage: no userland: make -C user all" >&2; exit 1; }
+cp -a build/target/root "$tree"
+# the kernel's test programs, which the browser test drives the devices with
+for p in hello ktest ttytest intest; do
     install -m 755 "build/target/mini/$p" "$tree/bin/$p"
 done
-install -m 755 kernel/initrd/script.sh "$tree/bin/script"
-install -m 644 kernel/initrd/motd kernel/initrd/hello.sh "$tree/etc/"
-# Doom, where `make -C ports/doom install` has put it
-staged=build/target/root
-if [ -f "$staged/bin/doom" ] && ! [ "$tree" -ef "$staged" ]; then
-    mkdir -p "$tree/usr/share"
-    cp "$staged/bin/doom" "$tree/bin/"
-    cp -r "$staged/usr/share/doom" "$tree/usr/share/"
-fi
+mkdir -p "$tree/usr/src"
+tools/demo/srclist | tar -cf - -T - | tar -xf - -C "$tree/usr/src"
+# Doom is in the staging tree already, where `make -C ports/doom install` puts it.
 
 # In MiB: the tree and a quarter more, plus room for the kernel and the user's files.
 mib=$(du -sm --apparent-size "$tree" | cut -f1)
