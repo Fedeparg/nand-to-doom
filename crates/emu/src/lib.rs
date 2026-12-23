@@ -10,6 +10,7 @@ pub mod elf;
 mod exec;
 pub mod machine;
 mod mmu;
+pub mod net;
 #[cfg(unix)]
 pub mod user;
 

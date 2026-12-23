@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Like tools/dk, but as root with CAP_NET_ADMIN/CAP_NET_RAW and /dev/net/tun, for a
+# TAP interface inside the container's own network namespace (--network none: it
+# has no way out, and the host's network is not touched). The tree is read-only.
+set -euo pipefail
+top=$(git rev-parse --show-toplevel)
+exec docker run --rm --init --pull=never --log-driver=none --label n2d=dk --network none \
+    --cap-drop ALL --cap-add NET_ADMIN --cap-add NET_RAW --device /dev/net/tun \
+    --memory 1g --memory-swap 1g --cpus 3 --env HOME=/tmp --env ASAN_OPTIONS=detect_leaks=1 \
+    --volume "$top:$top:ro" --workdir "$top" n2d-toolchain:1 timeout -k 5 "${TAP_TIMEOUT:-600}" "$@"
