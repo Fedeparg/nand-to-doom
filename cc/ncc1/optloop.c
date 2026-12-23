@@ -188,19 +188,22 @@ static int leaves_loop(struct block *b, struct loop *l)
     return n == 0;
 }
 
-/* Does every entry into the loop get to b before leaving it? */
+/* Does every entry into the loop get to b, whatever happens next? Not if it can leave
+ * before b, go around b for ever, or wait in an inner loop that might not end. */
 static int always_reached(struct block *b, struct loop *l)
 {
     int k, n = 0;
 
+    for (k = 0; k < l->header->npreds; k++)
+        if (in_loop(l->header->preds[k], l) && !dominates(b, l->header->preds[k]))
+            return 0;
     for (k = l->header->rpo; k < cfg.n && n < l->nblocks; k++) {
         if (!in_loop(cfg.rpo[k], l))
             continue;
         n++;
         if (leaves_loop(cfg.rpo[k], l) && !dominates(b, cfg.rpo[k]))
             return 0;
-        /* an inner loop on the way might not end */
-        if (cfg.rpo[k]->loop != l && !dominates(b, cfg.rpo[k]) && dominates(cfg.rpo[k], b))
+        if (cfg.rpo[k]->loop != l && !dominates(b, cfg.rpo[k]))
             return 0;
     }
     return 1;
@@ -415,7 +418,8 @@ static int emit_const(uint32_t k)
  * returns the value t has when the loop ends as a vreg plus *add, or -1. */
 static int final_value(struct ins *cmp, int stays, int x0, uint32_t *add)
 {
-    int n, op = cmp->op, low;
+    int n, op = cmp->op, low, k;
+    struct block *h = cur_loop->header;
     struct block *p;
     struct ins *g = NULL;
     uint32_t a, b;
@@ -434,6 +438,11 @@ static int final_value(struct ins *cmp, int stays, int x0, uint32_t *add)
         return n;
     if (!stays || op == IR_EQ || op == IR_NE)
         return -1;
+    /* "Below the end" is "not at the end" only for a test that sees every value of t:
+     * an iteration that goes around it would let t pass the end. */
+    for (k = 0; k < h->npreds; k++)
+        if (in_loop(h->preds[k], cur_loop) && !dominates(du.blk[cmp->dst], h->preds[k]))
+            return -1;
     if (low && c_step > 1 && c_step < 0x10000u && constant(x0, &a) && constant(n, &b) && (op == IR_LTS || op == IR_LTU)
         && a < b && b < 0x70000000u) {
         *add = a + (b - a + c_step - 1) / c_step * c_step - b;  /* first value not below n */
@@ -667,8 +676,11 @@ static int reads(struct ins *i, int v)
  * x2 == k + c instead of x == k at the end. */
 static void settle(struct ins *phi, struct ins *d, struct block *b)
 {
-    struct ins *t = b->last, *c = t->op == IR_BR ? du.def[t->a] : NULL, *i, *lastx = NULL;
+    struct ins *t = b->last, *c, *i, *lastx = NULL;
     uint32_t k, n;
+
+    /* the condition may be a comparison made below for another phi of this block */
+    c = t->op == IR_BR && t->a < du.cap ? du.def[t->a] : NULL;
 
     if (t->op == IR_BR && t->a == phi->dst && d->op == IR_ADD && constant(d->b, &k)) {
         t->a = emit(b, t, IR_NE, d->dst, emit_const(k));       /* x != 0 */
