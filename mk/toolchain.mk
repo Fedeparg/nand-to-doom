@@ -52,16 +52,18 @@ export NCC_SYSROOT := $(TDIR)
 export NCC_TOOLCHAIN := n2d
 TC_DEPS := $(addprefix $(TC_HBIN)/,ncc ncpp ncc1 nas nld nar nnm ndis)
 # cc/ decides what is out of date; parallel makes take turns. An unchanged program keeps its
-# time, so nothing else is rebuilt. The outer make's variables (CC, OUT, ...) are not cc/'s.
+# time, so nothing else is rebuilt. Plain `make`: a dry run (-n) only prints it. The outer make's variables (CC, OUT, ...) are not cc/'s.
 .PHONY: tc-build
 tc-build:
 	@mkdir -p $(TC_HBIN)
-	@MAKEFLAGS= MAKEOVERRIDES= flock $(TC_HBIN)/.lock $(MAKE) -s --no-print-directory -C $(TC_ROOT)/cc all CC=$(HOSTCC)
+	@MAKEFLAGS= MAKEOVERRIDES= flock $(TC_HBIN)/.lock make -s --no-print-directory -C $(TC_ROOT)/cc all CC=$(HOSTCC)
 $(TC_DEPS): tc-build ;
 # the level the tree was built at: another N2D_OPT rebuilds it
 TC_STAMP := $(TDIR)/.opt
 ifneq ($(shell cat $(TC_STAMP) 2>/dev/null),$(N2D_OPT))
+ifeq ($(findstring n,$(filter-out --%,$(firstword -$(MAKEFLAGS)))),)
 $(shell mkdir -p $(TDIR) && echo $(N2D_OPT) > $(TC_STAMP))
+endif
 endif
 TC_DEPS += $(TC_STAMP)
 

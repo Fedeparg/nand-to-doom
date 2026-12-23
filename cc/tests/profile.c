@@ -1,9 +1,10 @@
 /* Execution profile of an RV32IMA user program: which code the retired instructions
  * belong to. A slow, simple interpreter with the system calls the benchmarks need.
  *   gcc -O2 -o profile profile.c
- *   profile [-n MAX] [-m MAP] [-t TOP] [-a ADDR-ADDR] prog args...
+ *   profile [-n MAX] [-m MAP] [-t TOP] [-a ADDR-ADDR] [-i NAME,NAME...] prog args...
  * -m: linker map of nld, to print names of input files and symbols; -a: counts per
- * instruction address in a range instead of per symbol. Output goes to stderr. */
+ * instruction address in a range instead of per symbol; -i: calls of these functions and
+ * the instructions until they return, whatever they call (not nested in each other). Output goes to stderr. */
 #define _DEFAULT_SOURCE
 #include <fcntl.h>
 #include <stdint.h>
@@ -23,6 +24,31 @@ static unsigned char *ram;
 static u32 x[32], pc, brk0, brkp;
 static u64 *hits, steps, limit = ~(u64)0;
 static u32 text_end;
+
+struct whole { u32 addr, ret, sp; u64 n, calls, since; const char *name; };     /* -i */
+static struct whole whole[64];
+static int nwhole, inside = -1;
+
+static void enter_or_leave(void)
+{
+    int k;
+
+    if (inside >= 0) {
+        if (pc == whole[inside].ret && x[2] == whole[inside].sp) {
+            whole[inside].n += steps - whole[inside].since;
+            inside = -1;
+        }
+        return;
+    }
+    for (k = 0; k < nwhole; k++)
+        if (pc == whole[k].addr) {
+            whole[k].ret = x[1];
+            whole[k].sp = x[2];
+            whole[k].since = steps;
+            whole[k].calls++;
+            inside = k;
+        }
+}
 
 static unsigned char *at(u32 a)
 {
@@ -86,6 +112,8 @@ static int run(void)
         memcpy(&i, ram + pc, 4);
         hits[pc >> 2]++;
         steps++;
+        if (nwhole)
+            enter_or_leave();
         a = x[i >> 15 & 31];
         b = x[i >> 20 & 31];
         d = i >> 7 & 31;
@@ -206,11 +234,13 @@ int main(int argc, char **argv)
     u32 entry, phoff, lo = 0, hi = 0, sp, shoff;
     int i, k, top = 30, n, c, status;
     const char *map = NULL;
+    char *list = NULL;
 
-    while ((c = getopt(argc, argv, "+n:m:t:a:")) != -1)
+    while ((c = getopt(argc, argv, "+n:m:t:a:i:")) != -1)
         if (c == 'n') limit = strtoull(optarg, NULL, 0);
         else if (c == 'm') map = optarg;
         else if (c == 't') top = atoi(optarg);
+        else if (c == 'i') list = optarg;
         else if (c == 'a') sscanf(optarg, "%x-%x", &lo, &hi);
         else return 2;
     if (optind >= argc || !(f = fopen(argv[optind], "rb")) || fread(h, 1, 52, f) != 52)
@@ -259,6 +289,13 @@ int main(int argc, char **argv)
             if (sscanf(line, " %x %599s", &addr, name) == 2)
                 add_sym(addr, name);
     }
+    for (list = list ? strtok(list, ",") : NULL; list && nwhole < 64; list = strtok(NULL, ","))
+        for (i = 0; i < nsyms; i++)
+            if (strcmp(syms[i].name, list) == 0) {
+                whole[nwhole].name = list;
+                whole[nwhole++].addr = syms[i].addr;
+                break;
+            }
     brk0 = brkp = (brk0 + 4095) & ~4095u;
     sp = STACK_TOP;
     u32 args[100];
@@ -277,6 +314,9 @@ int main(int argc, char **argv)
     status = run();
     fflush(stdout);
     fprintf(stderr, "%llu instructions\n", (unsigned long long)steps);
+    for (i = 0; i < nwhole; i++)
+        fprintf(stderr, "%5.1f%% %12llu in %6llu calls of %s\n", 100.0 * (double)whole[i].n / (double)steps,
+                (unsigned long long)whole[i].n, (unsigned long long)whole[i].calls, whole[i].name);
     if (hi) {
         for (; lo < hi; lo += 4)
             fprintf(stderr, "%6x %12llu %08x\n", lo, (unsigned long long)hits[lo / 4], rd32(lo));

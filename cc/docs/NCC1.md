@@ -66,7 +66,8 @@ relax. Runtime calls: the libgcc names in `libc/rt`, and `memcpy`/`memset` for l
 ## Optimisation and register allocation
 
 `-O1` is meant for quick builds: values in registers, folding, value numbering, no inlining and no loop
-transformations. `-O2` adds those. How good the code is: [PERF.md](PERF.md). The passes: [IR.md](IR.md).
+transformations. `-O2` adds those. A function is inlined when its size is below a limit that depends on how often
+the call runs and on what all copies of it would take together (`wanted()` in `optinline.c`). How good the code is: [PERF.md](PERF.md). The passes: [IR.md](IR.md).
 
 `regalloc.c` colours the virtual registers of the machine code in order of the cost of not having a register, over
 their exact live ranges. Copies are coalesced first. Each range takes the cheapest of: a free register; a

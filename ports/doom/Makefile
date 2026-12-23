@@ -95,7 +95,7 @@ LINK = $(LD) $(LDFLAGS) -static -Ttext=0x10000 -e _start -Map=$@.map -o $@
 # second make then finds them up to date and links.
 target: $(SRC)/.stamp
 ifneq ($(TC_CONTAINER),)
-	$(DK) $(MAKE) --no-print-directory -C $(CURDIR) THIRD_PARTY=$(THIRD_PARTY) OPT='$(OPT)' TOOLCHAIN=gnu objects
+	$(DK) make --no-print-directory -C $(CURDIR) THIRD_PARTY=$(THIRD_PARTY) OPT='$(OPT)' TOOLCHAIN=gnu objects
 else
 	$(MAKE) --no-print-directory objects
 endif
@@ -130,7 +130,7 @@ endif
 RUN := N2D_TDIR=$(TDIR) N2D_EMU=$(abspath $(EMU)) N2D_THIRD_PARTY=$(THIRD_PARTY) $(TOP)/tests/doom/run
 ifeq ($(wildcard $(EMU)),)
 check test: all
-	@echo "SKIP doom tests: no emulator at $(EMU)"
+	@echo "doom tests: no emulator at $(EMU): cargo build --release -p n2d-emu" >&2; exit 1
 else
 MUSICTEST := $(HOBJ)/music-test
 $(MUSICTEST): $(TOP)/tests/doom/music.c n2d_music.c n2d_music.h | $(HOBJ)

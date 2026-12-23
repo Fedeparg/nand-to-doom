@@ -39,4 +39,6 @@ size=$(stat -c %s "$out.tmp/disk.img")
 [ $((size % 512)) -eq 0 ] || { echo "mkimage: disk size $size is not a multiple of 512" >&2; exit 1; }
 rm -rf "$out"
 mv "$out.tmp" "$out"
+[ -x "$tree/bin/doom" ] && echo "Doom: included" ||
+    echo "Doom: NOT included; run tools/third_party/fetch doomgeneric freedoom and make image again"
 echo "demo image in $out: $(du -sh "$out" | cut -f1)"

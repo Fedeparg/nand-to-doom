@@ -16,7 +16,7 @@ include ../mk/toolchain.mk
 # The emulator is a host binary, so this part runs outside the container.
 check-n2d:
 ifeq ($(wildcard $(EMU)),)
-	@echo "SKIP n2d tests: no emulator at $(EMU)"
+	@echo "kernel tests: no emulator at $(EMU): cargo build --release -p n2d-emu" >&2; exit 1
 else
 	$(if $(wildcard $(TOP)/fs/Makefile),$(MAKE) -C $(TOP)/fs all)
 	N2D_EMU=$(EMU) python3 $(TOP)/tests/kernel/run.py --n2d $(TDIR)

@@ -18,6 +18,7 @@ gen:
 
 check:
 	@tools/gendefs --check
+	cargo build --release -p n2d-emu
 	@for d in $(ACTIVE); do echo "== check $$d"; $(MAKE) -C $$d check || exit 1; done
 	@cargo test --workspace --release -q
 
