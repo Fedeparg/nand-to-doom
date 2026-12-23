@@ -13,6 +13,8 @@ class Player extends AudioWorkletProcessor {
     this.write = 0;
     this.rate = 22050;
     this.playing = false;
+    this.report = { played: 0, audible: 0, dry: 0 }; // guest frames; times the queue ran empty
+    this.blocks = 0;
     this.port.onmessage = ({ data }) => this.push(data.samples, data.rate);
   }
 
@@ -33,6 +35,7 @@ class Player extends AudioWorkletProcessor {
     for (let i = 0; this.playing && i < left.length; i++) {
       const at = Math.floor(this.read);
       if (at + 1 >= this.write) {
+        this.report.dry++;
         this.playing = false; // ran dry: the rest of the block stays silent
         break;
       }
@@ -42,7 +45,10 @@ class Player extends AudioWorkletProcessor {
       left[i] = this.left[a] + (this.left[b] - this.left[a]) * f;
       right[i] = this.right[a] + (this.right[b] - this.right[a]) * f;
       this.read += step;
+      this.report.played += step;
+      if (left[i] || right[i]) this.report.audible += step;
     }
+    if (++this.blocks % 64 === 0) this.port.postMessage(this.report);
     return true;
   }
 }

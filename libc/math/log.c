@@ -1,36 +1,39 @@
 /* log, log2, log10, log1p, pow.
- * x = 2^k z, z in [0.6875, 1.375); a table gives invc (9 bits) near 1/z and
- * -log(invc); r = z invc - 1 is obtained exactly and
- * log x = k ln2 - log(invc) + r - r^2/2 + r^3 Q(r). */
+ * x = 2^k m with m in [sqrt(1/2), sqrt(2)]. c = j/128 is the grid point nearest
+ * to m and inv a short (10-bit) value close to 1/c, both from the table index
+ * j; then log x = k ln2 - log(inv) + log(1 + r) with r = m inv - 1, which is
+ * formed without rounding error, and log(1 + r) = r - r^2/2 + r^3 Q(r). */
 #include "internal.h"
 #include "tables.h"
 
-#define LOG_OFF 0x3FE6000000000000ULL
+/* fraction bits of sqrt(2) */
+#define SQRT2_FRAC 0x6A09E667F3BCDULL
 
 struct red {
-    int k, i;
-    double r, rt; /* r + rt = z invc - 1 exactly */
+    int k, t; /* exponent, table position j - LOG_FIRST */
+    double r, rt; /* r + rt = m inv - 1 exactly */
 };
 
+/* x finite and positive */
 static struct red reduce(double x)
 {
-    u64 ix = bits(x), tmp, iz;
-    double z, zh;
+    u64 frac;
+    double m, upper, g;
     struct red d;
     dd s;
-    int k = 0;
+    int e, shift, j;
 
-    if (ix <= FRAC64) { /* subnormal */
-        ix = bits(x * 0x1p52);
-        k = -52;
-    }
-    tmp = ix - LOG_OFF;
-    d.i = (int)(tmp >> 45) & 127;
-    d.k = k + ((s32)(u32)(tmp >> 32) >> 20);
-    iz = ix - (tmp & 0xFFF0000000000000ULL);
-    z = from_bits(iz);
-    zh = from_bits(iz & ~0x1FFFFFULL);
-    s = two_sum(zh * log_tab[d.i].invc - 1.0, (z - zh) * log_tab[d.i].invc);
+    frac = unpack(bits(x), &e) & FRAC64; /* x = 1.frac * 2^(e - 1023) */
+    shift = frac > SQRT2_FRAC;           /* then m is 1.frac / 2 */
+    d.k = e - 1023 + shift;
+    m = from_bits(((u64)(u32)(1023 - shift) << 52) | frac);
+    /* j = round(128 m), from the leading bits of 1.frac */
+    j = (int)(((frac | (FRAC64 + 1)) + ((u64)1 << (44 + shift))) >> (45 + shift));
+    d.t = j - LOG_FIRST;
+    g = log_inv[d.t];
+    /* 32 upper bits of m times 10 bits of g, and the rest times g: exact */
+    upper = from_bits(bits(m) & ~0x1FFFFFULL);
+    s = two_sum(upper * g - 1.0, (m - upper) * g);
     d.r = s.hi;
     d.rt = s.lo;
     return d;
@@ -40,19 +43,19 @@ static struct red reduce(double x)
     (LOGP0 + (r) * (LOGP1 + (r) * (LOGP2 + (r) * (LOGP3 \
      + (r) * (LOGP4 + (r) * (LOGP5 + (r) * LOGP6))))))
 
-/* k ln2 + log z, to double-double accuracy; k == 0 gives log z alone */
+/* k ln2 + log m, to double-double accuracy; k == 0 gives log m alone */
 static dd log_parts(const struct red *d, double kd)
 {
     double r = d->r, lo;
     dd a, b, c, p;
 
-    a = two_sum(kd * LN2_TRIM_HI, log_tab[d->i].logc); /* product exact */
+    a = two_sum(kd * LN2_TRIM_HI, log_c_hi[d->t]); /* product exact */
     b = two_sum(a.hi, r);
     p = two_prod(r, r);
     c = two_sum(b.hi, -0.5 * p.hi);
     lo = a.lo + b.lo + c.lo + d->rt * (1.0 - r) - 0.5 * p.lo
          + r * p.hi * LOGPOLY(r)
-         + kd * LN2_TRIM_LO + log_tab[d->i].logc_lo;
+         + kd * LN2_TRIM_LO + log_c_lo[d->t];
     return fast_sum(c.hi, lo);
 }
 
@@ -95,10 +98,10 @@ double N2D_M(log)(double x)
     d = reduce(x);
     r = d.r;
     kd = (double)d.k;
-    a = fast_sum(kd * LN2_TRIM_HI, log_tab[d.i].logc);
+    a = fast_sum(kd * LN2_TRIM_HI, log_c_hi[d.t]);
     b = fast_sum(a.hi, r);
     lo = a.lo + b.lo + d.rt * (1.0 - r) + kd * LN2_TRIM_LO
-         + log_tab[d.i].logc_lo + r * r * (-0.5 + r * LOGPOLY(r));
+         + log_c_lo[d.t] + r * r * (-0.5 + r * LOGPOLY(r));
     return b.hi + lo;
 }
 

@@ -21,7 +21,7 @@ pub struct Config {
 }
 impl Default for Config {
     fn default() -> Self {
-        Config { ram_bytes: 128 << 20, timebase_hz: 50_000_000, ram_latency: 0, cache_lines: 128, trace: true }
+        Config { ram_bytes: 128 << 20, timebase_hz: 100_000_000, ram_latency: 0, cache_lines: 128, trace: true }
     }
 }
 

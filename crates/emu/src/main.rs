@@ -19,7 +19,7 @@ usage: n2d-emu [options]              run the whole machine
   --disk IMG        disk image; sectors written by the guest go back to the file
   --snapshot        keep disk writes in memory only
   --ram MB          RAM size (default 128; user mode 256)
-  --timebase HZ     nominal instructions per second (default 50000000)
+  --timebase HZ     nominal instructions per second (default 100000000)
   --max-instr N     stop after N ticks of mtime (instructions + idle time; traps count too)
   --trace FILE      write the execution trace (slow)
   --deterministic   fixed clock, standard input not connected

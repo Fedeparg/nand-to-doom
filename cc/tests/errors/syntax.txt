@@ -1,0 +1,35 @@
+int main(void) { return 0;
+int x = ;
+int f( {
+"abc
+'
+''
+int a[
+struct {
+struct s { int
+int f(void) { if (
+int f(void) { return (((((1; }
+@
+int x = 0x;
+int x = 08;
+int x = 1.5e;
+typedef typedef int x;
+int f(void){ switch
+int f(a,b) int c; {}
+enum {
+int f(void){ ({ }
+int \
+char *s = "\x";
+}
+)
+int f(void) { for (;;
+__attribute__((
+int (*(*(*f)(
+int a = sizeof
+struct s { struct s x; } y;
+long long long x;
+signed unsigned x;
+int f(void) { int x[] ; }
+void f(void) { return f() + f(); }
+int f(...) {}
+extern int x[]; int y = sizeof x;

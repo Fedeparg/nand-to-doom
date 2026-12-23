@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""Self-compile check. The host-built ncc1 (stage 1) compiles its own sources and the
+test library; the result (stage 2, an RV32 program) runs under qemu-riscv32 and compiles
+the same files. Every assembly file must be byte-identical.
+usage: run-selfhost [--quick]     --quick: stage 2 compiles only a few files"""
+import glob
+import os
+import shutil
+import subprocess
+import sys
+
+from harness import BIN, CFLAGS, EMU, HERE, INCLUDE, OWN, RT, SUPPORT, TOP, dk, own_link, own_support
+
+quick = "--quick" in sys.argv
+work = os.path.join(TOP, "build/cctest/selfhost")
+shutil.rmtree(work, ignore_errors=True)
+os.makedirs(work + "/s1")
+os.makedirs(work + "/s2")
+own = sorted(glob.glob(os.path.join(HERE, "../ncc1/*.c")))
+extra = [SUPPORT[1]] + RT + sorted(glob.glob(os.path.join(HERE, "regress/*.c")))
+names = []
+for src in own + extra:
+    n = ("ncc1-" if src in own else "") + os.path.basename(src)[:-2]
+    pre = f"{work}/{n}.i"
+    subprocess.check_call([os.path.join(BIN, "ncc"), "-w", "-nostdinc", "-I", INCLUDE,
+                           "-I", os.path.dirname(src), "-E", "-o", pre, src])
+    subprocess.check_call([os.path.join(BIN, "ncc1"), "-w", *CFLAGS, "-o", f"{work}/s1/{n}.s", pre])
+    names.append(n)
+todo = names
+if quick:
+    todo = ["ncc1-fp", "ncc1-regalloc", "smoke", "floats", "inits"]
+rt = [os.path.basename(s)[:-2] for s in RT]
+build = f"""as() {{ riscv64-unknown-elf-as -march=rv32ima_zicsr_zifencei -mabi=ilp32 -mno-relax "$1" -o "$2"; }}
+as {SUPPORT[0]} start.o
+for n in lib {' '.join(rt + [n for n in names if n.startswith('ncc1-')])}; do as s1/$n.s $n.o; done
+riscv64-unknown-elf-ld -melf32lriscv --no-relax -static -Ttext=0x10000 -o ncc1.elf start.o ncc1-*.o lib.o {' '.join(n + '.o' for n in rt)}
+riscv64-unknown-elf-size ncc1.elf
+"""
+if OWN:                                 # nas, nar and nld on the host
+    start, lib = own_support(work, [SUPPORT[0]] + [f"{work}/s1/{n}.s" for n in ["lib"] + rt])
+    bad = own_link(work, {"name": "ncc1", "srcs": [f"{work}/s1/{n}.s" for n in names if n.startswith("ncc1-")]},
+                   start, lib)
+    if bad:
+        sys.exit(f"selfhost: {bad['stage']}: {bad['out']}")
+    build = ""
+run = f"{EMU} --user" if OWN and EMU else "qemu-riscv32"
+script = f"""set -e
+cd {work}
+{build}
+printf '%s\\n' {' '.join(todo)} | xargs -P3 -I@ timeout 300 {run} ./ncc1.elf -w {' '.join(CFLAGS)} -o s2/@.s @.i
+"""
+open(work + "/run.sh", "w").write(script)
+subprocess.check_call([*([] if OWN and EMU else [dk()]), "bash", work + "/run.sh"], cwd=TOP)
+bad = 0
+for n in todo:
+    a, b = open(f"{work}/s1/{n}.s", "rb").read(), open(f"{work}/s2/{n}.s", "rb").read()
+    if a != b or not a:
+        print(f"FAIL {n}: stage 1 and stage 2 output differ")
+        bad += 1
+lines = sum(open(f"{work}/s1/{n}.s", "rb").read().count(b"\n") for n in todo)
+print(f"selfhost: {len(todo) - bad} files identical ({lines} lines of assembly), {bad} differ")
+sys.exit(1 if bad else 0)
