@@ -171,9 +171,10 @@ class Runner {
     const ticks = mtime - w.mtime;
     const percent = (100 * ticks) / this.machine.timebase / ((now - w.start) / 1000);
     const active = !this.paused && !this.finished;
-    $("speed").textContent = active
-      ? `${percent.toFixed(0)}% of real time · ${(ticks / 1e3 / (now - w.start)).toFixed(0)} MIPS · host busy ${((100 * w.busy) / (now - w.start)).toFixed(0)}%`
-      : "";
+    const busy = (100 * w.busy) / (now - w.start);
+    // Ticks include the idle time the guest skips, so they count as instructions only under load.
+    const mips = busy > 50 ? ` · ${(ticks / 1e3 / (now - w.start)).toFixed(0)} MIPS` : "";
+    $("speed").textContent = active ? `${percent.toFixed(0)}% of real time${mips} · host busy ${busy.toFixed(0)}%` : "";
     if (active && w.busy > 0) document.body.dataset.peakMips = (ticks / 1e3 / w.busy).toFixed(0);
     this.window = { start: now, busy: 0, mtime };
   }
