@@ -148,6 +148,10 @@ machine, with limits of memory and CPU: elsewhere, leave it out.
   Known and open: a packed bit-field over nine bytes is refused, overlapping `case` ranges are accepted, complex division is imprecise near the
   ends of the range, `setjmp` is recognised only by its name, very deep nests of loops compile slowly, stores that nobody reads to arrays inside a block are not
   removed. `long double` has 64 bits. No inline assembly. [`docs/reviews/compiler.md`](docs/reviews/compiler.md).
+- Kernel: the review of its isolation found no way to reach memory that is not one's own, and left suspicions that nobody has proven: a `fork` that takes
+  memory promised to others, and long `mmap` calls that cannot be interrupted. The fuzzer of system calls timed out once and it could not be repeated. Under QEMU
+  the kernel's tests of disk, screen and sound return at once and count as passed; only our emulator and the circuit have those devices.
+  [`docs/reviews/kernel-isolation.md`](docs/reviews/kernel-isolation.md).
 - One test of the file system under power cuts (`test_crash`) failed once and never again in 36 repetitions; the cause is unknown. `fsck` finds
   damage but repairs little. [`docs/reviews/fs-net-userland.md`](docs/reviews/fs-net-userland.md).
 - One user, no permissions between programs: any of them can read the screen's description and the clipboard. Network: no IPv6, no window scaling, no SACK; one
