@@ -413,7 +413,7 @@ with the emulator (the boot without it). The model has the new TLB as "L0 TLB 64
 
 Kernel, ROM and Doom of the first three rows were built with GCC.
 
-- **The model was right** to the third digit, everywhere. In the kernel's stretch it is 79 cycles short of 727,400,000 with either TLB. So its figures for
+- **The model was right** to 0.001 everywhere. In the kernel's stretch it is 79 cycles short of the 727,400,000 and of the 717,976,473 measured. So its figures for
   other TLB sizes can be believed; those for one-cycle loads rest on a state machine that does not exist yet.
 - The gain in this stretch is 0.204 cycles per instruction and not the 0.234 of the summary, because the stretch is another one: 300 M instructions of the
   demo and not 12 M. The model gives 1.684 → 1.480 here.
