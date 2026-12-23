@@ -166,8 +166,12 @@ kerneldisk:
 
 endif
 
-# the kernel that boots from disk, its ROM, the image tools, then both suites
-test: check install kerneldisk
+# the host suite, the staging tree, the kernel that boots from disk with its ROM,
+# the image tools, then the in-system suite; one after the other
+test:
+	$(MAKE) check
+	$(MAKE) install
+	$(MAKE) kerneldisk
 	$(MAKE) -C $(ROOT)/fs all
 	N2D_EMU=$(EMU) python3 $(ROOT)/tests/user/target.py $(TDIR) $(ROOTFS)
 
