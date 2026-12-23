@@ -329,11 +329,11 @@ impl Machine {
         self.code.slots[self.code.slot_of[page] as usize - 1].as_mut_ptr()
     }
 
-    /// The instruction word at `pc`, 0 if it cannot be fetched.
+    /// The instruction word that `exec` will run at `pc`, 0 if it cannot be fetched. Goes through
+    /// the TLB like `exec`, so that both see the same page even if its PTE has changed since.
     pub(crate) fn peek_insn(&mut self, pc: u32) -> u32 {
-        let ctx = self.fetch_ctx();
-        let pa = self.translate(pc, Access::Fetch, ctx);
-        pa.ok().and_then(|pa| self.mem.offset(pa)).map_or(0, |off| self.mem.get(off, 4))
+        let page = self.fetch_page(pc, self.fetch_ctx());
+        page.map_or(0, |(_, base)| self.mem.get(base + (pc & 0xffc) as usize, 4))
     }
 
     /// Load that missed the TLB: faults, devices, TLB fill. Zero-extended result.

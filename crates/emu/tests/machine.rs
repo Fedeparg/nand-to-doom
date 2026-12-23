@@ -454,6 +454,29 @@ fn reserved_bits_in_a_page_table_pointer_fault() {
 }
 
 #[test]
+fn trace_shows_the_instruction_that_ran() {
+    // Code that unmaps its own page and goes on without SFENCE.VMA runs from the TLB.
+    let mut a = asm();
+    a.csr(0x305, RAM + HANDLER).csr(0x180, 1 << 31 | (RAM + ROOT) >> 12);
+    a.csr(0x341, 0x4000_0000).csr(0x300, 1 << 11).li(T1, RAM + LEAF).op(MRET);
+    with_handler(&mut a);
+    let mut m = machine(&a);
+    let mut poke = |addr: u32, v: u32| m.load(RAM + addr, &v.to_le_bytes()).unwrap();
+    poke(ROOT + (RAM >> 22) * 4, pte(RAM, V | R | W | X | AD));
+    poke(ROOT + (0x4000_0000 >> 22) * 4, pte(RAM + LEAF, V));
+    poke(LEAF, pte(RAM + 0x2000, V | X | AD));
+    for (i, insn) in [sw(0, 0, T1), addi(A3, 0, 7), ECALL].into_iter().enumerate() {
+        poke(0x2000 + 4 * i as u32, insn);
+    }
+    m.set_trace(true);
+    assert_eq!(m.run(1000), Status::HaltOk);
+    assert_eq!(m.reg(A3), 7);
+    let t = m.take_trace(usize::MAX);
+    let r = t.iter().find(|r| r.pc == 0x4000_0004).unwrap();
+    assert_eq!(r.to_string(), format!("1 40000004 {:08x} x13=00000007", addi(A3, 0, 7)));
+}
+
+#[test]
 fn mprv_uses_the_previous_mode() {
     let mut a = asm();
     a.csr(0x305, RAM + HANDLER).csr(0x180, 1 << 31 | (RAM + ROOT) >> 12).li(T0, 0x4000_0000);
