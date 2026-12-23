@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Screen size test</title>
+<pre id="result">RUNNING</pre>
+<script type="module">
+// js/scale.js: [name, mode, room, dpr, wanted width in CSS pixels, smooth?]
+import { fit } from "./js/scale.js";
+
+const laptop = { share: 746, most: 924, height: 620 }; // a window of 1280x713
+const large = { share: 1118, most: 1544, height: 900 }; // 1900x1000
+const cases = [
+  ["the desktop in a small window: larger than its share, smooth", [1024, 768], laptop, 1, 826.7, true],
+  ["the desktop in a large window: its own size", [1024, 768], large, 1, 1024, false],
+  ["the desktop on a screen of double density", [1024, 768], laptop, 2, 746, true],
+  ["Doom in a small window: twice, which is nearly all of 2.33", [320, 200], laptop, 1, 640, false],
+  ["Doom where twice would be much too small: fills its share, square pixels", [320, 200], { share: 900, most: 1172, height: 700 }, 1, 900, false],
+  ["Doom in a large window: three times", [320, 200], large, 1, 960, false],
+  ["Doom on a screen of double density: four device pixels", [320, 200], laptop, 2, 640, false],
+  ["the console's 640x480: its own size", [640, 480], laptop, 1, 640, false],
+  ["a low window: the height decides", [320, 200], { share: 1118, most: 1544, height: 400 }, 1, 640, false],
+  ["a telephone", [1024, 768], { share: 380, most: 380, height: 600 }, 3, 341.3, false],
+  ["no room at all", [1024, 768], { share: 100, most: 100, height: 1 }, 1, 1.3, true],
+];
+let failed = 0;
+const lines = cases.map(([name, mode, room, dpr, width, smooth]) => {
+  const got = fit(mode, room, dpr);
+  const ok = Math.abs(got.width - width) < 0.1 && Math.abs(got.height - (got.width * mode[1]) / mode[0]) < 0.01 && got.smooth === smooth;
+  if (!ok) failed++;
+  return `${ok ? "ok" : "not ok"} ${name}${ok ? "" : `: ${JSON.stringify(got)}, want ${width}, ${smooth}`}`;
+});
+lines.push(failed ? `FAIL ${failed} of ${cases.length}` : `PASS ${cases.length}`);
+document.getElementById("result").textContent = lines.join("\n");
+</script>

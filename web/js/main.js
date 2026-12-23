@@ -9,6 +9,7 @@ import { SerialConsole } from "./console.js";
 import { EscapeRule, SETTLE } from "./escape.js";
 import { buttonEvent, hidUsage, keyEvent, moveEvents, wheelEvent } from "./keys.js";
 import { Machine, STATUS } from "./machine.js";
+import { fit } from "./scale.js";
 
 const $ = (id) => document.getElementById(id);
 const screen = $("screen");
@@ -32,7 +33,30 @@ function fail(message) {
 
 function showDisplay(visible) {
   $("display").hidden = !visible;
+  fitScreen();
 }
+
+// Size the canvas for its video mode and the window; scale.js has the rule.
+function fitScreen() {
+  const main = document.querySelector("main");
+  const style = document.documentElement.style;
+  if ($("display").hidden) return;
+  const gap = 12; // as in style.css
+  const all = main.clientWidth;
+  const stacked = matchMedia("(max-width: 900px)").matches;
+  const border = screen.offsetWidth - screen.clientWidth;
+  const share = stacked ? all : Math.floor((all - gap) * 0.6);
+  const top = $("display").getBoundingClientRect().top + scrollY;
+  const { width, smooth } = fit([screen.width, screen.height], {
+    share: share - border,
+    most: (stacked ? all : all - gap - 320) - border, // the console keeps this much
+    height: Math.max(innerHeight - top - 40 - gap - border, 150), // 40: two lines of hint
+  }, devicePixelRatio);
+  style.setProperty("--screen", `${width + border}px`);
+  style.setProperty("--screen-column", `${Math.max(share, Math.ceil(width + border))}px`);
+  screen.classList.toggle("smooth", smooth);
+}
+addEventListener("resize", fitScreen);
 
 async function download(url, what) {
   const response = await fetch(url);
@@ -155,6 +179,7 @@ class Runner {
     if (this.image?.width !== width || this.image?.height !== height) {
       screen.width = width;
       screen.height = height;
+      fitScreen();
       this.image = this.context.createImageData(width, height);
       this.rgba = new Uint32Array(this.image.data.buffer);
     }

@@ -227,11 +227,6 @@ def scenario(page, url, picture):
     equal((moved.x, moved.y), (window.x + 120, window.y + 70), "place of the window after dragging its title")
     step("dragging the title moves the window")
     page.chrome.screenshot(os.path.join(OUT, "desktop.png"))
-    if picture:
-        page.chrome.call("Emulation.clearDeviceMetricsOverride")
-        time.sleep(0.5)
-        page.chrome.screenshot(picture)
-        page.chrome.call("Emulation.setDeviceMetricsOverride", width=VIEW[0], height=VIEW[1], deviceScaleFactor=1, mobile=False)
 
     if "doom" in programs:
         hand.click(hand.dump().find("button", "N2D"))
@@ -282,6 +277,16 @@ def scenario(page, url, picture):
     hand.see("window", "Terminal")
     equal(hand.dump().pointer, (512, 384), "the pointer of a new desktop")
     step("it starts a second time, and what was typed and clicked in between does not reach it")
+
+    if picture:
+        page.chrome.call("Emulation.setDeviceMetricsOverride", width=1280, height=720, deviceScaleFactor=1, mobile=False)
+        hand.shell("wmctl run about; sleep 1; wmctl run editor /home/primes.sh")
+        hand.see("line", re.compile("primes"))
+        page.js('document.getElementById("console").focus()')
+        page.type("clear; help\n")
+        time.sleep(1)
+        page.js('document.getElementById("screen").focus()')
+        page.chrome.screenshot(picture)
 
 
 def main():
