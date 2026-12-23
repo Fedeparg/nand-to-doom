@@ -842,6 +842,12 @@ impl FastSim {
         self.v[self.t.reg0 as usize + leaf]
     }
 
+    /// Whether assertion `i` does not hold, reset or not.
+    pub fn violated(&mut self, i: usize) -> bool {
+        self.run_probes();
+        self.v[self.t.fails[i] as usize] != 0
+    }
+
     /// (memory, address) of every write port that has some enable set for the coming clock edge.
     pub fn write_addresses(&mut self) -> impl Iterator<Item = (u32, u64)> + '_ {
         self.settle();

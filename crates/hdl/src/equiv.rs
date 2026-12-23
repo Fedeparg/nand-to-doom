@@ -2,7 +2,9 @@
 //!
 //! Several independent stimuli run at once: they are lanes of one gate-level simulation, each paired with
 //! its own fast simulation. Outputs, every register bit and every memory word are compared after every clock
-//! edge; all named internal signals every few cycles.
+//! edge; all named internal signals and assertions every few cycles.
+//!
+//! This is testing: it can only show differences, and `Report::exercised` tells how much of the circuit took part.
 
 use crate::design::{Design, SigKind, Target};
 use crate::fast::FastSim;
@@ -34,6 +36,8 @@ pub struct Report {
     pub lanes: usize,
     pub gates: usize,
     pub flops: usize,
+    /// Gates whose output was seen both at 0 and at 1.
+    pub exercised: usize,
 }
 
 const PROBE_EVERY: u64 = 16;
@@ -43,10 +47,21 @@ pub fn equiv(d: &Arc<Design>, o: Options) -> Result<Report, String> {
 }
 
 /// `drive(cycle, lane, pokes)` may append directed stimulus, applied after the random one.
-pub fn equiv_with(d: &Arc<Design>, o: Options, mut drive: impl FnMut(u64, usize, &mut Vec<(String, u64)>)) -> Result<Report, String> {
-    let mut gate = GateSim::with_lanes(d.clone(), o.lanes);
+pub fn equiv_with(d: &Arc<Design>, o: Options, drive: impl FnMut(u64, usize, &mut Vec<(String, u64)>)) -> Result<Report, String> {
+    equiv_from(d, GateSim::with_lanes(d.clone(), o.lanes.clamp(1, 64)), o, drive)
+}
+
+/// Like `equiv_with`, with a gate-level simulation prepared by the caller. It must have `o.lanes` lanes.
+pub fn equiv_from(d: &Arc<Design>, mut gate: GateSim, o: Options, mut drive: impl FnMut(u64, usize, &mut Vec<(String, u64)>)) -> Result<Report, String> {
+    if o.cycles == 0 {
+        return Err("no cycles to simulate: nothing would be compared".into());
+    }
+    if !(1..=64).contains(&o.lanes) {
+        return Err(format!("{} stimuli; 1 to 64 can run at once", o.lanes));
+    }
+    gate.watch();
     let mut fast: Vec<FastSim> = (0..o.lanes).map(|_| FastSim::new(d.clone())).collect();
-    let mut rngs: Vec<Rng> = (0..o.lanes).map(|l| Rng::new(o.seed * 1000 + l as u64)).collect();
+    let mut rngs: Vec<Rng> = (0..o.lanes).map(|l| Rng::new(o.seed.wrapping_mul(1000).wrapping_add(l as u64))).collect();
     let rst = Target::Sig { sig: 0, lo: 0, w: 1 };
     let mut pokes = vec![];
     for cycle in 0..o.cycles {
@@ -91,6 +106,12 @@ pub fn equiv_with(d: &Arc<Design>, o: Options, mut drive: impl FnMut(u64, usize,
                     return Err(ctx(&s.name, s.ty.show(&a), s.ty.show(&b)));
                 }
             }
+            for (i, a) in d.asserts.iter().enumerate().filter(|_| all) {
+                let (x, y) = (gate.violated(i, l), f.violated(i));
+                if x != y {
+                    return Err(ctx(&format!("violation of {}", a.msg), x.to_string(), y.to_string()));
+                }
+            }
         }
         // Memory words that this edge may write, according to either simulator.
         let mut touched: Vec<(usize, u32, u64)> = vec![];
@@ -132,7 +153,7 @@ pub fn equiv_with(d: &Arc<Design>, o: Options, mut drive: impl FnMut(u64, usize,
             }
         }
     }
-    Ok(Report { cycles: o.cycles, lanes: o.lanes, gates: gate.net.gate_count(), flops: gate.net.dffs.len() })
+    Ok(Report { cycles: o.cycles, lanes: o.lanes, gates: gate.net.gate_count(), flops: gate.net.dffs.len(), exercised: gate.exercised() })
 }
 
 fn compare_word(d: &Design, gate: &mut GateSim, f: &FastSim, lane: usize, mem: u32, addr: u64, cycle: u64) -> Result<(), String> {

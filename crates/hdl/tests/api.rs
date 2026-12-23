@@ -192,3 +192,27 @@ fn equal_names_in_different_scopes_stay_apart() {
     mems.dedup();
     assert_eq!(mems.len(), 2, "{mems:?}");
 }
+
+#[test]
+fn comparing_nothing_is_not_a_success() {
+    let d = compile("module M(in a: bit, out y: bit) { y = !a; }", "M");
+    assert!(equiv_with(&d, Options { cycles: 0, ..Options::default() }, |_, _, _| {}).is_err());
+    let (ok, t) = nhdl(&["equiv", "counter.nhdl", "--cycles", "0"]);
+    assert!(!ok && t.contains("nothing"), "{t}");
+}
+
+#[test]
+fn a_wrong_assertion_is_noticed() {
+    let d = compile("module M(in a: bits<4>, out y: bit) { y = a[0]; assert(a != 9, \"nine\"); }", "M");
+    let mut net = n2d_hdl::gates::lower(&d);
+    net.fails[0] = 0;
+    let e = n2d_hdl::equiv::equiv_from(&d, GateSim::with_netlist(d.clone(), net, 8), Options::default(), |_, _, _| {}).unwrap_err();
+    assert!(e.contains("nine"), "{e}");
+}
+
+#[test]
+fn unexercised_gates_are_counted() {
+    let d = compile("module M(in k: bits<64>, in a: bits<8>, out y: bits<8>) { y = if k == 0x0123_4567_89AB_CDEF { ~a } else { a }; }", "M");
+    let r = equiv_with(&d, Options::default(), |_, _, _| {}).unwrap();
+    assert!(r.exercised > 0 && r.exercised < r.gates, "{r:?}");
+}
