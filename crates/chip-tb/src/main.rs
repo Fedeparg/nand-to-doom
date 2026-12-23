@@ -10,7 +10,7 @@ usage: n2d-chip [options] IMAGE       run an ELF file (or a flat image, loaded a
 
   --gate            simulate the NAND netlist instead of the word-level design
   --ram KB          RAM size (default 131072)
-  --timebase HZ     TIMEBASE_HZ (default 50000000)
+  --timebase HZ     TIMEBASE_HZ (default 100000000)
   --latency N       RAM latency in cycles, with caches in front (default 0: none)
   --cache-lines N   lines of 32 bytes per cache (default 128)
   --rom FILE        boot ROM image (default: jump to RAM)

@@ -11,7 +11,7 @@ module Every<PERIOD: nat = 1000>(in tick: bit, out pulse: bit) {
 
 // Audio FIFO. One frame is consumed whenever mtime reaches a multiple of TIMEBASE_HZ / RATE; `out_valid`
 // pulses with it.
-module Audio<TIMEBASE_HZ: nat = 50000000>(
+module Audio<TIMEBASE_HZ: nat = 100000000>(
   port regs: flip RegPort<12>, in tick: bit, out irq: bit,
   out reg out_valid: bit = 0, out reg out_frame: bits<32> = 0, out rate: bits<16>,
 ) {
