@@ -30,13 +30,13 @@ Updated by the orchestrator at every merge. A new session must be able to contin
 - Contracts v1 fixed: `docs/contracts/{MACHINE,SOFTWARE,WASM,HDL}.md`, `contracts/n2d.def`, `include/n2d/abi.h`. `tools/gendefs --check`.
 
 ## In progress
-Wave 1, launched 2026-12-23 ~00:30, one agent per team, each on its own worktree branch under `.claude/worktrees/` (branches `worktree-agent-*`); the orchestrator merges on completion:
-- optimiser (Opus high): `cc/ncc1/opt*.c`.
-- own-toolchain integration (Opus medium): everything built with `TOOLCHAIN=n2d`, walking-skeleton test across all layers.
-- suites table + CI (Sonnet): `tests/suites`, `.github/workflows`.
-- desktop (Opus high): `desktop/`, `tests/desktop`, kernel shm/IPC/pty.
-- userland follow-up (Sonnet): kernel `link/chmod/utime/statfs/procinfo`, nld exec bit, real userland in the demo image.
-- chip follow-up (parity fix + coverage + kernel in lock-step) in flight.
+As of 2026-12-23 10:15. Each agent works on its own worktree branch under `.claude/worktrees/` (branches `worktree-agent-<id>`); the orchestrator merges on hand-back. After a cut, resume each with SendMessage to its id (transcripts survive); unmerged work is on its branch.
+- integration `ac0ce87a3dd511d63` (Opus medium): `TOOLCHAIN=n2d|gnu`, every gate with the ncc-built stack, walking-skeleton `tests/skeleton/run`, ncc as default.
+- optimiser `a537c816eb4c95750` (Opus high): merged once; now Doom check with ncc -O2 on the kernel, -O2 compile time, inlining limits.
+- chip follow-up `a533f54befb2ec7e1` (Opus medium): `pte_ok` parity fix, emu-diff + page-table + interrupt coverage in lock-step, full kernel in lock-step, simulation speed.
+- desktop `a7ac783aec8af3a15` (Opus high): `desktop/`, `tests/desktop`, kernel shm/IPC/pty.
+- suites table + CI `a093b5bcaa792e32b` (Sonnet): `tests/suites`, `docs/SUITES.md`, `.github/workflows`.
+- wave 3 (launched 10:15): self-hosting inside the machine + fixed point; small language model (`user/llm`); adversarial reviews of the compiler, of HDL + chip, and of fs + net + userland → `docs/reviews/`.
 
 ## Pacing note
 The 5-hour usage window was exhausted at ~02:00 on 2026-12-23 with 12 agents in parallel; all agents were resumed at 04:40 (their transcripts survive: resume with SendMessage to the agent id, do not respawn). The three reviewers (kernel, emulator, libc+toolchain; branches with no commits yet) are held back until the producing teams report, to keep the window for the demo path.

@@ -14,4 +14,4 @@ while :; do
   sleep $((2 + RANDOM % 3))
 done
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}" MAKEFLAGS="${MAKEFLAGS:--j2}" RAYON_NUM_THREADS="${RAYON_NUM_THREADS:-2}"
-systemd-run --user --scope --quiet -p MemoryMax="${HEAVY_MEM:-1800M}" -p CPUQuota=200% -- "$@" 9>&-
+systemd-run --user --scope --quiet -p MemoryMax="${HEAVY_MEM:-2500M}" -p CPUQuota=250% -- "$@" 9>&-
