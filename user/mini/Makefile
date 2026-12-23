@@ -21,7 +21,7 @@ CFLAGS := $(ARCHFLAGS) -std=c99 -pedantic -Wall -Wextra -Werror -ffreestanding -
 ifneq ($(findstring $(CROSS),$(LD)),)
 LDFLAGS ?= -m elf32lriscv -z separate-code
 endif
-PROGS := init sh echo cat ls hello ktest ttytest intest
+PROGS := init sh echo cat ls hello ktest ttytest intest nettest
 LIB := $(addprefix $(OUT)/,start.o lib.o fmt.o util.o string.o)
 
 all: $(addprefix $(OUT)/,$(PROGS))
