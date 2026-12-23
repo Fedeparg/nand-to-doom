@@ -72,7 +72,16 @@ static u32 rec(u32 a, u32 depth)
     if (depth == 0) return a * 2654435761u;
     if (a & 1) return rec(a >> 1, depth - 1) + loc[a & 3];
     return rec(a * 5u + 1u, depth - 1) ^ rec(a + loc[1], depth >> 1) ^ loc[(a >> 1) & 3];
-}""")
+}
+static u32 ticks;
+static u32 small(u32 a, u32 b) { ticks += b; return a * 31u + (b ^ (a >> 3)); }
+static s64 small64(s64 a, u32 b) { ticks ^= b; return (s64)((u64)a * 7u + b); }
+/* through these the callee is unknown: not inlined, and a call in tail position stays one */
+static u32 (*volatile vsmall)(u32, u32) = small;
+static s64 (*volatile vsmall64)(s64, u32) = small64;
+/* returns nothing, takes nothing, and leaves other values in a0 and a1 */
+static void tick(void) { ticks = (u32)vsmall64((s64)ticks * 5 + 3, 77u) ^ 0x5a5a5a5au; }
+static void (*volatile vtick)(void) = tick;""")
 
 NV = 6
 
@@ -267,6 +276,49 @@ def switch(f, pad, depth, in_loop):
     return out
 
 
+def tails(k, wide):
+    """A small function without locals in memory: calls in tail position, returns right
+    after a call, values that must survive a call that takes no arguments."""
+    t = "s64" if wide else "u32"
+    c = lambda e: f"({t}){e}" if wide else e
+    def callv():
+        return R.choice(["tick();", "vtick();", "vtick();", "(void)small(y, (u32)x);", "(void)vsmall((u32)x, y);", "g[3] += y;",
+                         "tick(); vtick();"])
+    def ret():
+        return R.choice(["x", "x", c("y"), c("(y + (u32)x)"), c("0u"), c("((u32)x ^ 1u)"), "z", "z"])
+    def callr():
+        own = [f"t{j}({a})" for j in range(k) if TW[j] == wide for a in ("x, y", "z, y + 1u")]
+        if wide:
+            return R.choice(["small64(x, y)", "vsmall64(x, y)", "vsmall64(z, (u32)x)", "(s64)vsmall(y, (u32)x)", "small64(z, 3u)"] + own)
+        return R.choice(["small(x, y)", "vsmall(x, y)", "vsmall(y, x)", "vsmall(z, x)", "small(y, y)", "(u32)vsmall64((s64)y, x)"] + own)
+    def test():
+        return R.choice(["(u32)x & 4u", "(u32)x & 1u", "y & 2u", "(u32)x < y", "y == 0u", "x == z", "!(y & 8u)"])
+    out = [f"static {t} t{k}({t} x, u32 y)", "{", f"    {t} z = {c('(y * 3u)')} + x;"]
+    for _ in range(R.randrange(0, 4)):
+        r = R.randrange(6)
+        if r == 0:
+            out.append(f"    if ({test()}) {{ {callv()} return {ret()}; }}")
+        elif r == 1:
+            out.append(f"    if ({test()}) return {callr()};")
+        elif r == 2:
+            out.append(f"    {R.choice(['x', 'z'])} = {c('((u32)x * 3u + y)')};")
+        elif r == 3:
+            out.append(f"    if ({test()}) {callv()}")
+        elif r == 4:
+            out.append(f"    {callv()}")
+        else:
+            out.append(f"    if ({test()}) {{ z = {callr()}; return {ret()}; }}")
+    out.append("    " + R.choice([f"{callv()} return {ret()};", f"{callv()} return {ret()};", f"return {callr()};", f"return {ret()};"]))
+    out.append("}")
+    return out
+
+
+NT = 4 + SIZE
+TW = [R.random() < 0.3 for _ in range(NT)]
+for k in range(NT):
+    print("\n".join(tails(k, TW[k])))
+    t = "s64" if TW[k] else "u32"
+    print(f"static {t} (*volatile vt{k})({t}, u32) = t{k};")
 nf = 3 + SIZE
 for k in range(nf):
     f = Fn()
@@ -297,4 +349,8 @@ for k in range(nf):
 print("    for (r = 0; r < 6; r++) {\n        for (i = 0; i < 16; i++) g[i] = i * 2654435761u + r + vz;\n        calls = 0;")
 for k in range(nf):
     print(f"        mix(f{k}(r * {R.getrandbits(20) | 1}u + vz, {R.choice(['r', 'r * 7u', '0u', '0xffffffffu - r', str(R.getrandbits(32)) + 'u'])} + vz));")
+for k in range(NT):
+    a = "(s64)(r * 0x10001u + i) - 3" if TW[k] else "r + i"
+    print(f"        for (i = 0; i < 8; i++) {{ mix((u64)t{k}({a}, i * {R.choice([1, 3, 5])}u + vz)); mix((u64)vt{k}({a}, (i ^ r) + vz)); }}")
+print('        mix(ticks);')
 print('        for (i = 0; i < 16; i++) mix(g[i]);\n        printf("%u %u\\n", r, crc);\n    }\n    return 0;\n}')
