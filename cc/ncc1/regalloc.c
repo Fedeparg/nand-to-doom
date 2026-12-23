@@ -281,6 +281,24 @@ static void add_def(int r, int i, int b)
     rg[r].defs = d;
 }
 
+/* The register of the lowest bit in *set, which stands for names[*x] and up; clears it. */
+static int next_name(uint32_t *set, int *x)
+{
+    int r;
+
+    while (!(*set & 0xff)) {
+        *set >>= 8;
+        *x += 8;
+    }
+    while (!(*set & 1)) {
+        *set >>= 1;
+        ++*x;
+    }
+    r = names[*x];
+    *set &= ~(uint32_t)1;
+    return r;
+}
+
 static void build_ranges(void)
 {
     int b, i, k, x, *live = NEWN(&bemem, int, m->nregs), nlive;
@@ -290,11 +308,11 @@ static void build_ranges(void)
         struct mblock *mb = &m->blocks[b];
         uint32_t *o = live_out + b * words, *in = live_in + b * words;
         nlive = 0;
-        for (k = 0; k < words; k++)
-            if (o[k])
-                for (x = 32 * k; x < 32 * k + 32 && x < nnames; x++)
-                    if (o[k] >> (x % 32) & 1)
-                        open_end[names[x]] = 2 * mb->end;
+        for (k = 0; k < words; k++) {
+            uint32_t set = o[k];
+            for (x = 32 * k; set;)
+                open_end[next_name(&set, &x)] = 2 * mb->end;
+        }
         for (i = mb->end - 1; i >= mb->first; i--) {
             struct mins *c = &m->code[i];
             if (c->rd >= FIRST_VREG) {
@@ -313,11 +331,11 @@ static void build_ranges(void)
                     open_end[r] = 2 * i + 1;
             }
         }
-        for (k = 0; k < words; k++)
-            if (in[k])
-                for (x = 32 * k; x < 32 * k + 32 && x < nnames; x++)
-                    if (in[k] >> (x % 32) & 1)
-                        live[nlive++] = names[x];
+        for (k = 0; k < words; k++) {
+            uint32_t set = in[k];
+            for (x = 32 * k; set;)
+                live[nlive++] = next_name(&set, &x);
+        }
         for (k = 0; k < nlive; k++) {
             add_segment(live[k], 2 * mb->first, open_end[live[k]]);
             open_end[live[k]] = 0;
