@@ -23,13 +23,20 @@ cp -a build/target/root "$tree"
 for p in hello ktest ttytest intest; do
     install -m 755 "build/target/mini/$p" "$tree/bin/$p"
 done
+# What /usr/src needs to rebuild the system in there (docs/SELFHOST.md): the toolchain, the
+# image tools, and the libraries that this toolchain made.
+world=build/world/root
+for p in ncc ncpp ncc1 nas nld nar nnm ndis mkfs.n2fs fsck.n2fs n2fs-tool mkdisk mkinitrd elf2bin mkfont; do
+    install -m 755 "$world/bin/$p" "$tree/bin/$p"
+done
+cp -r "$world/usr/include" "$world/usr/lib" "$tree/usr/"
 mkdir -p "$tree/usr/src"
 tools/demo/srclist | tar -cf - -T - | tar -xf - -C "$tree/usr/src"
 # Doom is in the staging tree already, where `make -C ports/doom install` puts it.
 
-# In MiB: the tree and a quarter more, plus room for the kernel and the user's files.
+# In MiB: the tree and a quarter more, plus room for a `make world` (13) and the user's files.
 mib=$(du -sm --apparent-size "$tree" | cut -f1)
-build/host/bin/mkdisk -k build/target/kernel.elf -s $((mib + mib / 4 + 15)) -o "$out.tmp/disk.img"
+build/host/bin/mkdisk -k build/target/kernel.elf -s $((mib + mib / 4 + 30)) -o "$out.tmp/disk.img"
 build/fs/bin/mkfs.n2fs -d "$tree" "$out.tmp/disk.img"
 build/fs/bin/fsck.n2fs "$out.tmp/disk.img"
 size=$(stat -c %s "$out.tmp/disk.img")

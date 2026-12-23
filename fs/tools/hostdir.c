@@ -1,4 +1,5 @@
-/* The only part of the tools that needs POSIX: directories, modes, symlinks. */
+/* The only part of the tools that needs POSIX: directories, modes, symlinks.
+ * NO_SYMLINKS: the system has none (ours); copying one out of an image fails. */
 #define _POSIX_C_SOURCE 200809L
 #include <dirent.h>
 #include <sys/stat.h>
@@ -58,7 +59,12 @@ char **host_list(const char *path, size_t *n)
 
 int host_readlink(const char *path, char *buf, size_t size)
 {
+#ifdef NO_SYMLINKS
+    (void)path, (void)buf, (void)size;
+    return -1;
+#else
     return (int)readlink(path, buf, size);
+#endif
 }
 
 int host_mkdir(const char *path, uint32_t mode)
@@ -71,7 +77,12 @@ int host_mkdir(const char *path, uint32_t mode)
 
 int host_symlink(const char *target, const char *path)
 {
+#ifdef NO_SYMLINKS
+    (void)target, (void)path;
+    return -1;
+#else
     return symlink(target, path);
+#endif
 }
 
 int host_chmod(const char *path, uint32_t mode)
