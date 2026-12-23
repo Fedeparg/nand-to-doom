@@ -376,15 +376,21 @@ static void count_use(int *v, void *ctx)
 
 void find_defs(struct ir_func *f, struct defs *d)
 {
+    find_defs_room(f, d, f->nvregs + 1);
+}
+
+/* The same, with room for n vregs. */
+void find_defs_room(struct ir_func *f, struct defs *d, int n)
+{
     uint8_t *many = NEWN(&tmpmem, uint8_t, f->nvregs + 1);
     struct block *b, **blk;
     struct ins *i, **def;
     int k, v, *uses;
 
     d->cap = f->nvregs;
-    d->def = def = NEWN(&tmpmem, struct ins *, f->nvregs + 1);
-    d->blk = blk = NEWN(&tmpmem, struct block *, f->nvregs + 1);
-    d->uses = uses = NEWN(&tmpmem, int, f->nvregs + 1);
+    d->def = def = NEWN(&tmpmem, struct ins *, n);
+    d->blk = blk = NEWN(&tmpmem, struct block *, n);
+    d->uses = uses = NEWN(&tmpmem, int, n);
     for (b = f->blocks; b; b = b->next)
         for (i = b->first; i; i = i->next) {
             for (k = 0, v = i->dst; k < 2 && v >= 0; k++, v = i->dst2) {
@@ -397,9 +403,9 @@ void find_defs(struct ir_func *f, struct defs *d)
             if (i->b >= 0)
                 uses[i->b]++;
             if (i->op == IR_CALL || i->op == IR_PHI) {
-                int n = i->op == IR_CALL ? i->x.call->nargs : i->x.phi->n;
+                int nargs = i->op == IR_CALL ? i->x.call->nargs : i->x.phi->n;
                 const int *args = i->op == IR_CALL ? i->x.call->args : i->x.phi->args;
-                for (k = 0; k < n; k++)
+                for (k = 0; k < nargs; k++)
                     uses[args[k]]++;
             }
         }

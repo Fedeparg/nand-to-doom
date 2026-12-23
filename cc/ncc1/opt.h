@@ -53,6 +53,7 @@ struct defs {
     int cap;                    /* vregs made later are not in the tables */
 };
 void find_defs(struct ir_func *f, struct defs *d);      /* in tmpmem */
+void find_defs_room(struct ir_func *f, struct defs *d, int n);
 struct ins *ins_copy(struct ins *i);    /* unlinked duplicate with its own operand lists */
 
 /* ---- optfold.c: constants --------------------------------------------- */
