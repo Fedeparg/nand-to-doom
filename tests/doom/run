@@ -229,7 +229,7 @@ KEYS = {"enter": 40, "esc": 41, "right": 79, "up": 82, "ctrl": 224, "f2": 59, "f
 MS = HZ // 1000
 
 
-def session(name, steps, shot):
+def session(name, steps, shot, more=("-nomusic",)):
     """Start the game at the title screen, press keys (name, wait ms, hold ms), return the output."""
     path = f"{OUT}/{name}.events"
     with open(path, "w") as f:
@@ -239,7 +239,7 @@ def session(name, steps, shot):
                 f.write(f"+{wait * MS} move {hold} 0\n+{300 * MS} button 0 1\n+{100 * MS} button 0 0\n")
                 continue
             f.write(f"+{wait * MS} down {KEYS[k]}\n+{hold * MS} up {KEYS[k]}\n")
-    return kernel(["-check", "100000"], name, ["--events", path, "--screenshot", shot], ticks=60000 * MS)
+    return kernel(["-check", "100000", *more], name, ["--events", path, "--screenshot", shot], ticks=60000 * MS)
 
 
 def play():
@@ -269,6 +269,10 @@ def play():
     # "start" by a pistol shot.
     report("sound", None not in sound.values() and all(f > 0 and lost == 0 for f, _, lost in sound.values())
            and sound["mouse"][1] > sound["start"][1], str(sound))
+    out = session("play-music", start + leave, f"{OUT}/play-music.ppm", ())
+    m = re.search(r"^A (\d+) (\d+) (\d+)$", out, re.M)
+    a = [int(x) for x in m.groups()] if m else None
+    report("music", a is not None and a[1] > 0.8 * a[0] > sound["start"][1] and a[2] == 0, str(a))
     # ^C at the console: the video mode comes back and the machine goes on
     events = f"{OUT}/interrupt.events"
     with open(events, "w") as f:
