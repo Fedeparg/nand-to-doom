@@ -2787,6 +2787,24 @@ static void bench(unsigned seeds)
 
 /* ================================================================ random */
 
+/* How often a segment may have to be sent through a router with a small MTU, so that a correct stack loses a
+ * connection of this many bytes less than once in 100000. One copy counts if the packet passes the link, every piece
+ * finds memory, so do the table and the whole datagram, and the ACK (never cut) comes back:
+ *     (1 - loss) (1 - corrupt) (1 - no_memory)^(pieces + 2)  x  (1 - loss) (1 - corrupt)
+ * With an MTU of 68 a full segment has 31 pieces, and for a receiver that takes a block for each, 2 % without memory
+ * alone makes that 1/0.98^33 = 1.9 copies on average. Thirteen, what tcp_retries allows by default, is then too few:
+ * with 19 % of loss besides, one connection in three ends (docs/reviews/net-reassembly.md). */
+static uint32_t copies_needed(const struct link_cfg *l, unsigned no_memory, uint32_t bytes)
+{
+    double pass = (1 - l->loss / 1000.0) * (1 - l->corrupt / 1000.0), good = pass * pass, lost;
+    uint32_t max = (l->mtu - 20) / 8 * 8, i, n;
+
+    for (i = 0; i < (1480 + max - 1) / max + 2; i++) good *= 1 - no_memory / 1000.0;
+    lost = bytes / 512.0 + 4;           /* segments, if they are small */
+    for (n = 0; lost > 1e-5; n++) lost *= 1 - good;
+    return n;
+}
+
 static void random_mode(uint64_t seed, unsigned count)
 {
     struct sim r;
@@ -2808,7 +2826,6 @@ static void random_mode(uint64_t seed, unsigned count)
             l.kbps = 200 + rnd(&r) % 20000;
             l.queue = 5 + rnd(&r) % 50;
         }
-        l.mtu = i % 4 == 1 ? 576 : i % 16 == 3 ? 68 : 0;
         n2net_default_config(&c);
         c.tcp_rcvbuf = 2048 + rnd(&r) % 63000;
         c.tcp_sndbuf = 2048 + rnd(&r) % 63000;
@@ -2816,13 +2833,23 @@ static void random_mode(uint64_t seed, unsigned count)
         ab = rnd(&r) % 300000;
         ba = rnd(&r) % 300000;
         no_memory = rnd(&r) % 4 ? 0 : 20;
-        /* a segment in 31 pieces needs 33 blocks: at 2 % for each, half of them would be lost for that alone */
-        if (l.mtu == 68 && no_memory) no_memory = 1;
         if (!transfer(sub, &l, &c, ab, ba, no_memory, NULL)) {
             /* seven SYNs in a row, or thirteen copies of a segment, can get lost: not at these rates twice */
-            printf("not ok random: case %u of seed %lu (loss %u reorder %u kbps %u mtu %u)\n", i, (unsigned long)seed,
-                   l.loss, l.reorder, l.kbps, l.mtu);
+            printf("not ok random: case %u of seed %lu (loss %u reorder %u kbps %u)\n", i, (unsigned long)seed,
+                   l.loss, l.reorder, l.kbps);
             failures++;
+        }
+        l.mtu = i % 4 == 1 ? 576 : i % 16 == 3 ? 68 : 0;
+        if (l.mtu) {            /* and the same once more, in pieces */
+            uint32_t copies = copies_needed(&l, no_memory, ab + ba);
+            CHECK(copies <= 61);                        /* tcp_retries goes up to 60 */
+            if (l.mtu == 68 && no_memory) c.tcp_retries = max32(c.tcp_retries, copies - 1);
+            if (!transfer(sub, &l, &c, ab, ba, no_memory, NULL)) {
+                printf("not ok random: case %u of seed %lu in pieces (loss %u reorder %u corrupt %u kbps %u mtu %u no_memory %u"
+                       " retries %u)\n", i, (unsigned long)seed, l.loss, l.reorder, l.corrupt, l.kbps, l.mtu, no_memory,
+                       c.tcp_retries);
+                failures++;
+            }
         }
         close_case(sub, l.loss, (int)(rnd(&r) % 2), (int)(rnd(&r) % 3), rnd(&r) % 400, rnd(&r) % 400, (int)(rnd(&r) % 2));
         if (i % 50 == 49) printf("  random: %u done, %d failures\n", i + 1, failures);
