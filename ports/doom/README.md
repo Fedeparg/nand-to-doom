@@ -82,7 +82,7 @@ and the speed. See that file.
 | 1 (E1M6) | 7117 | 27.7 | 1.80 M |
 | 2 (E2M4) | 7089 | 28.9 | 1.73 M |
 | 3 (E3M9) | 6042 | 23.5 | 2.12 M |
-| 4 (E4M6) | 3136 | 29.2 | 1.71 M |
+| 4 (E4M6) | 3136 | 29.1 | 1.72 M |
 
 35 frames per second would need 1.43 M. When playing, the game skips frames and keeps its 35 tics per second. In a
 profile of demo 4, wall columns take 21 %, the copy to the framebuffer 17 %, floors 13 %,
