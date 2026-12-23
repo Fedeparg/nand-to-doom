@@ -1,9 +1,12 @@
 #include "time_impl.h"
 
-/* floor(a / b) for b > 0 */
-static long long floordiv(long long a, long long b)
+/* floor(a / b) for 0 < b < 65536 */
+static long long floordiv(long long a, uint32_t b)
 {
-    return a >= 0 ? a / b : -((-(a + 1)) / b) - 1;
+    int r;
+    long long q = __divmod16(a, b, &r);
+
+    return r < 0 ? q - 1 : q;
 }
 
 /* Days from 1970-01-01 to January 1st of year y. */

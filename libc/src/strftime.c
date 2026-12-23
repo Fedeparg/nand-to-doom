@@ -53,6 +53,7 @@ static int iso_week(const struct tm *tm, long long *year)
 static void convert(struct out *o, char c, const struct tm *tm)
 {
     long long year = (long long)tm->tm_year + 1900, iso_year;
+    int r;
     int h12 = tm->tm_hour % 12 ? tm->tm_hour % 12 : 12;
     const char *wd = tm->tm_wday >= 0 && tm->tm_wday < 7 ? wdays[tm->tm_wday] : "?";
     const char *mo = tm->tm_mon >= 0 && tm->tm_mon < 12 ? months[tm->tm_mon] : "?";
@@ -64,12 +65,12 @@ static void convert(struct out *o, char c, const struct tm *tm)
     case 'b': case 'h': put(o, mo, strnlen(mo, 3)); break;
     case 'B': put(o, mo, strlen(mo)); break;
     case 'c': sub = "%a %b %e %H:%M:%S %Y"; break;
-    case 'C': num(o, "%02lld", year / 100); break;
+    case 'C': num(o, "%02lld", __divmod16(year, 100, &r)); break;
     case 'd': num(o, "%02lld", tm->tm_mday); break;
     case 'D': case 'x': sub = "%m/%d/%y"; break;
     case 'e': num(o, "%2lld", tm->tm_mday); break;
     case 'F': sub = "%Y-%m-%d"; break;
-    case 'g': iso_week(tm, &iso_year); num(o, "%02lld", iso_year % 100); break;
+    case 'g': iso_week(tm, &iso_year); __divmod16(iso_year, 100, &r); num(o, "%02lld", r); break;
     case 'G': iso_week(tm, &iso_year); num(o, "%lld", iso_year); break;
     case 'H': num(o, "%02lld", tm->tm_hour); break;
     case 'I': num(o, "%02lld", h12); break;
@@ -88,7 +89,7 @@ static void convert(struct out *o, char c, const struct tm *tm)
     case 'V': num(o, "%02lld", iso_week(tm, &iso_year)); break;
     case 'w': num(o, "%lld", tm->tm_wday); break;
     case 'W': num(o, "%02lld", (tm->tm_yday + 7 - (tm->tm_wday + 6) % 7) / 7); break;
-    case 'y': num(o, "%02lld", (year % 100 + 100) % 100); break;
+    case 'y': __divmod16(year, 100, &r); num(o, "%02lld", (r + 100) % 100); break;
     case 'Y': num(o, "%lld", year); break;
     case 'z': put(o, "+0000", 5); break;
     case 'Z': put(o, "UTC", 3); break;

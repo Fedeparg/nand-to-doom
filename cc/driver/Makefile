@@ -13,5 +13,8 @@ $(BIN)/ncc: ncc.c
 	$(CC) $(STRICT) $(CFLAGS) -o $@ $<
 
 check test: all
+	@$(MAKE) --no-print-directory -C ../cpp all
+	@$(MAKE) --no-print-directory -C ../ncc1 all
+	tests/check.sh $(BIN)
 clean:
 	rm -f $(BIN)/ncc

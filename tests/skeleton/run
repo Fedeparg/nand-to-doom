@@ -1,0 +1,275 @@
+#!/usr/bin/env python3
+"""The walking skeleton: hello.c through every layer of the project.
+
+  run [--keep-going] [build] [emu] [wasm] [chip] [gate]      (default: all, in this order)
+
+build  hello.c with our compiler and libc; kernel, boot ROM, shell and init with the same
+       toolchain (TOOLCHAIN=n2d); an n2fs disk image that boots straight into
+       /etc/autorun, a shell script that runs hello, and powers off. Containers and
+       GNU cross tools are out of reach while it builds.
+emu    boots ROM + disk on the native emulator
+wasm   the same files on the emulator as WebAssembly, in the page, in headless Chrome
+chip   the same files on the circuit (word-level simulation), every retired
+       instruction and trap compared with the emulator's (n2d-chip --lockstep)
+gate   the first GATE_CYCLES (100000) cycles of that boot on the NAND netlist, compared
+       in the same way
+
+All runs use deterministic time, so the console output must be the same, byte for byte,
+everywhere. The summary is a table of the layers crossed. build is needed once; the stages
+can run one by one. Needs target/release/{n2d-emu,n2d-chip} and, for wasm, `make -C web all`.
+Heavy: tools/heavy timeout 600 tests/skeleton/run"""
+import json
+import os
+import re
+import select
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../.."))
+HERE = os.path.join(ROOT, "tests/skeleton")
+OUT = os.path.join(ROOT, "build/skeleton")
+TDIR = os.path.join(ROOT, "build/target-n2d")
+HBIN = os.path.join(ROOT, "build/host/bin")
+FSBIN = os.path.join(ROOT, "build/fs/bin")
+RELEASE = os.path.join(ROOT, "target/release")
+ROM, DISK, STATE = f"{TDIR}/rom.bin", f"{OUT}/disk.img", f"{OUT}/state.json"
+RAM_MB = 8
+GATE_CYCLES = int(os.environ.get("GATE_CYCLES", "100000"))
+STAGES = ["build", "emu", "wasm", "chip", "gate"]
+AUTORUN = "echo shell $((6 * 7)) | cat\nhello one 'two words' && echo hello returned $?\n"
+SHELL_LINE = "shell 42"
+HELLO = ["hello, world: hello with 2 arguments",
+         "system N2D, sorted 1 4 7 15 23 42, sum of 1/x 1.526811594203"]
+sys.dont_write_bytecode = True
+
+
+class Failure(Exception):
+    pass
+
+
+def need(*paths):
+    for p in paths:
+        if not os.path.exists(p):
+            raise Failure(f"{os.path.relpath(p, ROOT)} is missing")
+
+
+def call(cmd, limit, **more):
+    """(exit status, stdout, stderr)"""
+    try:
+        p = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           timeout=limit, **more)
+    except subprocess.TimeoutExpired:
+        raise Failure(f"{os.path.basename(cmd[0])}: no end after {limit} s")
+    return p.returncode, p.stdout.decode("latin-1"), p.stderr.decode("latin-1")
+
+
+def must(cmd, limit=300, **more):
+    code, out, err = call(cmd, limit, **more)
+    if code:
+        raise Failure(f"{' '.join(cmd)[:200]}: exit {code}\n{(out + err)[-3000:]}")
+    return out + err
+
+
+def lines(text):
+    """Console text as lines, without carriage returns, escapes and empty edges."""
+    return re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", text).replace("\r", "").strip("\n").split("\n")
+
+
+def judge(where, text):
+    """Which layers does this console output prove? Raises Failure if one is missing."""
+    got = lines(text)
+    for layer, wanted in (("kernel", "N2D kernel: n2d mode"), ("root file system", "root: disk"),
+                          ("shell", SHELL_LINE), ("hello", HELLO[0]), ("libc", HELLO[1]),
+                          ("exit status", "hello returned 0")):
+        if not any(line.startswith(wanted) for line in got):
+            raise Failure(f"{where}: no {layer} line ({wanted!r}) in the output:\n{text[-2000:]}")
+    return got
+
+
+# ---- stages: each returns a remark for the table ----
+
+def build(state):
+    os.makedirs(f"{OUT}/guard", exist_ok=True)
+    log = f"{OUT}/guard.log"
+    if os.path.exists(log):
+        os.remove(log)
+    # Anything GNU for the target, or a container to find it in, fails and leaves a trace.
+    for name in ("docker", *(f"riscv{bits}-unknown-elf-{tool}" for bits in (32, 64)
+                             for tool in ("gcc", "as", "ld", "ar", "nm", "objcopy", "objdump"))):
+        with open(f"{OUT}/guard/{name}", "w") as f:
+            f.write(f'#!/bin/sh\necho "{name} $*" >> "{log}"\nexit 1\n')
+        os.chmod(f"{OUT}/guard/{name}", 0o755)
+    env = dict(os.environ, PATH=f"{OUT}/guard:{os.environ['PATH']}", TOOLCHAIN="n2d")
+    for d in ("libc", "kernel", "user"):        # the kernel builds the ROM
+        must(["make", "-s", "-C", f"{ROOT}/{d}", "TOOLCHAIN=n2d", "all"], 600, env=env)
+    must(["make", "-s", "-C", f"{ROOT}/fs", "all"], env=env)
+
+    env.update(NCC_TOOLCHAIN="n2d", NCC_SYSROOT=TDIR)
+    said = must([f"{HBIN}/ncc", "-v", "-o", f"{OUT}/hello", f"{HERE}/hello.c"], env=env)
+    used = [os.path.basename(line.split()[0]) for line in said.splitlines() if line.startswith("/")]
+    if used != ["ncpp", "ncc1", "nas", "nld"]:
+        raise Failure(f"hello.c went through {used}")
+
+    tree = f"{OUT}/tree"
+    shutil.rmtree(tree, ignore_errors=True)
+    for d in ("bin", "etc", "dev", "tmp", "home"):
+        os.makedirs(f"{tree}/{d}")
+    for p in ("init", "sh", "cat"):
+        shutil.copy(f"{TDIR}/root/bin/{p}", f"{tree}/bin/{p}")
+    shutil.copy(f"{OUT}/hello", f"{tree}/bin/hello")
+    with open(f"{tree}/etc/autorun", "w") as f:
+        f.write(AUTORUN)
+    must([f"{HBIN}/mkdisk", "-k", f"{TDIR}/kernel.elf", "-s", "2", "-o", DISK])
+    must([f"{FSBIN}/mkfs.n2fs", "-d", tree, DISK])
+    must([f"{FSBIN}/fsck.n2fs", DISK])
+
+    if os.path.exists(log):
+        raise Failure("the build called: " + open(log).read())
+    checked = [ROM, DISK, f"{TDIR}/rom/rom.elf", *(f"{TDIR}/lib/{x}" for x in ("crt0.o", "libc.a", "librt.a"))]
+    for p in checked:
+        if b"GCC: (" in open(p, "rb").read():
+            raise Failure(f"{p} holds code compiled by GCC")
+    return f"kernel {os.path.getsize(f'{TDIR}/kernel.elf') // 1024} KiB, hello {os.path.getsize(f'{OUT}/hello') // 1024} KiB"
+
+
+def emu(state):
+    need(f"{RELEASE}/n2d-emu", ROM, DISK)
+    code, out, err = call([f"{RELEASE}/n2d-emu", "--fast", "--deterministic", "--stats", "--snapshot", "--ram", str(RAM_MB),
+                           "--rom", ROM, "--disk", DISK, "--max-instr", "500000000"], 60)
+    if code:
+        raise Failure(f"exit {code}\n{(out + err)[-3000:]}")
+    state["console"] = judge("emu", out)
+    count = re.search(r"([\d_,]+) instructions", err)
+    return f"{int(re.sub('[_,]', '', count[1])) / 1e6:.1f} M instructions"
+
+
+def same(state, where, got):
+    want = state.get("console")
+    if not want:
+        raise Failure("no console output of the emulator to compare with: run the stage emu first")
+    if got != want:
+        raise Failure(f"{where}: the console output differs from the emulator's:\n" + "\n".join(got))
+
+
+def wasm(state):
+    sys.path.insert(0, f"{ROOT}/web/test")
+    from chrome import Chrome
+    need(f"{ROOT}/web/dist/index.html", f"{ROOT}/web/dist/n2d_emu.wasm", ROM, DISK)
+    site = f"{OUT}/site"
+    shutil.rmtree(site, ignore_errors=True)
+    shutil.copytree(f"{ROOT}/web/dist", site)
+    shutil.copy(ROM, f"{site}/rom.bin")
+    shutil.copy(DISK, f"{site}/disk.img")
+    server = subprocess.Popen([sys.executable, "-I", f"{ROOT}/tools/serve", site, "0"], stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL)
+    chrome = None
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
+        try:
+            if not select.select([server.stdout], [], [], 10)[0]:
+                raise Failure("tools/serve did not start")
+            url = re.search(rb"at (http://\S+)", server.stdout.readline())[1].decode()
+            chrome = Chrome(profile, 120)
+            chrome.open(f"{url}index.html?deterministic=1&ram={RAM_MB}")
+            ended = chrome.wait('["halted", "failed", "error"].includes(document.getElementById("status").dataset.state)', 90)
+            text = str(chrome.evaluate('document.getElementById("console").textContent'))
+            status = chrome.evaluate('document.getElementById("status").dataset.state')
+            chrome.screenshot(f"{OUT}/wasm.png")
+        finally:
+            if chrome:
+                chrome.close()
+            server.kill()
+            server.wait()
+    if not ended or status != "halted":
+        raise Failure(f"the page ended as {status!r}\n{text[-3000:]}")
+    same(state, "wasm", judge("wasm", text))
+    return "same output; build/skeleton/wasm.png"
+
+
+def circuit(options, limit):
+    need(f"{RELEASE}/n2d-chip", ROM, DISK)
+    return call([f"{RELEASE}/n2d-chip", "--lockstep", "--stats", "--ram", str(RAM_MB * 1024), "--rom", ROM,
+                 "--disk", DISK, *options, "-"], limit)
+
+
+def compared(err):
+    n = re.search(r"lock-step: (\d+) records", err)
+    rate = re.search(r"([\d.]+) kHz", err)
+    cycles = re.search(r"^(\d+) cycles", err, re.M)
+    if not n or int(n[1]) == 0:
+        raise Failure(f"nothing was compared\n{err[-2000:]}")
+    return f"{int(cycles[1]) / 1e6:.2f} M cycles at {float(rate[1]):.0f} kHz, {int(n[1]) / 1e6:.2f} M records equal"
+
+
+def chip(state):
+    code, out, err = circuit(["--max-cycles", "200000000"], 900)
+    if code:
+        raise Failure(f"exit {code} ({ {3: 'lock-step mismatch', 124: 'cycle budget'}.get(code, 'failure') })\n{(out + err)[-3000:]}")
+    same(state, "chip", judge("chip", out))
+    return compared(err) + ", same output"
+
+
+def gate(state):
+    code, out, err = circuit(["--gate", "--max-cycles", str(GATE_CYCLES)], 900)
+    if code != 124:                     # the budget must run out with no difference seen
+        raise Failure(f"exit {code}{' (lock-step mismatch)' if code == 3 else ''}\n{(out + err)[-3000:]}")
+    return compared(err)
+
+
+# What the table shows: a layer passes where the stage that crosses it passes.
+COLUMNS = {"build": "build", "emu": "emulator", "wasm": "Chrome (WASM)", "chip": "circuit", "gate": "gates (part)"}
+BOOTS = ("emu", "wasm", "chip")
+LAYERS = [("hello.c: ncpp ncc1 nas nld nar", ("build",)), ("libc, librt, crt0", ("build", *BOOTS)),
+          ("boot ROM", ("build", *BOOTS, "gate")), ("n2fs image, fsck, driver", ("build", *BOOTS)),
+          ("kernel", ("build", *BOOTS)), ("init and shell", ("build", *BOOTS)), ("hello runs", BOOTS),
+          ("power off with status 0", BOOTS)]
+
+
+def table(results):
+    print(f"\n{'layer':32}" + "".join(f"{n:>15}" for n in COLUMNS.values()))
+    for layer, where in LAYERS:
+        print(f"{layer:32}" + "".join(f"{results[s][0] if s in where and s in results else '-':>15}" for s in COLUMNS))
+    print()
+    for s in STAGES:
+        if s in results:
+            print(f"{s:6} {results[s][0]:5} {results[s][1]:7.1f} s  {results[s][2]}")
+
+
+def main():
+    args = sys.argv[1:]
+    keep = "--keep-going" in args
+    chosen = [a for a in args if a != "--keep-going"] or STAGES
+    if any(a not in STAGES for a in chosen):
+        sys.exit(__doc__)
+    os.makedirs(OUT, exist_ok=True)
+    state = {}
+    if "build" not in chosen and os.path.exists(STATE):
+        with open(STATE) as f:
+            state = json.load(f)
+    results = state.setdefault("results", {})   # of this image
+    bad = False
+    for s in STAGES:
+        if s not in chosen:
+            continue
+        start = time.monotonic()
+        try:
+            remark, word = globals()[s](state), "PASS"
+        except Failure as e:
+            text = str(e)
+            print(f"FAIL {s}: {text}", flush=True)
+            remark, word, bad = text.split("\n")[0][:100], "FAIL", True
+        results[s] = (word, time.monotonic() - start, remark)
+        if word == "PASS":
+            print(f"PASS {s}: {remark}", flush=True)
+        with open(STATE, "w") as f:
+            json.dump(state, f)
+        if word == "FAIL" and not keep:
+            break
+    table(results)
+    print("skeleton:", "FAIL" if bad else "PASS")
+    return bad
+
+
+sys.exit(main())

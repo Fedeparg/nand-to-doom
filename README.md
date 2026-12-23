@@ -6,12 +6,12 @@ on top of all of it.
 
 **Today** the page boots our own kernel, from our own boot ROM, on our own emulator compiled to
 WebAssembly, to an interactive shell. When Doom's source and data have been fetched, the disk image
-contains the game too: type `doom`.
+contains the game too: type `doom`. `desktop &` starts the desktop.
 
 ![The kernel's shell running in the browser tab](docs/img/shell.png)
 
 More pictures: [Doom in the page](docs/img/doom-browser.png), the [desktop](docs/img/desktop.png), its
-[editor](docs/img/editor.png) and [web browser](docs/img/browser.png) (not in the demo image yet), and
+[editor](docs/img/editor.png) and [web browser](docs/img/browser.png), and
 [Doom on the simulated circuit](docs/img/doom-circuit.png).
 
 The commission (in Spanish): [`docs/BRIEF.md`](docs/BRIEF.md). Interfaces between layers:
@@ -31,12 +31,12 @@ working log, newest facts not always first). Recorded test results, each with th
 
 ```
  Doom (third-party code + our adaptation layer)       ports/doom/     in the demo image, if fetched
- Desktop: windows, terminal, editor, browser          desktop/        not in the demo image yet
+ Desktop: windows, terminal, editor, browser          desktop/        in the demo image; type `desktop &`
  User programs, shell, make                           user/           in the demo image
  C library, maths library, runtime                    libc/           in the demo image
  Kernel: processes, virtual memory, VFS, tty          kernel/, rom/   in the demo image
  File system (journaled), network stack               fs/, net/       fs in the demo; no network in the page
- C compiler, preprocessor, assembler, linker          cc/             not the default yet: GNU gcc is
+ C compiler, preprocessor, assembler, linker          cc/             builds all that runs on the machine
  ------------------------------ RV32IMA + Sv32 + devices (docs/contracts/MACHINE.md) -----------
  Fast emulator, native and WebAssembly                crates/emu      what you play on
  Chip, written in our HDL                             rtl/            compared with the emulator
@@ -60,15 +60,19 @@ play on the emulator, and test programs run on both in lock-step, comparing ever
 ## Run the demo
 
 Needed on the host: Rust through `rustup` (it installs the version and the WebAssembly
-target that `rust-toolchain.toml` names), Docker usable without sudo (RISC-V GCC and QEMU live in a pinned image),
-gcc, make, patch, git, Python 3; curl, unzip and xz for the downloads; `dash` and Google Chrome (as
+target that `rust-toolchain.toml` names),
+gcc (with the static libc), make, patch, git, Python 3; curl, unzip and xz for the downloads; `dash` and Google Chrome (as
 `google-chrome`) for the tests. Without Chrome `tools/setup` ends with an error while printing versions, after
 its work is done. Versions: [`docs/INFRA.md`](docs/INFRA.md). Disk: 1.4 GB for the image, about 100 MB for all
 third-party downloads, some hundreds of MB for `build/` and `target/`. Time: the first `make image` took 39 s on the
 development machine (at most three CPUs at a time), with the Docker image already built.
 
+Everything that runs on the machine is compiled by our own compiler. Docker, usable without sudo, holds only the
+judges (QEMU, RISC-V GCC) in a pinned image: some tests need it, and so does `make TOOLCHAIN=gnu`, the same
+system built by GCC.
+
 ```sh
-tools/setup                 # once: toolchain image and wasm target
+tools/setup                 # once: wasm target, and the image with the judges
 tools/third_party/fetch doomgeneric freedoom   # once, 63 MB; without it the demo has no Doom
 make demo                   # build build/demo/ and serve it on http://localhost:8000/
 make demo PORT=9000
@@ -85,6 +89,10 @@ else (`ram`, `timebase`, `deterministic=1` are also read).
 
 ![Doom in the page](docs/img/doom-browser.png)
 
+The machine starts on the console. `desktop &` starts the desktop on the screen; `wmctl quit` ends it.
+After `touch /etc/start-desktop` it starts by itself at every boot (in the page the disk is forgotten on
+reload, so there it lasts until then). The desktop is tested on the native emulator, not yet in a browser.
+
 In the page, click the console to type into the serial port. Try `ls /bin`, `cat /etc/motd`,
 `echo hi | cat`. The screen appears when a program presents a frame (`ktest fb` does); click it to
 give it the keyboard and capture the mouse (`intest` prints the events, Escape ends it).
@@ -100,11 +108,10 @@ make serve                             # light: serve build/demo
 
 ## Tests
 
-The external suites need their sources once: `tools/third_party/fetch`. Build the emulator before
-`make check`: without it the kernel's emulator tests and the Doom tests are skipped, and the check still passes.
+The external suites need their sources once: `tools/third_party/fetch`. Without them the Doom tests are skipped,
+with a `SKIP` line.
 
 ```sh
-tools/heavy timeout 900 cargo build --release -p n2d-emu
 tools/heavy timeout 900 make check                      # merge gate (fast tests of every layer)
 tools/heavy timeout 900 make image                      # build the demo, then
 tools/heavy timeout 300 tests/e2e/run                   # drive it in headless Chrome
@@ -124,10 +131,11 @@ capture, pause, reset and the error panel, and leaves screenshots in `build/e2e/
 
 ## Honest limits
 
-- The desktop is not in the demo image yet, and the page has no network: what the guest sends is dropped.
+- The desktop has only been tested on the native emulator, and the page has no network: what the guest sends is
+  dropped.
 - The chip and the HDL are not on this path: the demo runs on the emulator only.
-- The default build still compiles all C with GNU gcc and as, and links the kernel, the ROM and four
-  test programs with GNU ld (bootstrap crutch); the userland and Doom are linked by our own linker. Our compiler is not the default yet.
+- The host gcc builds our compiler and the other tools that run on the host; GCC, binutils and QEMU judge ours in
+  the tests.
 - The console pane is not a VT100: it knows cursor left/right, erase and reset; colours are ignored.
 - Disk writes in the browser are kept in memory and lost on reload.
 - The emulator runs at about 330 MIPS as WebAssembly on the development machine; a slower host simply

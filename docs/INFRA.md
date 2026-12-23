@@ -12,8 +12,8 @@
 - Put `timeout` after `tools/heavy`, so waiting for a slot does not count. The
   slots are shared by every work tree of this project; a command that seems hung
   may only be queued.
-- `make -n` is not a dry run here: make executes recipe lines that contain
-  `$(MAKE)`, and some of them start a real build in the container.
+- `make -n` builds nothing. Keep it so: make executes recipe lines that contain
+  `$(MAKE)` even then, so write plain `make` after `tools/dk`.
 - Never `docker system prune`; never remove images or containers this project did
   not create; never stop processes you did not start.
 
@@ -41,6 +41,34 @@ Image `n2d-toolchain:1`: 1.42 GB on disk (338 MB compressed). The base is pinned
 by digest; apt package versions are whatever Debian trixie serves at build time,
 so a rebuild may pick up a point release. Trixie was chosen for QEMU 10.
 
+## Building target code
+
+`make TOOLCHAIN=n2d|gnu` chooses who compiles everything that runs on the N2D machine. It works at the
+top level and in `libc`, `libc/rt`, `libc/math`, `rom`, `kernel`, `fs` (`target`), `user`, `user/mini`,
+`desktop` and `ports/doom`; the choice reaches every make started from there. The definitions are in
+`mk/toolchain.mk`; a new directory includes that file and uses its `TC_*` variables and `TDIR`.
+
+| | `n2d` (default) | `gnu` (the reference) |
+|---|---|---|
+| tools | `ncc` (`ncpp`, `ncc1`), `nas`, `nld`, `nar`, `nnm`, `ndis` from `cc/`, rebuilt by the host gcc when their sources change; a new tool rebuilds the target objects | `riscv64-unknown-elf-` gcc 14.2 and binutils, in the container unless on `PATH` |
+| output | `build/target-n2d` | `build/target` |
+| container | never: `mk/no-container` stands in for `tools/dk` and fails | yes |
+| optimisation | `N2D_OPT` (`-O2`); another level rebuilds the tree | per directory, `-O2` or `-Os` |
+| tests run on | `n2d-emu`, user mode or whole machine | QEMU, and then `n2d-emu` for what QEMU lacks |
+
+```sh
+make -C kernel all                                      # with our tools; about a second
+tools/heavy timeout 600 make -C kernel TOOLCHAIN=gnu all
+tools/heavy timeout 600 make -C kernel check            # boots on n2d-emu
+tools/heavy timeout 600 make -C kernel qemu-check       # QEMU as the judge of the same kernel
+tools/heavy timeout 600 make -C libc qemu-test          # and of the libc programs
+tools/heavy timeout 900 tests/toolchains/run            # both builds must print the same
+tools/heavy timeout 600 tests/skeleton/run              # hello.c through every layer, circuit included
+```
+
+Still finer: `CC= AS= LD= AR= NM=` on the command line of one directory. Host programs (`mkdisk`, `mkfs.n2fs`,
+...) are always built by the host gcc, in `build/host/bin` and `build/fs/bin`, for both.
+
 ## tools/dk
 
 ```sh
@@ -62,7 +90,7 @@ tools/heavy timeout 600 tools/dk make -C some/dir
 - Start-up costs about 0.3-0.5 s. For many small jobs, call one script inside the
   container rather than `tools/dk` once per file.
 
-## Toolchain facts
+## GNU toolchain facts
 
 - Target flags: `-march=rv32ima_zicsr_zifencei -mabi=ilp32`. Both prefixes
   `riscv64-unknown-elf-` and `riscv32-unknown-elf-` work.

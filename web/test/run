@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# End-to-end test of the page in headless Chrome. Needs web/dist (make -C web all) and the
-# toolchain image. Heavy: tools/heavy timeout 300 web/test/run [--bench]
+# End-to-end test of the page in headless Chrome. Needs web/dist (make -C web all).
+# Heavy: tools/heavy timeout 300 web/test/run [--bench]
 # Leaves a screenshot in build/web-test/page.png.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -9,11 +9,18 @@ site=build/web-test${1:-}
 rm -rf "$site"
 mkdir -p "$site"
 cp -r web/dist/. web/test/*.html "$site/"
-tools/dk sh -ec '
+# The guests are assembled by our toolchain, or by GNU's with TOOLCHAIN=gnu.
+flags=(-nostdlib -static -Iinclude -Wl,-Ttext=0x80000000)
+if [ "${TOOLCHAIN:-n2d}" = gnu ]; then
+    as=(tools/dk riscv64-unknown-elf-gcc -march=rv32ima_zicsr_zifencei -mabi=ilp32 -mno-relax
+        -Wl,-n,--no-warn-rwx-segments,--build-id=none)
+else
+    make -s -C cc all
+    as=(env NCC_TOOLCHAIN=n2d build/host/bin/ncc)
+fi
 for p in pattern spin; do
-    riscv64-unknown-elf-gcc -march=rv32ima_zicsr_zifencei -mabi=ilp32 -mno-relax -nostdlib -static \
-        -Iinclude -Wl,-n,--no-warn-rwx-segments,-Ttext=0x80000000 -Wl,--build-id=none web/test/$p.S -o '"$site"'/$p.elf
-done'
+    "${as[@]}" "${flags[@]}" "web/test/$p.S" -o "$site/$p.elf"
+done
 
 python3 -I tools/serve "$site" 0 >"$site/serve.log" 2>&1 &
 server=$!

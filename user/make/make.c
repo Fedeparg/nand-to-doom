@@ -1964,6 +1964,16 @@ int main(int argc, char **argv, char **envp)
         }
     }
     define_var("MAKEFLAGS", buf_str(&flags), 1, O_FILE);
+    {
+        struct buf list = { NULL, 0, 0 };
+        for (i = 0; i < goals.n; i++) {
+            if (i)
+                buf_addc(&list, ' ');
+            buf_puts(&list, goals.v[i]);
+        }
+        define_var("MAKECMDGOALS", buf_str(&list), 1, O_FILE);
+        buf_free(&list);
+    }
     setenv("MAKEFLAGS", buf_str(&flags), 1);
     {
         struct buf b = { NULL, 0, 0 };

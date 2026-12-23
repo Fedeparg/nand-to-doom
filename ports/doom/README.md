@@ -16,9 +16,9 @@ directory. `make install` puts both licences next to the WAD.
 ## Building and running
 
     tools/heavy timeout 900 make -C ports/doom all        # the program, and the reference for the host
-    tools/heavy timeout 900 make -C ports/doom install    # also into build/target/root (ROOTFS=)
+    tools/heavy timeout 900 make -C ports/doom install    # also into build/target-n2d/root (ROOTFS=)
 
-`install` writes `bin/doom` and `usr/share/doom/freedoom1.wad` (28 MB). An image builder copies `build/target/root/.`
+`install` writes `bin/doom` and `usr/share/doom/freedoom1.wad` (28 MB). An image builder copies `build/target-n2d/root/.`
 into the tree it gives to `mkfs.n2fs -d`, keeps a `/home` directory in it and makes the disk large enough:
 `mkdisk -s` counts MiB, and the 16 of a plain system do not hold the WAD (the tests use 64). Then, in the shell of the system:
 
@@ -54,7 +54,7 @@ and saved games go to `/home/doom`.
 - Our files are N2D-C and are compiled with the strict flags. The game is C99 with a few GNU habits and is compiled
   with warnings off, `-fwrapv -fno-strict-aliasing`.
 
-It links with `nld` against `crt0.o`, `libc.a`, `libm.a` and `librt.a` only. GNU GCC is still the compiler (a crutch).
+It links against `crt0.o`, `libc.a`, `libm.a` and `librt.a` only. `TOOLCHAIN=` (`mk/toolchain.mk`) selects the compiler and linker, ours or GNU's.
 
 ### Patches
 
@@ -79,7 +79,7 @@ and the speed. See that file.
 
 ### Speed
 
-`-timedemo` draws every tic. On our kernel, with sound, at the nominal 50 MHz (one instruction per tick), built with GCC -O2:
+`-timedemo` draws every tic. On our kernel, with sound, at the nominal 50 MHz (one instruction per tick), built with GCC -O2 (for ncc see `cc/docs/PERF.md`):
 
 | Demo | Frames | Frames per second | Instructions per frame |
 |---|---|---|---|

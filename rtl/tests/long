@@ -18,7 +18,8 @@ anything else = failure."""
 import os, re, shutil, struct, subprocess, sys, zlib
 
 ROOT = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../.."))
-OUT, T = os.environ.get("LONG_OUT") or f"{ROOT}/build/rtl/long", f"{ROOT}/build/target"
+OUT = os.environ.get("LONG_OUT") or f"{ROOT}/build/rtl/long"
+T = os.environ.get("N2D_TDIR") or f"{ROOT}/build/target-n2d"
 
 
 def third_party():
