@@ -1,6 +1,9 @@
 # n2fs: library, tools and tests (host build). `check` < 2 min; `test` is long:
 #   tools/heavy timeout 1500 make -C fs test        (or its parts: test-diff, test-crash, ...)
-# The kernel compiles $(LIB_SRC) itself, with its own flags.
+# The kernel compiles $(LIB_SRC) itself, with its own flags. `target` builds the tools for
+# our system in $(TDIR)/fs (TOOLCHAIN=, mk/toolchain.mk); `target-test` runs them in user mode.
+include ../mk/toolchain.mk
+.DEFAULT_GOAL := all
 CC      := gcc
 BUILD   := ../build/fs
 BIN     := $(BUILD)/bin
@@ -17,7 +20,7 @@ WORLD   := tests/testlib.c tests/model.c tests/driver.c tests/host.c tests/ichec
 TOOLS   := $(BIN)/mkfs.n2fs $(BIN)/fsck.n2fs $(BIN)/n2fs-tool
 TESTS   := diff crash fuzz unit
 
-.PHONY: all check test test-diff test-crash test-fuzz test-unit test-mutants rv32 clean
+.PHONY: all check test test-diff test-crash test-fuzz test-unit test-mutants target target-test clean
 all: $(LIB) $(TOOLS)
 
 $(BUILD)/obj/%.o: %.c $(HDR)
@@ -54,7 +57,7 @@ check: all $(TESTS:%=$(BUILD)/san_%) $(BUILD)/test_diff $(BUILD)/test_crash
 	$(BUILD)/san_fuzz -n 6000
 
 # Long runs. SECS = seconds for each randomised part, SEED = first seed.
-test: check test-unit test-diff test-crash test-fuzz test-mutants
+test: check test-unit test-diff test-crash test-fuzz test-mutants target-test
 
 test-unit: $(BUILD)/test_unit
 	$(BUILD)/test_unit long
@@ -71,16 +74,35 @@ test-fuzz: $(BUILD)/san_fuzz
 test-mutants:
 	tests/mutants.sh $(BUILD)
 
-# The same workload on the 32-bit target (GCC + qemu in the toolchain image) and on the host.
-DK   := ../tools/dk
-RV   := riscv32-unknown-elf-gcc -march=rv32ima_zicsr_zifencei -mabi=ilp32 -mno-relax $(STRICT) -O2 -ffreestanding -nostdlib
-rv32:
-	@mkdir -p $(BUILD)
+# ---- the 32-bit target ----
+TARGET  := $(TDIR)/fs
+TLIBC   := $(TDIR)/lib/crt0.o $(TDIR)/lib/libc.a $(TDIR)/lib/librt.a
+TFLAGS  := -march=rv32ima_zicsr_zifencei -mabi=ilp32 -mno-relax $(STRICT) $(or $(TC_OPT),-O2) -ffreestanding -nostdlib
+TTOOL    = $(TC_CC) $(TFLAGS) -nostdinc -static -DNO_SYMLINKS -I../include -isystem $(TDIR)/include -o $@ $(filter %.c,$^) \
+	   $(TLIBC) $(TDIR)/lib/libc.a
+
+.PHONY: libc
+libc:
+	$(MAKE) -C ../libc all
+$(TARGET)/mkfs.n2fs: $(addprefix tools/,mkfs.c common.c copy.c hostdir.c)
+$(TARGET)/fsck.n2fs: $(addprefix tools/,fsck.c common.c)
+$(TARGET)/n2fs-tool: $(addprefix tools/,n2fs-tool.c common.c copy.c hostdir.c)
+$(TARGET)/%: $(LIB_SRC) $(HDR) $(TC_DEPS) | libc
+	@mkdir -p $(@D)
+	$(TTOOL)
+target: $(TARGET)/mkfs.n2fs $(TARGET)/fsck.n2fs $(TARGET)/n2fs-tool
+
+# The same workload on the target and on the host must print the same; and each side
+# checks and reads the file system that the other one's tools made. The tools run on our
+# emulator whoever built them: our lseek is not the one of Linux, which QEMU's user mode has.
+target-test: all target
 	$(CC) $(CFLAGS) -DHOST -o $(BUILD)/smoke_host tests/smoke32.c $(LIB_SRC)
-	$(DK) $(RV) -I../include -o $(BUILD)/smoke_rv32 tests/smoke32_start.S tests/smoke32.c $(LIB_SRC)
-	$(BUILD)/smoke_host >$(BUILD)/smoke_host.txt
-	DK_TIMEOUT=100 $(DK) qemu-riscv32 $(BUILD)/smoke_rv32 | tee $(BUILD)/smoke_rv32.txt
-	cmp $(BUILD)/smoke_host.txt $(BUILD)/smoke_rv32.txt
+	$(TC_CC) $(TFLAGS) -I../include $(if $(filter gnu,$(TOOLCHAIN)),,-nostdinc -isystem ../libc/include) \
+	  -o $(TARGET)/smoke tests/smoke32_start.S tests/smoke32.c $(LIB_SRC) $(TDIR)/lib/librt.a
+	$(BUILD)/smoke_host > $(TARGET)/smoke_host.txt
+	$(TC_USER) $(TARGET)/smoke | tee $(TARGET)/smoke.txt
+	cmp $(TARGET)/smoke_host.txt $(TARGET)/smoke.txt
+	tests/target_tools.sh $(BIN) $(TARGET) "$(EMU) --user"
 
 clean:
-	rm -rf $(BUILD)
+	rm -rf $(BUILD) $(TARGET)

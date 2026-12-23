@@ -1,0 +1,4 @@
+#!/bin/sh
+# Stands for tools/dk when TOOLCHAIN=n2d: that build must not need a container.
+echo "TOOLCHAIN=n2d must not run in the container: $*" >&2
+exit 1

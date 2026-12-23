@@ -2,8 +2,8 @@
 #
 #   all      host tools (build/llm), the integer model build/llm/stories.q8 made from
 #            the committed float weights, and the program for the machine
-#            (build/target/obj/llm/llm, compiled by our ncc -O2)
-#   install  llm and its model into $(ROOTFS) (build/target/root): /bin/llm and
+#            ($(TDIR)/obj/llm/llm, always compiled by our ncc; TOOLCHAIN= is who made its libc)
+#   install  llm and its model into $(ROOTFS) ($(TDIR)/root): /bin/llm and
 #            /usr/share/llm/stories.q8
 #   check    tests/llm/run check (< 2 min): tokenizer round trip, gradient check,
 #            resume = uninterrupted training, float vs integer inference on our own
@@ -18,18 +18,16 @@
 # Nothing here calls tools/heavy: wrap heavy targets in it.
 SHELL := /bin/bash
 TOP := $(abspath ../..)
+include ../../mk/toolchain.mk
 B := $(TOP)/build/llm
-TOBJ := $(TOP)/build/target/obj/llm
-ROOTFS ?= $(TOP)/build/target/root
-EMU ?= $(or $(N2D_EMU),$(TOP)/target/release/n2d-emu)
-HOSTCC ?= gcc
-BIN := $(TOP)/build/host/bin
-NCC := $(BIN)/ncc
-NCCFLAGS ?= -O2
-SYSROOT := $(TOP)/build/target/lib
+TOBJ := $(TDIR)/obj/llm
+ROOTFS ?= $(TDIR)/root
+NCC := $(TC_HBIN)/ncc
+NCCFLAGS ?= $(or $(TC_OPT),-O2)
+SYSROOT := $(TDIR)/lib
 WEIGHTS := weights/stories.f16
 .DEFAULT_GOAL := all
-.PHONY: vocab weights-gpu weights-gpu-get all host target install check test weights clean
+.PHONY: libc vocab weights-gpu weights-gpu-get all host target install check test weights clean
 
 W := -std=c99 -pedantic -Wall -Wextra -Werror -funsigned-char -D_POSIX_C_SOURCE=200809L
 SAN := -fsanitize=address,undefined -fno-sanitize-recover=all
@@ -70,14 +68,16 @@ $(B)/stories.q8: $(WEIGHTS) $(B)/quant
 
 # ---- the machine's program, with our toolchain ----
 target: $(TOBJ)/llm
+ifneq ($(TOOLCHAIN),n2d)
 $(NCC):
 	$(MAKE) -C $(TOP)/cc all
-# our libc, compiled by ncc, unless a libc is there already (any toolchain: same ABI)
-$(SYSROOT)/libc.a: | $(NCC)
-	$(MAKE) -C $(TOP)/libc all CC=$(NCC) AS=$(BIN)/nas ASFLAGS= AR=$(BIN)/nar GCCFLAGS=
-$(TOBJ)/llm: llm.c $(ENGINE) $(HDRS) | $(NCC) $(SYSROOT)/libc.a
+endif
+libc:
+	$(MAKE) -C $(TOP)/libc all
+$(SYSROOT)/libc.a: libc ;
+$(TOBJ)/llm: llm.c $(ENGINE) $(HDRS) $(SYSROOT)/libc.a $(TC_DEPS) | $(NCC)
 	@mkdir -p $(@D)
-	NCC_TOOLCHAIN=n2d $(NCC) $(NCCFLAGS) -o $@ llm.c $(ENGINE)
+	NCC_TOOLCHAIN=n2d NCC_SYSROOT=$(TDIR) $(NCC) $(NCCFLAGS) -o $@ llm.c $(ENGINE)
 
 install: $(TOBJ)/llm $(B)/stories.q8
 	mkdir -p $(ROOTFS)/bin $(ROOTFS)/usr/share/llm
@@ -86,9 +86,9 @@ install: $(TOBJ)/llm $(B)/stories.q8
 	cp weights/PROVENANCE.md $(ROOTFS)/usr/share/llm/PROVENANCE.md
 
 check: all
-	B=$(B) TOBJ=$(TOBJ) EMU=$(EMU) $(TOP)/tests/llm/run check
+	N2D_TDIR=$(TDIR) B=$(B) TOBJ=$(TOBJ) EMU=$(EMU) $(TOP)/tests/llm/run check
 test: all
-	B=$(B) TOBJ=$(TOBJ) EMU=$(EMU) $(TOP)/tests/llm/run test
+	N2D_TDIR=$(TDIR) B=$(B) TOBJ=$(TOBJ) EMU=$(EMU) $(TOP)/tests/llm/run test
 
 # ---- training (docs/LLM.md §4); every number here is part of the provenance ----
 GITDIR := $(shell git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)

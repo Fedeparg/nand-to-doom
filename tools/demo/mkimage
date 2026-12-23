@@ -2,26 +2,27 @@
 # Assemble the self-contained static demo site from what `make image` has built (run that, not
 # this):  mkimage [OUTDIR]   (default build/demo)
 # OUTDIR gets the page, n2d_emu.wasm, rom.bin and disk.img (boot header, kernel, and an
-# n2fs root file system: the userland of build/target/root, a few test programs, and
+# n2fs root file system: the userland of the toolchain in use, a few test programs, and
 # the system's own sources under /usr/src).
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$root"
 out=${1:-build/demo}
+tdir=${N2D_TDIR:-build/target-n2d}        # what the toolchain in use has built
 
 rm -rf "$out.tmp"
 mkdir -p "$out.tmp"
 cp -r web/dist/. "$out.tmp/"
-cp build/target/rom.bin "$out.tmp/"
+cp "$tdir/rom.bin" "$out.tmp/"
 
 # The root file system: a disk with /bin/init is the kernel's root (kernel/main.c).
 tree=build/demo-root
 rm -rf "$tree"
-[ -x build/target/root/bin/init ] || { echo "mkimage: no userland: make -C user all" >&2; exit 1; }
-cp -a build/target/root "$tree"
+[ -x "$tdir/root/bin/init" ] || { echo "mkimage: no userland: make -C user all" >&2; exit 1; }
+cp -a "$tdir/root" "$tree"
 # the kernel's test programs, which the browser test drives the devices with
 for p in hello ktest ttytest intest; do
-    install -m 755 "build/target/mini/$p" "$tree/bin/$p"
+    install -m 755 "$tdir/mini/$p" "$tree/bin/$p"
 done
 # What /usr/src needs to rebuild the system in there (docs/SELFHOST.md): the toolchain, the
 # image tools, and the libraries that this toolchain made.
@@ -32,11 +33,13 @@ done
 cp -r "$world/usr/include" "$world/usr/lib" "$tree/usr/"
 mkdir -p "$tree/usr/src"
 tools/demo/srclist | tar -cf - -T - | tar -xf - -C "$tree/usr/src"
-# Doom is in the staging tree already, where `make -C ports/doom install` puts it.
+# The desktop and Doom are in the staging tree already, where `make -C desktop install` and
+# `make -C ports/doom install` put them. The console is what boots; to start the desktop, type
+# `desktop &`, or `touch /etc/start-desktop` for every later start (user/etc/rc).
 
 # In MiB: the tree and a quarter more, plus room for a `make world` (13) and the user's files.
 mib=$(du -sm --apparent-size "$tree" | cut -f1)
-build/host/bin/mkdisk -k build/target/kernel.elf -s $((mib + mib / 4 + 30)) -o "$out.tmp/disk.img"
+build/host/bin/mkdisk -k "$tdir/kernel.elf" -s $((mib + mib / 4 + 30)) -o "$out.tmp/disk.img"
 build/fs/bin/mkfs.n2fs -d "$tree" "$out.tmp/disk.img"
 build/fs/bin/fsck.n2fs "$out.tmp/disk.img"
 size=$(stat -c %s "$out.tmp/disk.img")

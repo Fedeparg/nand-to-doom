@@ -27,6 +27,12 @@ echo "ok ndis round trip"
 "$bin/nas" "$dir/corpus.s" -o "$tmp/again.o"
 cmp "$tmp/corpus.o" "$tmp/again.o"
 
+# Relocations under their instructions.
+printf '.text\nf: call g\n lui a0, %%hi(d+4)\n.data\nd: .word 1\n' > "$tmp/rel.s"
+"$bin/nas" "$tmp/rel.s" -o "$tmp/rel.o"
+[ "$("$bin/ndis" -dr "$tmp/rel.o" | grep -c 'R_RISCV_\(CALL\|CALL_PLT\).g$\|R_RISCV_HI20.d+0x4$')" = 2 ]
+echo "ok ndis -dr"
+
 # "//" comments are accepted like "#" ones (GNU as for RISC-V takes only "#").
 printf 'x: addi a0, a0, 1 // one\n// two\n  nop//three\n.data\n.asciz "//kept" // four\n' > "$tmp/slash.s"
 printf 'x: addi a0, a0, 1 # one\n# two\n  nop#three\n.data\n.asciz "//kept" # four\n' > "$tmp/hash.s"
