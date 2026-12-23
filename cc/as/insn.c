@@ -148,11 +148,14 @@ static int imm12(const char *s, uint32_t *word, int store)
         if (!symbolic(&v))
             break;
         {
+            /* An addend moves the target, not the place of the auipc. */
             const struct hirec *h = v.add->sec >= 0 ?
-                find_hi(v.add->sec, v.add->value + (uint32_t)v.num) : 0;
-            if (h && h->resolved && v.add->sec == cur_index)
-                imm = h->value;
-            else
+                find_hi(v.add->sec, v.add->value) : 0;
+            if (h && h->resolved && v.add->sec == cur_index) {
+                imm = h->value + (uint32_t)v.num;
+                if (final_pass && hi20(imm) != hi20(h->value))
+                    error("%pcrel_lo addend does not fit its %pcrel_hi", s);
+            } else
                 add_reloc(cur->size, store ? R_RISCV_PCREL_LO12_S : R_RISCV_PCREL_LO12_I,
                           v.add, (uint32_t)v.num);
         }
