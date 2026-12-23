@@ -333,8 +333,8 @@ suite("net", L_OS, "n2net TCP/IP: protocol tests, random loss, fuzz (ASan); inte
 def kernel_test(out):
     """make stops at the first failing step: say what then did not run, so a small total is not read as all."""
     r = _ktests(out)
-    if r["failed"] and "OPT=-O0" not in out:
-        r["failures"].append(["(not run)", "make stopped at the failure above: the later steps and the -O0 block did not run"])
+    if r["failed"] and "for o in" not in out:
+        r["failures"].append(["(not run)", "make stopped at the failure above: the later steps and the other optimisation levels did not run"])
     return r
 
 
