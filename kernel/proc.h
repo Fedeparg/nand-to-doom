@@ -82,6 +82,7 @@ void wakeup(const void *chan);
 int sig_send(struct proc *p, int sig);
 int sig_kill(int pid, int sig);         /* kill(2) semantics */
 int sig_deliverable(struct proc *p);    /* anything that must be acted on now */
+int sig_stop_only(void);                 /* stops the current process if that is all there is */
 void sig_handle(struct trapframe *tf);  /* on the way back to user mode */
 void sig_exec_reset(struct proc *p);
 void sig_force(int sig);                /* synchronous fault in cur */

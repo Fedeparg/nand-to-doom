@@ -487,6 +487,42 @@ static void t_commit_tables(void)
     }
 }
 
+/* Stopping and continuing a process is not a signal it handles: a call it was
+ * blocked in goes on. */
+static void t_stop_blocked(void)
+{
+    int p[2], pid, way, r;
+    struct n2d_timespec ts;
+    for (way = 0; way < 3; way++) {
+        u32 t = now_ms();
+        char c = 'x';
+        EQ(sys_pipe2(p, 0), 0);
+        pid = sys_fork();
+        if (pid == 0) {
+            struct n2d_pollfd pf;
+            ts.tv_sec = 0;
+            ts.tv_nsec = 60000000;
+            pf.fd = p[0];
+            pf.events = N2D_POLLIN;
+            pf.revents = 0;
+            if (way == 0) r = sys_read(p[0], &c, 1) == 1;
+            else if (way == 1) r = SC3(SYS_poll, &pf, 1, 2000) == 1;
+            else r = SC2(SYS_nanosleep, &ts, 0) == 0 && now_ms() - t >= 60;
+            sys_exit(r ? 0 : 1);
+        }
+        msleep(10);
+        sys_kill(pid, N2D_SIGSTOP);
+        msleep(10);
+        sys_kill(pid, N2D_SIGCONT);
+        msleep(10);
+        EQ(sys_write(p[1], "y", 1), 1);
+        EQ(sys_wait4(pid, &r, 0), pid);
+        EQ(r, 0);
+        sys_close(p[0]);
+        sys_close(p[1]);
+    }
+}
+
 static void t_prot_none(void)
 {
     fault_addr = sys_mmap(0, 4096, 0, N2D_MAP_SHARED | N2D_MAP_ANONYMOUS, -1, 0);
@@ -1936,7 +1972,7 @@ static const struct test tests[] = {
     T(ids), T(uname), T(unknown_syscall), T(sockets_absent), T(syscall_regs),
     T(bss_data), T(brk), T(faults), T(misaligned), T(mmap), T(mmap_file), T(mmap_shared),
     T(stack_growth), T(cow), T(cow_kernel_write), T(overcommit),
-    T(commit_readonly), T(commit_pipes), T(commit_files), T(commit_datagrams), T(commit_tables), T(prot_none),
+    T(commit_readonly), T(commit_pipes), T(commit_files), T(commit_datagrams), T(commit_tables), T(prot_none), T(stop_blocked),
     T(exit_status), T(wait), T(orphan), T(fork_storm), T(fork_exit_loop),
     T(exec_args), T(exec_errors), T(exec_mutated), T(shebang), T(exec_fds), T(exec_storm),
     T(file_io), T(big_file), T(open_errors), T(dirs), T(getdents), T(unlink_open), T(rename), T(fds), T(dev),
