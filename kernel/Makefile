@@ -1,6 +1,6 @@
 # Kernel build and tests.
 #   all    kernel.elf (interactive shell), the two test kernels, rom.bin
-#   check  QEMU: boot, quick in-system suite, terminal, shell; then, if our emulator
+#   check  socket.c on the host; QEMU: boot, quick in-system suite, terminal, shell; then, if our emulator
 #          is built (EMU=), the same suite plus devices, ROM and disk on it
 #   test   check, plus the full suite, the panic paths, and all of it built with -O0
 # On a host without the cross toolchain every target runs itself in the container
@@ -107,6 +107,11 @@ $(KOUT)/rt_%.o: $(TOP)/libc/rt/%.c | $(KOUT)
 $(HOUT)/%: tools/%.c | $(HOUT)
 	$(HOSTCC) $(HOSTCFLAGS) $< -o $@
 
+# socket.c on the host, over a made-up stack
+$(HOUT)/sockrecv: $(TOP)/tests/kernel/sockrecv.c socket.c $(HDRS) | $(HOUT)
+	$(HOSTCC) $(HOSTCFLAGS) -g -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+		-ffreestanding -Wno-int-to-pointer-cast $< -o $@
+
 $(KOUT)/initrd-shell.s: $(HOUT)/mkinitrd mini $(wildcard initrd/*)
 	$(HOUT)/mkinitrd -s -o $@ $(TREE)
 $(KOUT)/initrd-%.s: $(HOUT)/mkinitrd mini $(wildcard initrd/*)
@@ -125,7 +130,8 @@ $(OUT)/kernel-%.elf: $(OBJS) $(KOUT)/initrd-%.o
 .SECONDARY:
 
 RUN := python3 $(TOP)/tests/kernel/run.py
-check: all
+check: all $(HOUT)/sockrecv
+	$(HOUT)/sockrecv
 	$(RUN) --boot --quick --tty --shell --fuzz $(OUT)
 	python3 $(TOP)/tests/kernel/net.py --local $(OUT)
 test: check
