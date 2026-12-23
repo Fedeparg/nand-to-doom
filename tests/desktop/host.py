@@ -862,6 +862,32 @@ def greedy_client(d, tmp):
         raise Failure(f"the server took {memory() - before} MiB")
 
 
+@desktop()
+def nonsense_windows(d, tmp):
+    """Sizes and places that no window has; the sanitizer watches the sums"""
+    big = 2 ** 31 - 1
+    c = Client(d)
+    w = c.window(1, 200, 100, "Odd", d=big, e=big)
+    for damage in (big, big, big, big), (-big - 1, -big - 1, big, big), (-big, 0, -big, -big), (5, 5, big, 1):
+        c.send(c.DAMAGE, 1, *damage)
+        d.screen()
+    d.click(w.x + w.w - 36, w.y - 12)                       # maximize: it wants to be larger than any screen
+    d.wait(lambda: d.dump().find("window").w > 200, "maximized")
+    assert d.dump().find("window").w <= 4096
+    d.screen()
+    # (that a buffer is smaller than it is said to be, our kernel notices in mmap; Linux does not)
+    for size in (0, 0), (-1, 1), (5000, 1), (big, big):
+        bad = Client(d)
+        bad.buffer(100)
+        bad.send(c.CREATE, 1, *size)
+        try:
+            assert bad.s.recv(1) == b"", size
+        except ConnectionResetError:
+            pass
+        bad.s.close()
+    equal([i.text for i in d.dump().all("window")], ["Odd"], "windows")
+
+
 def main():
     names, failed = sys.argv[2:], 0
     chosen = [t for t in TESTS if not names or t.__name__ in names]

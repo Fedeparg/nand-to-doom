@@ -22,6 +22,7 @@
 #define REPEAT_DELAY_US 400000
 #define REPEAT_US 33000
 #define DOUBLE_US 400000
+#define WINDOW_MAX 4096         /* pixels, each way */
 #define QUEUE_MAX (4 << 20)     /* a program that lets this much pile up is cut off */
 
 struct win *focused;
@@ -159,7 +160,7 @@ static int take_buffer(struct client *cl, int w, int h, color **px, size_t *len)
     void *p;
 
     if (fd < 0) return -1;
-    if (w < 1 || h < 1 || w > 4096 || h > 4096) {
+    if (w < 1 || h < 1 || w > WINDOW_MAX || h > WINDOW_MAX) {
         close(fd);
         return -1;
     }
@@ -178,6 +179,8 @@ static void set_title(struct win *w, const char *text)
     panel_changed();
 }
 
+static int within(int v, int least, int most) { return v < least ? least : v > most ? most : v; }
+
 static void create(struct client *cl, const struct wmsg *m, const char *title)
 {
     struct win *w = calloc(1, sizeof *w);
@@ -193,8 +196,8 @@ static void create(struct client *cl, const struct wmsg *m, const char *title)
     w->bw = m->a;
     w->bh = m->b;
     w->flags = m->c;
-    w->min_w = m->d > 80 ? m->d : 80;
-    w->min_h = m->e > 40 ? m->e : 40;
+    w->min_w = within(m->d, 80, WINDOW_MAX);
+    w->min_h = within(m->e, 40, WINDOW_MAX);
     w->serial = ++serials;
     /* Each a little below and to the right of the one before, as far as it fits */
     w->r = rect_make(40 + serials % 8 * 34, TITLE_H + 20 + serials % 8 * 30, w->bw, w->bh);
@@ -356,7 +359,8 @@ static void message(struct client *cl, const struct wmsg *m, char *payload)
     case C_BUFFER: if (w) new_buffer(cl, w, m); break;
     case C_DAMAGE:
         if (w && !w->hidden)
-            damage(rect_and(rect_make(w->r.x + m->a, w->r.y + m->b, m->c, m->d), w->r));
+            damage(rect_and(rect_make(w->r.x + within(m->a, 0, WINDOW_MAX), w->r.y + within(m->b, 0, WINDOW_MAX),
+                                      within(m->c, 0, WINDOW_MAX), within(m->d, 0, WINDOW_MAX)), w->r));
         break;
     case C_TITLE: if (w) set_title(w, payload); break;
     case C_DESTROY: if (w) win_free(w); break;
