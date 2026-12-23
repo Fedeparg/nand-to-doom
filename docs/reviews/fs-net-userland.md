@@ -74,6 +74,8 @@ Until then the way out is a read-only mount and a copy (`n2fs-tool IMAGE extract
   builds that fill uninitialised stack variables with zeros or a pattern 24 times (heap garbage varied with `MALLOC_PERTURB_`): all pass, with
   the same output to the byte. So no uninitialised value was found; a bit changed in the memory of this virtual machine would look like
   this, but that is not proven. If it comes back, keep the binary and the log.
+  Later, at `69565ec`: the "full" profile with seed 1 (`test_crash -p full -s 1 -r 1`, now 1754 cut points) ran 520 more times in 23
+  minutes with two other heavy jobs on the machine; every run passed with the same output to the byte. Still unexplained.
 - The kernel fuzz timeout (`fuzz 1 10`, seen once at seed 9): not reproduced. Seed 9 alone passed 10 of 10 runs in 0.4 to 0.7 s, seeds 1 to 10
   passed 4 of 4 in about 4 s, at a load of 8 to 12. Load does not stretch 4 s to a 60 s limit, so take it for a rare real hang. One of the
   ten runs made 701 calls instead of 941: the same seed does not always do the same, which fits a dependence on timing.
