@@ -2182,14 +2182,14 @@ static void t_frag_transfers(void)
             l.loss = loss[j];
             l.delay_ms = 5;
             CHECK(transfer(400 + 10 * i + j, &l, NULL, size, size, 0, &st));
-            CHECK(st.ip_reassembled > 100);
+            CHECK(st.ip_reassembled >= size / 1460);        /* every full segment came in pieces */
             if (!loss[j]) EQ(st.tcp_retransmits + st.ip_frag_dropped, 0);
             l.dup = 50;
             l.reorder = 200;
             l.jitter_ms = 30;
             l.corrupt = loss[j] / 2;
             CHECK(transfer(500 + 10 * i + j, &l, NULL, size / 2, size / 2, 0, &st));
-            CHECK(st.ip_reassembled > 60);
+            CHECK(st.ip_reassembled >= size / 2 / 1460);
             EQ(st.ip_frag_overlaps, 0);
         }
     }
