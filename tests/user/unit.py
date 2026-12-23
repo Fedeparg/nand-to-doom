@@ -6,6 +6,8 @@ against the host diff, and the shell parser fed with token soup (it may refuse
 it, but must not crash). UNIT_SEED and UNIT_N choose the sample."""
 import os
 import random
+import resource
+import signal
 import subprocess
 import sys
 import tempfile
@@ -154,6 +156,20 @@ def parser(hbin, rnd, work):
     return failures
 
 
+def full_disk(hbin):
+    """A here-document that does not fit is an error, not a shorter document."""
+    def limit():
+        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+        resource.setrlimit(resource.RLIMIT_FSIZE, (1000, 1000))
+    script = "wc -c <<E\n" + "x" * 5000 + "\nE\necho status $?\n"
+    p = subprocess.run([f"{hbin}/sh", "-c", script], env=dict(ENV, PATH=hbin), preexec_fn=limit,
+                       stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20)
+    if p.stdout == b"status 2\n" and b"here-document" in p.stderr:
+        return 0
+    print(f"FAIL full disk: {p.stdout!r} {p.stderr[-300:]!r}")
+    return 1
+
+
 def main():
     hbin = os.path.abspath(sys.argv[1])
     total = 0
@@ -161,7 +177,8 @@ def main():
         for name, test in (("regex", lambda r: regex(hbin, r)),
                            ("patterns", lambda r: glob_patterns(hbin, r, work)),
                            ("diff", lambda r: diff(hbin, r, work)),
-                           ("parser", lambda r: parser(hbin, r, work))):
+                           ("parser", lambda r: parser(hbin, r, work)),
+                           ("full disk", lambda r: full_disk(hbin))):
             failures = test(random.Random(f"{SEED}/{name}"))
             print(f"unit {name}: {'ok' if not failures else f'{failures} failed'}")
             total += failures

@@ -1271,11 +1271,28 @@ static void t_audio(void)
 }
 
 /* A second file system: what differs from the root is covered here. */
+/* A disk damaged on purpose by tests/kernel/run.py (hostile_disk). */
+static void t_hostile(void)
+{
+    struct n2d_stat st;
+    char w[64];
+
+    if (sys_stat("/mnt/hostile", &st) < 0) return;
+    /* a/self is a itself, a/up the root of the disk */
+    EQ(sys_rename("/mnt/hostile/a/self/d", "/mnt/hostile/a/self/e"), -N2D_EIO);
+    EQ(sys_stat("/mnt/hostile/a/self", &st), -N2D_EIO);
+    EQ(sys_stat("/mnt/hostile/a/up", &st), -N2D_EIO);
+    EQ(sys_rename("/mnt/hostile/a/d", "/mnt/hostile/a/e"), 0);
+    EQ(sys_chdir("/mnt/hostile/a/e"), 0);
+    EQ(sys_getcwd(w, sizeof w), 17);
+    CHECK(str_eq(w, "/mnt/hostile/a/e"));
+}
+
 static void t_mnt(void)
 {
     struct n2d_stat a, b;
     char w[64];
-    int fd;
+    int fd, hole;
     if (sys_stat("/mnt", &a) < 0) return;
     EQ(sys_stat("/", &b), 0);
     CHECK(a.st_dev != b.st_dev);
@@ -1288,6 +1305,15 @@ static void t_mnt(void)
     EQ(sys_write(fd, "persistent", 10), 10);
     EQ(SC1(SYS_fsync, fd), 0);
     EQ(sys_rename("/mnt/dir/f", "/tmp/f"), -N2D_EXDEV);
+    EQ(sys_stat("f", &a), 0);
+    EQ(a.st_blocks, 8);
+    hole = sys_open("hole", N2D_O_CREAT | N2D_O_RDWR);
+    EQ(sys_lseek(hole, 1000000, 0), 1000000);
+    EQ(sys_write(hole, "x", 1), 1);
+    sys_close(hole);
+    EQ(sys_stat("hole", &a), 0);
+    EQ(a.st_blocks, 16);                            /* one of data and one of pointers */
+    EQ(sys_unlink("hole"), 0);
     EQ(sys_unlink("f"), 0);
     EQ(sys_lseek(fd, 0, 0), 0);
     EQ(sys_read(fd, w, 64), 10);                    /* still there while open */
@@ -2383,7 +2409,7 @@ static const struct test tests[] = {
     T(exit_status), T(wait), T(orphan), T(fork_storm), T(fork_exit_loop),
     T(exec_args), T(exec_errors), T(exec_mutated), T(shebang), T(exec_fds), T(exec_storm),
     T(file_io), T(big_file), T(open_errors), T(dirs), T(getdents), T(unlink_open), T(rename), T(link), T(attr), T(statfs), T(procinfo), T(fds), T(dev),
-    T(disk), T(fb), T(audio), T(mnt),
+    T(disk), T(fb), T(audio), T(mnt), T(hostile),
     T(pipe), T(pipe_big), T(pipe_atomic), T(nonblock), T(poll),
     T(signal), T(signal_mask), T(signal_stack), T(kill_child), T(eintr), T(signal_regs), T(signal_fault), T(stop_cont), T(sigchld),
     T(shm), T(local), T(pty),

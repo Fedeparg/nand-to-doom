@@ -9,6 +9,8 @@
 #include "ncc1.h"
 
 extern struct arena *irmem;     /* where new instructions and blocks go */
+enum { DID_GRAPH = 1, DID_SPLIT = 2, DID_LOOPS = 4, DID_STORES = 8 };
+extern int opt_did;             /* set by passes that make it worth running others again */
 extern int opt_lowered;         /* the function being optimised is legalised */
 
 /* ---- optcfg.c: control flow ------------------------------------------- */
@@ -38,6 +40,7 @@ void retarget(struct block *b, struct block *from, struct block *to);
 int phi_index(const struct ins *phi, const struct block *pred);
 void phi_add(struct ins *phi, struct block *pred, int v);
 void pass_frequencies(struct ir_func *f);
+void estimate_frequencies(void);         /* the same, right after cfg_analyse() */
 void pass_cfg(struct ir_func *f);
 void pass_rotate(struct ir_func *f);
 
@@ -50,6 +53,7 @@ struct defs {
     int cap;                    /* vregs made later are not in the tables */
 };
 void find_defs(struct ir_func *f, struct defs *d);      /* in tmpmem */
+void find_defs_room(struct ir_func *f, struct defs *d, int n);
 struct ins *ins_copy(struct ins *i);    /* unlinked duplicate with its own operand lists */
 
 /* ---- optfold.c: constants --------------------------------------------- */

@@ -193,7 +193,7 @@ int n2_iput(struct n2fs *fs, const struct inode *in)
 int n2_ialloc(struct n2fs *fs, struct inode *in)
 {
     uint32_t ino = fs->ino_hint, bit;
-    struct buf *b = 0;
+    struct buf *b = 0, *tb;
     uint8_t *p;
     int r;
 
@@ -205,18 +205,22 @@ int n2_ialloc(struct n2fs *fs, struct inode *in)
                 return r;
         }
         if (!(b->data[bit >> 3] >> (bit & 7) & 1)) {
-            b->data[bit >> 3] |= (uint8_t)(1u << (bit & 7));
-            r = n2_dirty_meta(fs, b);
+            r = inode_buf(fs, ino, &tb, &p);
+            if (!r) {
+                memset(in, 0, sizeof *in);
+                in->ino = ino;
+                in->gen = get32(p + 52) + 1;
+                if (get32(p) != 0)
+                    r = -N2D_EIO;      /* the bitmap is wrong: it is in use */
+                n2_put(fs, tb);
+            }
+            if (!r) {
+                b->data[bit >> 3] |= (uint8_t)(1u << (bit & 7));
+                r = n2_dirty_meta(fs, b);
+            }
             n2_put(fs, b);
             if (r)
                 return r;
-            r = inode_buf(fs, ino, &b, &p);
-            if (r)
-                return r;
-            memset(in, 0, sizeof *in);
-            in->ino = ino;
-            in->gen = get32(p + 52) + 1;
-            n2_put(fs, b);
             fs->free_inodes--;
             fs->ino_hint = ino + 1;
             return 0;

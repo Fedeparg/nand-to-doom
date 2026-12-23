@@ -171,3 +171,32 @@ cp -p a b; stat -c '%a %Y' b
 mkdir d; cp a d/f; chmod 700 d; touch -d @2000 d
 cp -rp d e; stat -c '%a %Y' e; cat e/f
 cp a c; test $(stat -c %Y c) -gt 100000; echo $?; stat -c %a c
+#### rm-dots
+mkdir -p a/b/c; echo keep > a/file; echo keep > a/b/file; cd a/b
+for t in ../ ./ .. . ..// c/.. c/../ c/. c/./ ../b/.//; do
+    rm -r $t 2>/dev/null; echo "$t $?"; rm -rf $t 2>/dev/null; echo "$t $?"
+done
+cd ../..; find a | sort
+rm -r a/b/; find a | sort
+#### cp-into-itself
+# how much GNU cp copies before it notices depends on the order of the directory
+mkdir -p top/k top/sub; echo 1 > top/f; echo 2 > top/k/g; cd top
+cp -r . sub 2>/dev/null; echo $?; test -e sub/sub/sub; echo $?; cat f k/g; ls
+cd ..; rm -r top/sub; mkdir -p top/sub/deep
+cp -r top top/sub/deep 2>/dev/null; echo $?; test -e top/sub/deep/top/sub/deep/top/sub; echo $?; cat top/f top/k/g
+rm -r top/sub; cp -r ./top/ top/k 2>/dev/null; echo $?; test -e top/k/top/k/top/k; echo $?; cat top/f top/k/g
+cp -r top top 2>/dev/null; echo $?; test -e top/top/top/top; echo $?; cat top/f
+#### cp-dir-onto-file
+mkdir d; echo x > f; cp -r d f 2>/dev/null; echo $?; cat f
+#### trailing-slashes
+mkdir -p a/b t u; echo x > a/b/f; cp -r a/b/ t; find t | sort
+mv a/b// t/ 2>/dev/null; echo $?; mv a/b/ u; echo $?; find a u | sort
+cp -r u/. t/..; echo $?; ls
+# what GNU cp has copied when it notices depends on the order of the directory
+cd u; cp -r .. ../t 2>/dev/null; echo $?; cd ..; test -e t/t/t; echo $?; ls -a; find a u | sort
+#### uniq-nul
+printf 'a\0b\na\0c\na\0c\n' | uniq | od -c; printf 'A\0b\na\0B\n' | uniq -ic | od -c; printf 'x a\0b\ny a\0b\ny a\0c\n' | uniq -f 1 | od -c
+#### find-start-slash
+mkdir -p a/b; : > a/b/a; find a/ -name a; find a/b// -name b; find a/ -iname A; find . -name . ; find / -maxdepth 0 -name /
+#### sort-nul
+printf 'a\0c\na\0b\na\0b\n' | sort | od -c; printf 'a\0c\na\0b\na\0b\n' | sort -u | od -c

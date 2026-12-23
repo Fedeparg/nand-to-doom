@@ -74,7 +74,7 @@ riscv-tests: tools
 	@$(DK) make -s -j3 -f $(TOP)/tests/riscv-tests/build.mk SRC=$(RISCV_TESTS) OUT=$(abspath $(B))/riscv-tests
 	$(SUITE) $(B)/riscv-tests --exclude $(TOP)/tests/riscv-tests/exclude.txt
 	$(SUITE) $(B)/riscv-tests --exclude $(TOP)/tests/riscv-tests/exclude.txt --latency 10 --every 5
-	$(SUITE) $(B)/riscv-tests --exclude $(TOP)/tests/riscv-tests/exclude.txt --gate --every 12 --max-cycles 60000
+	$(SUITE) $(B)/riscv-tests --exclude $(TOP)/tests/riscv-tests/exclude.txt --gate --every 3 --max-cycles 60000
 
 torture: tools
 	@python3 tests/torture/gen.py 1 $(SEEDS) $(B)/torture

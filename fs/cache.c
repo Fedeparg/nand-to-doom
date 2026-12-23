@@ -430,7 +430,46 @@ int n2_checkpoint(struct n2fs *fs)
     return 0;
 }
 
-/* Try to accept the transaction at log_head. 1 = accepted, 0 = end of log. */
+/* An intact descriptor with index 0? Leaves its checksum field zero. */
+static int first_descriptor(struct n2fs *fs, uint8_t *p)
+{
+    uint32_t crc = get32(p + 28);
+    put32(p + 28, 0);
+    return get32(p) == MAGIC_JDESC && n2_crc(fs->crc_table, p, BSIZE) == crc && get64(p + 16) == fs->g.fs_id &&
+           get32(p + 24) == 0;
+}
+
+/* The header is damaged: find start_seq in the log. What stands at its beginning
+ * is either newer than the last checkpoint, or older and at home already; then
+ * replaying it again changes nothing that was synced (it may undo overwrites of
+ * data since then, which were not). If nothing intact stands there, no
+ * transaction is committed, and the next number must be new. */
+static int find_seq(struct n2fs *fs)
+{
+    uint32_t i;
+    uint64_t seq, max = 0;
+    int r;
+
+    for (i = 0; i < fs->log_cap; i++) {
+        r = n2_dev_read(fs, fs->g.j_start + 1 + i, fs->descbuf);
+        if (r)
+            return r;
+        if (!first_descriptor(fs, fs->descbuf))
+            continue;
+        seq = get64(fs->descbuf + 8);
+        if (i == 0) {
+            fs->next_seq = seq;
+            return 0;
+        }
+        if (seq > max)
+            max = seq;
+    }
+    fs->next_seq = max + 1;
+    return 0;
+}
+
+/* Try to accept the transaction at log_head. 1 = accepted, 0 = end of log. An
+ * intact descriptor with impossible contents is damage, not a power cut: -EIO. */
 static int scan_one(struct n2fs *fs)
 {
     uint32_t head = fs->log_head, room = fs->log_cap - fs->log_head;
@@ -452,7 +491,7 @@ static int scan_one(struct n2fs *fs)
         else if (di == 0) {
             n = get32(p + 4);
             if (n == 0 || n >= room || n + descriptors(n) > room)
-                return 0;
+                return -N2D_EIO;
             d = descriptors(n);
         } else if (get32(p + 4) != n) {
             ok = 0;
@@ -460,10 +499,8 @@ static int scan_one(struct n2fs *fs)
         for (k = 0; ok && k < DESC_ENTRIES && di * DESC_ENTRIES + k < n; k++) {
             i = di * DESC_ENTRIES + k;
             blk = get32(p + 32 + 8 * k);
-            if (blk < fs->g.bbm_start || blk >= fs->g.total - 1) {
-                ok = 0;
-                break;
-            }
+            if (blk < fs->g.bbm_start || blk >= fs->g.total - 1)
+                return -N2D_EIO;
             r = n2_dev_read(fs, fs->g.j_start + 1 + head + d + i, fs->scratch);
             if (r)
                 return r;
@@ -497,9 +534,15 @@ int n2_log_scan(struct n2fs *fs)
     if (fs->port.read(fs->port.ctx, fs->g.j_start * SECS_PER_BLOCK, 1, s))
         return -N2D_EIO;
     if (get32(s) != MAGIC_JHDR || n2_crc(fs->crc_table, s, 508) != get32(s + 508) ||
-        get64(s + 16) != fs->g.fs_id)
-        return -N2D_EIO;
-    fs->next_seq = get64(s + 8);
+        get64(s + 16) != fs->g.fs_id) {
+        fs->no_jheader = 1;
+        r = find_seq(fs);
+        if (r)
+            return r;
+    } else {
+        fs->next_seq = get64(s + 8);
+    }
+    fs->first_seq = fs->next_seq;
     do {
         r = fs->log_head < fs->log_cap ? scan_one(fs) : 0;
     } while (r > 0);

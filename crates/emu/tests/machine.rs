@@ -183,6 +183,26 @@ fn uart_event_wakes_wfi_through_the_plic() {
 }
 
 #[test]
+fn a_frame_in_the_instant_of_a_timer_interrupt_wins() {
+    let mut a = asm();
+    a.csr(0x305, RAM + HANDLER);
+    a.poke(N2D_PLIC_BASE + 4 * N2D_IRQ_NET, 1).poke(N2D_PLIC_BASE + 0x2000, 1 << N2D_IRQ_NET);
+    a.poke(N2D_NET_BASE + N2D_NET_CTRL, 1);
+    a.poke(N2D_CLINT_MTIMECMP + 4, 0).poke(N2D_CLINT_MTIMECMP, 200);
+    a.csr(0x304, 1 << 11 | 1 << 7).csr(0x300, MIE_BIT).nops(200);
+    with_handler(&mut a);
+    // The external interrupt has priority, but only if the frame is there at 200; however the run is sliced.
+    for (stamp, time, cause) in [(199, 199, 11), (200, 200, 11), (201, 200, 7)] {
+        for slice in [1, 7, 200, 10_000] {
+            let mut m = machine(&a);
+            m.net_receive_at(stamp, vec![0x5a; 60]);
+            while m.run(slice) == Status::Budget {}
+            assert_eq!((m.reg(S0), m.reg(A0)), (time, 0x8000_0000 | cause), "stamp {stamp}, slices of {slice}");
+        }
+    }
+}
+
+#[test]
 fn vblank_interrupt_on_the_period() {
     let mut a = asm();
     a.csr(0x305, RAM + HANDLER);

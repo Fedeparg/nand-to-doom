@@ -39,6 +39,17 @@ size_t memory_used(void)
     return total_memory;
 }
 
+/* n is a multiple of 8. A good part of the compiler's time goes here. */
+static void clear(void *p, size_t n)
+{
+    uint32_t *w = p;
+
+    for (; n >= 32; n -= 32, w += 8)
+        w[0] = w[1] = w[2] = w[3] = w[4] = w[5] = w[6] = w[7] = 0;
+    for (; n > 0; n -= 8, w += 2)
+        w[0] = w[1] = 0;
+}
+
 void *arena_alloc(struct arena *a, size_t n)
 {
     struct chunk *c = a->chunks;
@@ -61,7 +72,7 @@ void *arena_alloc(struct arena *a, size_t n)
     }
     p = (unsigned char *)(c + 1) + c->used;
     c->used += n;
-    memset(p, 0, n);
+    clear(p, n);
     return p;
 }
 
