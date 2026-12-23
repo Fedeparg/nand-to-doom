@@ -42,7 +42,7 @@ Not ready:
 - **optimiser follow-up** `a537c816eb4c95750` @ `2b41243` (Opus high): compile time -O2 15.6 → 9.7 s for ncc1 at 100 MIPS, inlining limit, long-branch fix. Do NOT merge before its suites rerun (`build/job.sh`, `build/doomkernel.sh`, `build/asan.sh` in its worktree): c-testsuite, c-torture, selfhost, abi, kernel per level, Csmith from seed 30001.
 - **self-hosting** `a28fe67c36b07297f` (Opus high): no commits yet; draft of `mk/world.mk` only in its transcript — resume, do not respawn.
 - **language model** `a58b2f33142c3c5ca` (Opus high): no commits yet; plan fixed (int8 weights, ~1.2 M params, own trainer; corpus TinyStories, licence CDLA-Sharing-1.0 — share-alike, check what that means for committed weights).
-- reviews, notes only so far: compiler `a1b2fea73535a2377` @ `93c109e` (Fable high; lead: 11 c-torture exclusions look stale); HDL `a24e3c4b1b7c0c58d` @ `1949fef` (Opus high; 8 unconfirmed candidates, mainly `equiv` is random simulation but documented as proof); fs + net + shell `a27ee71407367c4c2` (Opus high; nothing committed).
+- reviews, notes only so far: compiler `a1b2fea73535a2377` @ `93c109e` (Fable high; lead: 11 c-torture exclusions look stale); HDL `a24e3c4b1b7c0c58d` @ `1949fef` (Opus high; 8 unconfirmed candidates, mainly `equiv` is random simulation but documented as proof); fs + net + shell `a27ee71407367c4c2` @ `16d889f` (Opus high; 15 unproven suspects in its notes, worst: `rm -r ../` past the refusal, `cp -r . sub` endless, directory cycle in a hostile image hangs `do_rename`).
 
 Verified on `main` just before the stop: cc/as, cc/ld, cc/ar, cc/cpp, libc, cc checks; kernel check on the emulator 14/14 + net 6/6; `make -C user test`; `make image`; `tests/e2e/run`; `tests/e2e/doom` (after `make -C ports/doom host`).
 
