@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Run the kernel tests on a machine and judge the output.
 
-  run.py [--boot] [--quick] [--tty] [--shell] [--full] [--panic] [--n2d] OUTDIR
+  run.py [--boot] [--quick] [--tty] [--shell] [--full] [--panic]
+         [--fuzz] [--fuzz-long] [--n2d] OUTDIR
 
 OUTDIR holds kernel.elf, kernel-quick.elf and kernel-full.elf. The machine is
 QEMU unless N2D_MACHINE gives another command; '{kernel}' in it is replaced by
@@ -104,6 +105,17 @@ def suite(out_dir, which, limit):
           f"({len(ok)} ok, {len(bad)} not ok, plan {plan}, exit {code}, {time.time() - start:.0f} s)")
     for b in bad:
         print("   not ok:", b)
+
+
+def fuzz(name, m, seed, rounds, where=""):
+    """Random system calls (user/mini/fuzz.c); a fixed seed gives the same calls."""
+    up = m.expect("$ ")
+    if up:
+        m.send(f"fuzz {seed} {rounds} {where}; poweroff\n")
+    code = m.finish()
+    good = [re.search(rf"^ok {i} - {what} # (.*)$", m.text(), re.M) for i, what in ((1, "survived"), (2, "no_leaks"))]
+    check(name, up and code == 0 and all(good), m,
+          f"({', '.join(g[1].strip() for g in good if g)}, exit {code})")
 
 
 def boot(out_dir):
@@ -269,6 +281,9 @@ def n2d(out_dir):
         ok = m.finish() == 0 and ok and "kept\nWelcome to N2D.\n" in m.text()
         ok = subprocess.run([f"{fsbin}/fsck.n2fs", disk], stdout=subprocess.DEVNULL).returncode == 0 and ok
         check("n2d-fs-persistence", ok, m)
+        fuzz("n2d-fs-fuzz", Machine("", 120, cmd), 1, 40, "/mnt")
+        r = subprocess.run([f"{fsbin}/fsck.n2fs", disk], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        check("n2d-fs-fuzz-fsck", r.returncode == 0, None, r.stdout.decode()[-300:] if r.returncode else "")
         # Everything on disk: root = n2fs, the whole suite on it
         tree = os.path.join(tmp, "tree")
         for d in ("bin", "etc", "home", "tmp"):
@@ -301,6 +316,8 @@ def main():
     for f in flags:
         {"--boot": lambda: boot(out), "--quick": lambda: suite(out, "quick", 90), "--tty": lambda: tty(out),
          "--shell": lambda: shell(out), "--full": lambda: suite(out, "full", 400), "--panic": lambda: panics(out),
+         "--fuzz": lambda: fuzz("fuzz", Machine(f"{out}/kernel.elf", 60), 1, 10),
+         "--fuzz-long": lambda: fuzz("fuzz-long", Machine(f"{out}/kernel.elf", 500), 1000, 250),
          "--n2d": lambda: n2d(out)}[f]()
     bad = [n for n, ok in results if not ok]
     print(f"kernel tests: {len(results) - len(bad)} passed, {len(bad)} failed {bad if bad else ''}")
