@@ -4,10 +4,11 @@
   run.py [--boot] [--quick] [--tty] [--shell] [--full] [--panic]
          [--fuzz] [--fuzz-long] [--n2d] OUTDIR
 
-OUTDIR holds kernel.elf, kernel-quick.elf and kernel-full.elf. The machine is
-QEMU unless N2D_MACHINE gives another command; '{kernel}' in it is replaced by
-the kernel path. It must connect the UART to stdin/stdout and exit with the
-finisher's code. TEST_LOG=dir keeps the UART logs. Exit status 0 = all passed.
+OUTDIR holds kernel.elf, kernel-quick.elf, kernel-full.elf and, for --panic,
+kernel-crash.elf. The machine is QEMU unless N2D_MACHINE gives another command;
+'{kernel}' in it is replaced by the kernel path. It must connect the UART to
+stdin/stdout and exit with the finisher's code. TEST_LOG=dir keeps the UART
+logs. Exit status 0 = all passed.
 
 --n2d needs our emulator (N2D_EMU=path) and tests what QEMU lacks: the devices,
 the boot ROM (OUTDIR/rom.bin) and the disk (HOSTBIN=dir with mkdisk, FSBIN=dir
@@ -140,6 +141,8 @@ def shell(out_dir):
         ("sh -c 'exit 3'; echo done", "done\n", None),
         ("nothing", "sh: nothing: not found\n", None),
         ("cat /nope", "cat: /nope: error 2\n", None),
+        # only kernel-crash.elf (--panic) crashes on request
+        ("echo panic > /dev/kstat; echo refused", "refused\n", None),
     ]
     m = Machine(f"{out_dir}/kernel.elf", 60)
     ok = m.expect("$ ")
@@ -184,7 +187,7 @@ def tty(out_dir):
 def panics(out_dir):
     for word, want, codes in (("panic", "kernel panic: requested", 101), ("fault", "exception in kernel mode", 101),
                               ("overflow", "kernel stack overflow", 103)):
-        m = Machine(f"{out_dir}/kernel.elf", 30)
+        m = Machine(f"{out_dir}/kernel-crash.elf", 30)
         m.expect("$ ")
         m.send(f"echo {word} > /dev/kstat\n")
         code = m.finish()

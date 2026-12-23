@@ -1,5 +1,6 @@
 # Kernel build and tests.
-#   all    kernel.elf (interactive shell), the two test kernels, rom.bin
+#   all    kernel.elf (interactive shell), the two test kernels, kernel-crash.elf (the only
+#          one that /dev/kstat can ask to panic, for the tests of those paths), rom.bin
 #   check  QEMU: boot, quick in-system suite, terminal, shell; then, if our emulator
 #          is built (EMU=), the same suite plus devices, ROM and disk on it
 #   test   check, plus the full suite, the panic paths, and all of it built with -O0
@@ -54,7 +55,7 @@ HOSTCFLAGS := -std=c99 -pedantic -Wall -Wextra -Werror -O2 -I$(TOP)/include
 SRCS := entry.S trap.S switch.S csr.S uaccess.S string.S varargs.S tramp.S \
 	util.c fmt.c page.c time.c irq.c vm.c trap.c tty.c console.c pty.c random.c \
 	proc.c signal.c exec.c syscall.c file.c vfs.c ramfs.c devfs.c initrd.c \
-	shm.c memdev.c n2ddev.c netdev.c local.c socket.c main.c
+	shm.c memdev.c crash_none.c n2ddev.c netdev.c local.c socket.c main.c
 # _s: trap.S and trap.c would collide
 OBJS := $(patsubst %.S,$(KOUT)/%_s.o,$(filter %.S,$(SRCS))) $(patsubst %.c,$(KOUT)/%.o,$(filter %.c,$(SRCS)))
 HDRS := $(wildcard *.h) $(TOP)/include/n2d/abi.h $(TOP)/include/n2d/defs.h
@@ -80,7 +81,7 @@ PROGS := init sh echo cat ls hello ktest ttytest intest nettest fuzz
 TREE := bin/ dev/ etc/ home/ tmp/ $(foreach p,$(PROGS),bin/$(p)=$(MINI)/$(p)) \
 	etc/motd=initrd/motd etc/hello.sh=initrd/hello.sh bin/script=initrd/script.sh
 
-all: $(OUT)/kernel.elf $(OUT)/kernel-quick.elf $(OUT)/kernel-full.elf $(HOUT)/mkdisk rom
+all: $(OUT)/kernel.elf $(OUT)/kernel-quick.elf $(OUT)/kernel-full.elf $(OUT)/kernel-crash.elf $(HOUT)/mkdisk rom
 
 rom:
 	$(MAKE) -C $(TOP)/rom OUT=$(OUT) HOUT=$(HOUT)
@@ -121,6 +122,9 @@ endef
 $(OUT)/kernel.elf: $(OBJS) $(KOUT)/initrd-shell.o
 	$(link)
 $(OUT)/kernel-%.elf: $(OBJS) $(KOUT)/initrd-%.o
+	$(link)
+# The shell again, in a kernel that crashes when /dev/kstat is told to.
+$(OUT)/kernel-crash.elf: $(filter-out $(KOUT)/crash_none.o,$(OBJS)) $(KOUT)/crash.o $(KOUT)/initrd-shell.o
 	$(link)
 .SECONDARY:
 
