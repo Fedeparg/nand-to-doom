@@ -1,153 +1,168 @@
 # nand-to-doom
 
-A whole computer from scratch, from the logic gate to Doom, running in a browser tab: own hardware
-description language, RISC-V chip, emulator, C toolchain, operating system, desktop, and finally Doom
-on top of all of it.
+A whole computer from scratch, from the logic gate to Doom, running in a browser tab: our own hardware
+description language, RISC-V chip, emulator, C compiler, assembler, linker, C library, operating system and
+desktop, and on top of them the game.
 
-**Today** the page boots our own kernel, from our own boot ROM, on our own emulator compiled to
-WebAssembly, to an interactive shell. When Doom's source and data have been fetched, the disk image
-contains the game too: type `doom`. `desktop &` starts the desktop.
+![Doom in the page](docs/img/doom-browser.png)
 
-![The kernel's shell running in the browser tab](docs/img/shell.png)
+Doom (third party, like its data) is compiled by our compiler, linked with our C library, and runs on our kernel.
+The page runs it on our emulator; the chip is a circuit that we simulate, far too slowly to play on, and that agrees
+with the emulator instruction by instruction. One is never passed off as the other.
 
-More pictures: [Doom in the page](docs/img/doom-browser.png), the [desktop](docs/img/desktop-browser.png) there and
-[on its own](docs/img/desktop.png), its
-[editor](docs/img/editor.png) and [web browser](docs/img/browser.png), and
-[Doom on the simulated circuit](docs/img/doom-circuit.png).
+## Run it
 
-The commission (in Spanish): [`docs/BRIEF.md`](docs/BRIEF.md). Interfaces between layers:
-[`docs/contracts/`](docs/contracts/).
-
-## Status
-
-What works, what is in progress and the command that proves each claim: [`STATUS.md`](STATUS.md) (a
-working log, newest facts not always first). Recorded test results, each with the commit it ran at:
-[`docs/SUITES.md`](docs/SUITES.md). Also: [`DECISIONS.md`](DECISIONS.md) (why things are as they are),
-[`docs/THIRD_PARTY.md`](docs/THIRD_PARTY.md) (what is downloaded, versions, licences),
-[`docs/reviews/`](docs/reviews/) (reviews), [`rtl/README.md`](rtl/README.md) (the chip),
-[`docs/hdl/`](docs/hdl/) (the HDL), [`cc/docs/`](cc/docs/) (the compiler),
-[`docs/SELFHOST.md`](docs/SELFHOST.md) (the system rebuilding itself), [`docs/LLM.md`](docs/LLM.md) (the small language model).
-
-## Layers
-
-```
- Doom (third-party code + our adaptation layer)       ports/doom/     in the demo image, if fetched
- Desktop: windows, terminal, editor, browser          desktop/        in the demo image; type `desktop &`
- User programs, shell, make                           user/           in the demo image
- C library, maths library, runtime                    libc/           in the demo image
- Kernel: processes, virtual memory, VFS, tty          kernel/, rom/   in the demo image
- File system (journaled), network stack               fs/, net/       fs in the demo; no network in the page
- C compiler, preprocessor, assembler, linker          cc/             builds all that runs on the machine
- ------------------------------ RV32IMA + Sv32 + devices (docs/contracts/MACHINE.md) -----------
- Fast emulator, native and WebAssembly                crates/emu      what you play on
- Chip, written in our HDL                             rtl/            compared with the emulator
- HDL: elaboration to gates, simulators                crates/hdl      simulates the chip
- NAND gates
+```sh
+git clone <this repository> && cd nand-to-doom
+tools/third_party/fetch doomgeneric freedoom    # the game and its data, 63 MB; without them the demo has no Doom
+make demo                                       # builds everything and serves http://localhost:8000/
 ```
 
-The circuit and the emulator implement the same machine. The circuit is far too slow to play on: you
-play on the emulator, and test programs run on both in lock-step, comparing every retired instruction
-(the `chip-*` rows of [`docs/SUITES.md`](docs/SUITES.md)). One is never passed off as the other.
+Open the page and type `doom`. `make demo PORT=9000` takes another port; Ctrl-C ends the server, which listens on
+127.0.0.1 only. `make demo-native` runs the same system in the terminal, without pictures (Ctrl-A x quits).
+
+**Needed:** Linux on x86-64 (nothing else has been tried) with Rust through `rustup`, `gcc` and the static libc, `make`,
+`patch`, `git`, Python 3, `flock`, `curl` and `unzip`. `rustup` downloads by itself the version and the WebAssembly
+target that [`rust-toolchain.toml`](rust-toolchain.toml) names (700 MB on disk). It must be a git clone: the image
+carries the sources that git lists. No Docker and no RISC-V compiler: everything that runs on the machine is built by the
+compiler in [`cc/`](cc/). From a clean clone the build took 42 s on two CPUs of the
+development machine, that download included, and left about 200 MB in `build/` and `target/`.
+
+### In the page
+
+| Type | |
+|---|---|
+| `doom` | click the screen to give it keyboard and mouse; Esc releases the mouse and opens the game's menu ([keys](ports/doom/README.md)) |
+| `desktop &` | windows: terminal, editor, file manager, web browser, Doom from the menu; `wmctl quit` ends it |
+| `llm` | a small language model: type how a story begins; Ctrl-D ends it |
+| `ls /bin`, `help` | all the programs; the introduction again |
+
+The characters are those of your own keyboard layout, on the console and on the desktop: `ñ`, `ç`, accents typed with
+two keys, the symbols behind AltGr. Games go by the position of the keys. The canvas grows with the window, in whole
+multiples of the machine's pixels where that wastes little room.
+
+`build/demo/` is self-contained: any static server that sends `.wasm` as `application/wasm` will do. `make serve` serves
+it again without building. A disk image with Doom contains GPL code: read [`ports/doom/README.md`](ports/doom/README.md) before giving it to others.
+
+| | |
+|---|---|
+| ![The console at boot](docs/img/shell.png) | ![The desktop](docs/img/desktop-browser.png) |
+| The console, as it greets you | The desktop: terminal, files, editor |
+| ![The web browser of the desktop](docs/img/browser-page.png) | ![The language model](docs/img/llm.png) |
+| The desktop's web browser, which has no network in the page | `/bin/llm`, a model of 2.28 M parameters |
+
+All are screenshots of the demo page in headless Chrome: `tests/e2e/pictures`, and `tests/e2e/doom --picture OUT.png`.
+Also: [Doom drawn by the simulated circuit](docs/img/doom-circuit.png), and the browser
+[with a network](docs/img/browser.png), in the native emulator (both from earlier builds).
+
+## Architecture
+
+```
+ Doom (third party + our adaptation layer)                       ports/doom/
+ Language model: integer inference, own tokenizer                user/llm/
+ Desktop: window server, terminal, editor, files, web browser    desktop/
+ Shell, make, over fifty utilities                               user/
+ C library, maths library, soft-float runtime                    libc/
+ Kernel: processes, virtual memory, files, sockets, tty          kernel/, rom/ (boot)
+ Journaled file system · TCP/IP with IPv4 reassembly             fs/ · net/
+ C compiler, preprocessor, assembler, linker, archiver           cc/          builds all of the above, also from inside
+ =============== RV32IMA, M/S/U modes, Sv32, our devices: docs/contracts/MACHINE.md ===============
+ the machine, twice:
+   fast emulator, native and WebAssembly    crates/emu    what you play on
+   chip, written in our HDL                 rtl/          compared with the emulator, instruction by instruction
+     HDL: elaboration to gates, two simulators, SAT prover       crates/hdl
+       NAND gates, D flip-flops, memory macros
+```
+
+- **Chip**: 103,564 two-input NAND gates and 6,132 flip-flops, plus memory macros for RAM, ROM, the buffers of the devices and a TLB of
+  64 + 64 entries (`make -C rtl stats`). `nhdl equiv` proves with a SAT solver that the gate netlist of every
+  module and the program that the fast simulator runs are the same function, for every state and input. What says
+  that the chip is *right* is another thing: riscv-tests, riscv-arch-test, random programs and our own kernel, with every retired
+  instruction compared with the emulator's. More in [`rtl/README.md`](rtl/README.md).
+- **Compiler**: `ncc`, C99 with an optimiser; `-O2` is what builds the system. `make TOOLCHAIN=gnu` builds the same system with RISC-V GCC,
+  as a reference. How the two compare in speed: [`cc/docs/PERF.md`](cc/docs/PERF.md).
+- **Self-hosting**: inside the running system, `make world` in `/usr/src` rebuilds the toolchain, the libraries, the kernel, the boot ROM, the
+  programs and the desktop, and Doom if its sources are there (the demo image does not carry them). The result is a fixed point: 161 files, byte for byte the same whether built on the host
+  (generation 0), by the system itself (1), or by the system that this produced (2): `tests/selfhost/run`, [`docs/SELFHOST.md`](docs/SELFHOST.md).
+- **File system**: n2fs, with a journal; its tests cut the power at every kind of moment and check what is left.
+  [`docs/contracts/FS.md`](docs/contracts/FS.md).
+- **Language model**: int8 weights, integer arithmetic only, trained by us on a GPU with PyTorch as a tool. It writes children's stories,
+  grammatical and not always coherent. [`docs/LLM.md`](docs/LLM.md).
 
 ```
  browser tab                                     files next to the page
  +------------------------------------------+
- | web/: console pane, canvas, input, audio |<-- n2d_emu.wasm (crates/emu)
+ | web/: console, canvas, input, audio      |<-- n2d_emu.wasm (crates/emu)
  |            C ABI (docs/contracts/WASM.md)|<-- rom.bin      (rom/)
- |   emulator:  ROM -> disk -> kernel -> sh |<-- disk.img     (boot header + kernel ELF +
+ |   emulator:  ROM -> disk -> kernel -> sh |<-- disk.img     (boot header + kernel +
  +------------------------------------------+                  n2fs root file system)
 ```
 
-## Run the demo
-
-Needed on the host: Rust through `rustup` (it installs the version and the WebAssembly
-target that `rust-toolchain.toml` names),
-gcc (with the static libc), make, patch, git, Python 3; curl, unzip and xz for the downloads; `dash` and Google Chrome (as
-`google-chrome`) for the tests. Without Chrome `tools/setup` ends with an error while printing versions, after
-its work is done. Versions: [`docs/INFRA.md`](docs/INFRA.md). Disk: 1.4 GB for the image, about 100 MB for all
-third-party downloads, some hundreds of MB for `build/` and `target/`. Time: the first `make image` took 39 s on the
-development machine (at most three CPUs at a time), with the Docker image already built.
-
-Everything that runs on the machine is compiled by our own compiler. Docker, usable without sudo, holds only the
-judges (QEMU, RISC-V GCC) in a pinned image: some tests need it, and so does `make TOOLCHAIN=gnu`, the same
-system built by GCC.
-
-```sh
-tools/setup                 # once: wasm target, and the image with the judges
-tools/third_party/fetch doomgeneric freedoom   # once, 63 MB; without it the demo has no Doom
-make demo                   # build build/demo/ and serve it on http://localhost:8000/
-make demo PORT=9000
-make demo-native            # the same system in this terminal; Ctrl-A x quits
-```
-
-`build/demo/` is self-contained: any static server that serves `.wasm` as `application/wasm` will do.
-The page boots `rom.bin` + `disk.img` by default; `?kernel=URL` or `?rom=URL&disk=URL` select something
-else (`ram`, `timebase`, `deterministic=1` are also read).
-
-`make image` includes Doom when its source and data have been fetched, and otherwise only prints
-`SKIP doom`. Type `doom`, then click the screen to play. Keys and options:
-[`ports/doom/README.md`](ports/doom/README.md).
-
-![Doom in the page](docs/img/doom-browser.png)
-
-The machine starts on the console. `desktop &` starts the desktop on the screen; `wmctl quit` ends it.
-After `touch /etc/start-desktop` it starts by itself at every boot (in the page the disk is forgotten on
-reload, so there it lasts until then).
-
-In the page, click the console to type into the serial port. `help` repeats the introduction that is shown at
-boot; try `ls /bin`, `echo hi | cat`. The screen appears when a program presents a frame (`ktest fb` does); click it to
-give it the keyboard and capture the mouse (`intest` prints the events, Escape ends it). Esc releases the mouse and
-reaches the machine as well: Doom opens its menu, and on the desktop the window in front gets an Esc too.
-
-Your own keyboard layout works without configuration, on the console and on the desktop: `ñ`, `ç`, accents
-typed with two keys, the symbols behind AltGr or the Mac's Option. Games go by the position of the keys.
-
-`tools/heavy` is for the shared development machine: it queues for one of three slots and caps memory and CPU
-through `systemd-run --user`. On a machine of your own, leave out `tools/heavy timeout N` from any command in
-these documents and run the rest. Never run the server under it: it would keep its slot for as long as it runs.
-
-```sh
-tools/heavy timeout 900 make image     # heavy: build
-make serve                             # light: serve build/demo
-```
+`make skeleton` takes one `hello.c` through all of it: our compiler, C library and kernel, then the native emulator, the
+page in Chrome, the circuit in lock-step with the emulator, and the start of the boot on the NAND netlist.
 
 ## Tests
 
-**Results of every suite** (external and own: passed, failed, excluded with the reason, and the
-command that reproduces each) are in the generated table [`docs/SUITES.md`](docs/SUITES.md).
-`tests/suites/run --list` shows the suites, `tools/heavy timeout N tests/suites/run SUITE` runs one
-and `tests/suites/report` regenerates the table.
-
-The external suites need their sources once: `tools/third_party/fetch`. Without them the Doom tests are skipped,
-with a `SKIP` line.
+**[`docs/SUITES.md`](docs/SUITES.md)** is the table of results: every suite, external and our own, with what passed, what failed, what is
+excluded and why, and the command that repeats it. It is generated from recorded runs; a result whose
+inputs have changed since is shown as stale, without numbers. The external judges are riscv-tests, riscv-arch-test against the Sail model, QEMU,
+gcc.c-torture, c-testsuite, Csmith against GCC, the Linux TCP/IP stack, and Doom itself built for x86-64.
 
 ```sh
-tools/heavy timeout 900 make check                      # merge gate (fast tests of every layer)
-tools/heavy timeout 900 make image                      # build the demo, then
-tools/heavy timeout 300 tests/e2e/run                   # drive it in headless Chrome
-tools/heavy timeout 900 make -C ports/doom all          # Doom's reference build for the host, then
-tools/heavy timeout 400 tests/e2e/doom                  # play Doom in the page (SKIP without the reference)
-tools/heavy timeout 300 tests/e2e/desktop               # use the desktop in the page
-tools/heavy timeout 300 make -C web test                # page tests with a bare-metal guest
-tools/heavy timeout 2000 make -C tests test             # image, e2e, Doom, riscv-tests, QEMU, kernel tests
+tools/setup                    # once: the Docker image with the judges, 1.4 GB
+tools/third_party/fetch        # once: the external suites, 100 MB (needs xz too)
+make check                     # fast tests of every layer; what a change must pass
+tests/suites/run --list        # the suites; tests/suites/run SUITE runs one, tests/suites/report rewrites the table
+make image && tests/e2e/run    # use the demo page in headless Chrome: console, disk, input
+tests/e2e/desktop              # the desktop in the page
+make -C ports/doom all && tests/e2e/doom    # play Doom in the page: the picture against the x86-64 build, pixel by pixel
 ```
 
-One layer: `make -C DIR check` (quick) or `make -C DIR test` (full), with DIR one of `cc`, `libc`, `rom`,
-`kernel`, `fs`, `net`, `user`, `desktop`, `ports/doom`, `rtl`, `web`; for the Rust crates
-`cargo test --release -p n2d-hdl -p n2d-emu -p n2d-cosim`. One external suite: `tests/suites/run SUITE`
-(`--list` names them).
+They need Docker, usable without sudo, for QEMU, RISC-V GCC and Csmith; Google Chrome, as `google-chrome`; and `dash`. What is missing
+is reported by `tools/setup`. One layer: `make -C DIR check` (quick) or `test` (long), for `cc`, `libc`, `rom`, `kernel`, `fs`, `net`,
+`user`, `user/llm`, `desktop`, `ports/doom`, `rtl` and `web`.
 
-The browser test boots the image, types commands with real key events, checks their output, mouse
-capture, pause, reset and the error panel, and leaves screenshots in `build/e2e/`.
+Other documents write `tools/heavy timeout N` before such commands. That is a queue for the shared development
+machine, with limits of memory and CPU: elsewhere, leave it out.
 
 ## Honest limits
 
-- The page has no network: what the guest sends is dropped. The desktop's web browser opens the files of the disk there.
-- The chip and the HDL are not on this path: the demo runs on the emulator only.
-- The host gcc builds our compiler and the other tools that run on the host; GCC, binutils and QEMU judge ours in
-  the tests.
-- The console pane is not a VT100: it knows cursor left/right, erase and reset; colours are ignored.
-- Disk writes in the browser are kept in memory and lost on reload.
-- The emulator runs at about 330 MIPS as WebAssembly on the development machine; a slower host simply
-  runs the guest slower than real time. The page shows the ratio.
-- The browser test runs in headless Chrome only. Other browsers have not been tried.
+**The machine**
+- The chip has only been simulated, never synthesised or put on an FPGA. Its longest path is over 700 gates, and it runs with RAM that
+  answers at once; the caches for slower RAM exist, and only tests use them. One core, one instruction at a time; no FPU, no compressed instructions, no PMP.
+- The simulation runs at about 1 MHz. The kernel's tests and Doom have run on the circuit; the desktop and the self-hosting have not.
+- riscv-arch-test has no tests of Zicsr or Sv32 for 32 bits: those rest on riscv-tests, our kernel and comparisons with QEMU.
+
+**The page**
+- It has no network: what the guest sends is dropped. The desktop's web browser opens the files of the disk. In the native emulator, `--net` gives
+  DHCP, DNS and a small web site to try. HTTP only, no HTTPS.
+- Tested in headless Chrome, and by a person in one ordinary browser (Doom with sound, the desktop). Firefox and Safari have not been tried.
+- Keyboard layouts were tested with simulated events, not with physical keyboards (AltGr, Option on a Mac, input methods).
+- The disk is forgotten on reload. The console is not a VT100: it knows cursor left/right, erase and reset, and ignores colours.
+- The machine runs at 100 million instructions per second; the emulator reached 270 to 330 as WebAssembly on the development machine
+  (`web/test/run --bench`). On a slower one the guest runs slower than real time; the page shows the ratio.
+
+**The software**
+- The host's GCC builds our compiler the first time, and Rust builds the emulator and the HDL tools, which are not part of the self-hosting; nor is `/bin/llm`.
+- Compiler: three reviews found silent miscompilations at `-O1` and `-O2` that c-torture and Csmith had missed. They are fixed; there may be more.
+  Known and open: a packed bit-field over nine bytes is refused, overlapping `case` ranges are accepted, complex division is imprecise near the
+  ends of the range, `setjmp` is recognised only by its name, very deep nests of loops compile slowly, stores that nobody reads to arrays inside a block are not
+  removed. `long double` has 64 bits. No inline assembly. [`docs/reviews/compiler.md`](docs/reviews/compiler.md).
+- One test of the file system under power cuts (`test_crash`) failed once and never again in 36 repetitions; the cause is unknown. `fsck` finds
+  damage but repairs little. [`docs/reviews/fs-net-userland.md`](docs/reviews/fs-net-userland.md).
+- One user, no permissions between programs: any of them can read the screen's description and the clipboard. Network: no IPv6, no window scaling, no SACK; one
+  source can starve the reassembly of the others. Shell: no `umask`, `getopts`, `readonly`; there is no `expr`.
+- The reviews in [`docs/reviews/`](docs/reviews/) were made by AI agents other than the ones that wrote the code, not by people; each says what it left open. The
+  design of the chip, the Doom port, the language model and the page have had no such review.
+
+## Documents
+
+[`STATUS.md`](STATUS.md), a working log: what works and the command that proves it, known problems ·
+[`DECISIONS.md`](DECISIONS.md), why things are as they are · [`docs/contracts/`](docs/contracts/), the interfaces between layers ·
+[`docs/hdl/LANGUAGE.md`](docs/hdl/LANGUAGE.md), the HDL · [`cc/docs/`](cc/docs/), the compiler · [`docs/INFRA.md`](docs/INFRA.md), versions and tools ·
+[`docs/BRIEF.md`](docs/BRIEF.md), the commission, in Spanish.
+
+## Licence
+
+None has been chosen for our own code yet, so no permission to use it is given. Third-party parts keep their own and are downloaded, never
+committed: [`docs/THIRD_PARTY.md`](docs/THIRD_PARTY.md).
