@@ -59,8 +59,8 @@ play on the emulator, and test programs run on both in lock-step, comparing ever
 
 ## Run the demo
 
-Needed on the host: Rust through `rustup` (1.100.1 is the version in use; `tools/setup` adds the
-`wasm32-unknown-unknown` target), Docker usable without sudo (RISC-V GCC and QEMU live in a pinned image),
+Needed on the host: Rust through `rustup` (it installs the version and the WebAssembly
+target that `rust-toolchain.toml` names), Docker usable without sudo (RISC-V GCC and QEMU live in a pinned image),
 gcc, make, patch, git, Python 3; curl, unzip and xz for the downloads; `dash` and Google Chrome (as
 `google-chrome`) for the tests. Without Chrome `tools/setup` ends with an error while printing versions, after
 its work is done. Versions: [`docs/INFRA.md`](docs/INFRA.md). Disk: 1.4 GB for the image, about 100 MB for all
