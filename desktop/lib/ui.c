@@ -199,14 +199,14 @@ static void paint(struct window *win)
         for (w = win->widgets; w; w = w->next)
             if (!w->hidden && !rect_empty(rect_and(w->r, r))) {
                 struct rect c = rect_and(w->r, r);
-                w->dirty = 1;
+                w->dirty = w->full = 1;
                 if (c.w == r.w && c.h == r.h) break;
             }
         if (!w) {
             gfx_fill(&win->s, r, win->bg);
         } else {
             for (; w; w = w->next)
-                if (!rect_empty(rect_and(w->r, r))) w->dirty = 1;
+                if (!rect_empty(rect_and(w->r, r))) w->dirty = w->full = 1;
         }
         all = r;
         win->exposed.w = 0;
@@ -219,10 +219,11 @@ static void paint(struct window *win)
         w->drawn = w->r;
         win->s.clip = r;
         w->draw(w, &win->s);
+        w->full = 0;
         win->s.clip = whole(win);
         r = rect_and(w->drawn, r);
         for (v = w->next; v; v = v->next)       /* what lies above has been painted over */
-            if (!v->hidden && !rect_empty(rect_and(v->r, r))) v->dirty = 1;
+            if (!v->hidden && !rect_empty(rect_and(v->r, r))) v->dirty = v->full = 1;
         if (rect_empty(r)) continue;
         if (!rect_empty(all) && rect_empty(rect_and(all, r))) {
             conn_send(&server, C_DAMAGE, win->id, all.x, all.y, all.w, all.h, 0, NULL, 0);

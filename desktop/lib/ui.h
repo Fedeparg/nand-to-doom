@@ -44,6 +44,7 @@ struct widget {
     struct widget *next;                /* later ones lie above */
     struct rect r;                      /* in the window */
     int hidden, dirty, focusable;
+    int full;                           /* for draw: what was there is gone, nothing may be left out */
     void (*draw)(struct widget *w, struct surf *s);         /* s is clipped to r; must cover all of r ... */
     struct rect drawn;                  /* ... or set this to the part it painted (window coordinates) */
     int (*key)(struct widget *w, const struct key *k);      /* returns 1 if it was for it */

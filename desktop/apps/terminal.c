@@ -147,7 +147,7 @@ static void draw(struct widget *w, struct surf *s)
 {
     int row, first = -1, last = -1;
 
-    if (all_dirty || shown != vt->top || was_focused != win->focused) {
+    if (all_dirty || w->full || shown != vt->top || was_focused != win->focused) {
         struct rect r = w->r;
         gfx_fill(s, rect_make(r.x, r.y, r.w, PAD), BG);
         gfx_fill(s, rect_make(r.x, r.y, PAD, r.h), BG);

@@ -43,7 +43,7 @@ HOBJ := $(HDIR)/obj
 HBIN := $(HDIR)/bin
 HLIB := $(LIB:%=$(HOBJ)/lib/%.o) $(WEB:%=$(HOBJ)/web/%.o) $(HOBJ)/compat.o
 
-host: fonts $(PROGS:%=$(HBIN)/%)
+host: fonts $(PROGS:%=$(HBIN)/%) $(HBIN)/unit
 
 $(HOBJ)/%.o: %.c $(HDRS) $(TESTS)/host/compat.h
 	@mkdir -p $(@D)
@@ -55,6 +55,9 @@ $(HOBJ)/libdesk.a: $(HLIB)
 	@rm -f $@
 	ar rcs $@ $^
 $(HBIN)/desktop: $(HOBJ)/wm/main.o $(HOBJ)/wm/comp.o $(HOBJ)/wm/panel.o $(HOBJ)/dev.o $(HOBJ)/libdesk.a
+	@mkdir -p $(@D)
+	$(HOSTCC) $(SAN) $^ -lutil -o $@
+$(HBIN)/unit: $(HOBJ)/unit.o $(HOBJ)/libdesk.a
 	@mkdir -p $(@D)
 	$(HOSTCC) $(SAN) $^ -lutil -o $@
 $(HBIN)/%: $(HOBJ)/apps/%.o $(HOBJ)/libdesk.a
