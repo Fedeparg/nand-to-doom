@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Compare n2d-emu with QEMU: the directed programs in directed/ and COUNT random ones.
+#
+#   tools/heavy timeout 600 tests/emu-diff/run [FIRST_SEED [COUNT]]      default 1 60
+#
+# Both machines run the same ELF; every trap, the registers at each trap and the data memory are
+# printed on the UART. Exit 0 only if all outputs are equal and every program ran to its end.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../.." && pwd)
+out=$root/build/emu-diff
+rm -rf "$out"
+mkdir -p "$out"
+python3 -I "$here/gen.py" "${1:-1}" "${2:-60}" "$out"
+for f in "$here"/directed/*.S; do [ ! -e "$f" ] || cp "$f" "$out/"; done
+(cd "$root" && cargo build -q --release -p n2d-emu && DK_TIMEOUT=550 tools/dk make -s -k -j3 -f "$here/build.mk" OUT="$out")
+pass=0 fail=0
+for elf in "$out"/*.elf; do
+    t=${elf%.elf}
+    status=0
+    timeout 20 "$root/target/release/n2d-emu" --kernel "$elf" --deterministic --fast --max-instr 20000000 >"$t.emu" 2>"$t.emu.err" || status=$?
+    echo "exit $status" >>"$t.emu"
+    if cmp -s "$t.emu" "$t.qemu" && [ "$(tail -c 7 "$t.emu")" = "exit 0" ]; then
+        pass=$((pass + 1))
+    else
+        fail=$((fail + 1))
+        echo "DIFFERENT: $(basename "$t")  (diff $t.qemu $t.emu)"
+    fi
+done
+echo "emu-diff: $pass equal, $fail different"
+[ $fail -eq 0 ] && [ $pass -gt 0 ]

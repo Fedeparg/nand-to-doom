@@ -372,3 +372,114 @@ fn relay_to_the_host() {
     let r = l.next_udp(5000).unwrap().2;
     assert_eq!((r[3] & 15, be32(&r, r.len() - 4)), (0, GATEWAY));
 }
+
+#[test]
+fn a_guest_that_never_receives_does_not_fill_the_host() {
+    let mut lan = Lan::new(false);
+    let mut ping = vec![8, 0, 0, 0, 0, 1, 0, 1];
+    ping.resize(1400, 0x55);
+    let sum = checksum(0, &ping);
+    ping[2..4].copy_from_slice(&sum.to_be_bytes());
+    for _ in 0..20_000 {
+        lan.send_ip(GUEST, GATEWAY, 1, &ping); // and nobody takes the answers
+    }
+    let held: usize = lan.g.link.out.iter().map(|f| f.1.len()).sum();
+    assert!(held <= 2 << 20, "{held} bytes held");
+    lan.now += MS;
+    assert!(lan.g.take_frame(lan.now).is_some());
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn abandoned_connections_do_not_pile_up_threads() {
+    let threads = || std::fs::read_dir("/proc/self/task").unwrap().count();
+    let mut lan = Lan::new(true);
+    let before = threads();
+    for i in 0..600u32 {
+        // SYN to an address where nothing answers (TEST-NET-1), and RST at once.
+        for (seq, flags) in [(100u32, 2u8), (101, 4)] {
+            let mut t = Vec::new();
+            t.extend((2000 + i as u16).to_be_bytes());
+            t.extend(9u16.to_be_bytes());
+            t.extend(seq.to_be_bytes());
+            t.extend([0; 4]);
+            t.extend([0x50, flags, 0xff, 0xff, 0, 0, 0, 0]);
+            let sum = checksum(pseudo(GUEST, ip(192, 0, 2, 1), 6, t.len()), &t);
+            t[16..18].copy_from_slice(&sum.to_be_bytes());
+            lan.send_ip(GUEST, ip(192, 0, 2, 1), 6, &t);
+        }
+        if i % 50 == 0 {
+            lan.g.reset(); // a guest can also reset the machine
+        }
+    }
+    let now = threads();
+    assert!(now < before + 100, "{before} threads before, {now} after");
+}
+
+#[test]
+fn malformed_packets_do_no_harm() {
+    let mut seed = 7u64;
+    let mut rnd = |n: usize| {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (seed >> 33) as usize % n
+    };
+    let mut lan = Lan::new(false);
+    let query = [0, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 3, b'n', b'2', b'd', 0, 0, 1, 0, 1];
+    let mut lease = vec![0u8; 240];
+    lease[0] = 1;
+    lease[236..].copy_from_slice(&[0x63, 0x82, 0x53, 0x63]);
+    lease.extend([53, 1, 3, 50, 4, 10, 0, 2, 15, 54, 4, 10, 0, 2, 2, 255]);
+    for _ in 0..200_000 {
+        // Damage a plausible payload, then give it correct checksums so that it gets through.
+        let damage = |b: &mut Vec<u8>, rnd: &mut dyn FnMut(usize) -> usize| {
+            for _ in 0..rnd(4) {
+                let at = rnd(b.len());
+                b[at] = [0, 1, 0xff, 0x80, rnd(256) as u8][rnd(5)];
+            }
+            if rnd(4) == 0 {
+                b.truncate(rnd(b.len() + 1));
+            }
+        };
+        match rnd(4) {
+            0 => {
+                let mut q = query.to_vec();
+                damage(&mut q, &mut rnd);
+                lan.send_udp((GUEST, 1000), (GATEWAY, 53), &q);
+            }
+            1 => {
+                let mut d = lease.clone();
+                damage(&mut d, &mut rnd);
+                lan.send_udp((0, 68), (u32::MAX, 67), &d);
+            }
+            2 => {
+                let mut t = vec![0u8; 20 + 4 * rnd(11) + rnd(40)];
+                t[..4].copy_from_slice(&[4, rnd(3) as u8, 0, 80]);
+                t[4..12].fill_with(|| [0, 0xff, rnd(256) as u8][rnd(3)]);
+                t[12] = (rnd(16) as u8) << 4;
+                t[13] = rnd(64) as u8;
+                t[14..16].fill_with(|| rnd(256) as u8);
+                t[20..].fill_with(|| [0, 1, 2, 4, rnd(256) as u8][rnd(5)]);
+                t[16..18].fill(0);
+                let sum = checksum(pseudo(GUEST, GATEWAY, 6, t.len()), &t);
+                t[16..18].copy_from_slice(&sum.to_be_bytes());
+                lan.send_ip(GUEST, GATEWAY, 6, &t);
+            }
+            _ => {
+                let mut f = MAC.to_vec();
+                f.extend(GMAC);
+                f.extend([8, [0, 6][rnd(2)]]);
+                f.extend((0..rnd(80)).map(|_| rnd(256) as u8));
+                if f.len() > 14 {
+                    f[14] = 0x40 | rnd(16) as u8;
+                }
+                lan.g.receive(lan.now, &f);
+            }
+        }
+        lan.now += rnd(20) as u64 * MS;
+        lan.g.run(lan.now);
+        while let Some(f) = lan.g.take_frame(lan.now) {
+            assert!((14..=1514).contains(&f.len()));
+        }
+        assert!(lan.g.next_event() > lan.now && lan.g.flows.len() <= MAX_FLOWS);
+    }
+}

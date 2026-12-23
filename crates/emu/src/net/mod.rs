@@ -75,7 +75,11 @@ struct Link {
 }
 
 impl Link {
+    /// Dropped if the guest is not taking the ones before, as on any full link.
     fn frame(&mut self, now: u64, dst: [u8; 6], ethertype: u16, payload: &[u8]) {
+        if self.out.len() >= MAX_FRAMES {
+            return;
+        }
         let mut f = Vec::with_capacity(14 + payload.len());
         f.extend(dst);
         f.extend(MAC);
@@ -153,6 +157,8 @@ pub struct Gateway {
 const NEVER: u64 = u64::MAX;
 /// A guest that opens connections without end does not exhaust the host.
 const MAX_FLOWS: usize = 256;
+/// Nor does one that provokes answers and never receives them.
+const MAX_FRAMES: usize = 1024;
 
 impl Gateway {
     /// `nat`: also give access to the host's network (ignored in builds that have none).
