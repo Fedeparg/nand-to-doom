@@ -1536,6 +1536,11 @@ static void gen_param(struct param *p, int oldstyle)
         v = unop(IR_FCONV, IT_F32, v);
     } else {
         v = add_param(itype(t));
+        /* The caller extends narrow arguments to the declared type (not known to
+         * be the case for definitions without a prototype); mem2reg and the
+         * value pass rely on this mark. */
+        if (!oldstyle && mtype(t) >= MT_S8 && mtype(t) <= MT_U16)
+            cur->last->mty = (uint8_t)mtype(t);
     }
     a = slot_addr(sym_slot(s));
     store_mem(&a, 0, mtype(t), v);
