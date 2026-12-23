@@ -33,7 +33,7 @@ helper scripts and Makefiles from 12:02 on, before these notes were written, so 
 **B1. `make demo` as documented gives a demo without Doom.** [docs][source][run]
 The command block never fetched the game; a sentence further down did. The build prints one `SKIP doom` line among many
 and succeeds. *Applied:* `tools/third_party/fetch doomgeneric freedoom` is now in the block, before `make demo`.
-*Request (Makefile):* `mkimage` should end with "Doom: included" or "Doom: NOT included, run …".
+*Fixed since:* `tools/demo/mkimage` ends with "Doom: included" or "Doom: NOT included; run …".
 
 **B2. On a clean checkout `make check` passes while skipping tests.** [source, not run]
 `make -C kernel check` skips its emulator half and `make -C ports/doom check` builds the game but skips its tests when
@@ -63,7 +63,8 @@ systemd user session it cannot work. *Applied:* explained in README and INFRA.
 **B6. In a linked work tree the documented fetch does not reach the demo.** [source]
 `fetch` writes to the tree it runs in; `ports/doom/Makefile:17-18`, `tests/riscv-tests/run`, `tests/doom/run` and the arch-test
 runner read only the main checkout's copy, while the compiler and chip runners look in both. An ordinary clone is not affected.
-*Applied:* INFRA says to fetch in the main checkout. *Request:* let `fetch` write to `${N2D_THIRD_PARTY:-<main checkout>/third_party}`.
+*Fixed since:* `fetch` writes to `${N2D_THIRD_PARTY:-<main checkout>/third_party}`, the directory the builds read. Tried in a linked work tree,
+an ordinary clone, a copy without git, and with the variable set.
 
 ## 3. Misleading or stale
 
@@ -92,7 +93,7 @@ runner read only the main checkout's copy, while the compiler and chip runners l
 - "the lock": there are three slots with memory and CPU limits.
 - THIRD_PARTY did not say which parts the demo needs, nor that a demo image with Doom carries GPL code.
 
-### STATUS.md (requests: it belongs to the orchestrator)
+### STATUS.md (applied later, at the orchestrator's request; line numbers are those of `3f9617c`)
 
 | Line | Says | Contradicted by | Proposed |
 |---|---|---|---|
@@ -119,8 +120,8 @@ status: move them to a separate file.
   `e2e-doom` and `chip-kernel` were not run, so **no current recorded result supports the headline claim** (Doom in the page). Command: `tools/heavy timeout 900 tests/suites/run e2e`, the same for
   `e2e-doom`, `doom`, `emu-web`, `libc-math`, `chip-kernel`, then `tests/suites/report`.
   "Desktop: no suite yet", but `make -C desktop test` and `tests/desktop/` exist. Two suites are marked FAIL (`cc-csmith`, `kernel`); STATUS explains both, in lines 11 and 40.
-- The main checkout's `third_party/` also holds `tinystories` (93 MB), which `fetch` and `docs/THIRD_PARTY.md` on this commit do not know. It seems to
-  belong to the language-model branch: its source, version and licence must be in the table when that merges.
+- The main checkout's `third_party/` also holds `tinystories` (93 MB), which `docs/THIRD_PARTY.md` on this commit does not list. The branch `llm` has the entry
+  (source, commit, checksums, CDLA-Sharing-1.0) and the script that fetches it; nothing to do but merge.
 - `ports/doom/README.md`: the speed table is "at the nominal 50 MHz"; the nominal rate is 100 MHz (decision 17). The advice to
   size the disk by hand predates `tools/demo/mkimage`, which computes it.
 
@@ -131,8 +132,9 @@ status: move them to a separate file.
 - **No architecture overview** beyond the two diagrams: nothing follows one program from `hello.c` to a pixel. A page of that kind
   would help more than any other addition. The contracts are precise but are reference text.
 - `libc/`, `kernel/`, `cc/`, `fs/`, `net/`, `user/`, `desktop/`, `crates/*` have no README; some have `docs/`. Five lines each (what, how to test, where to read) would do.
-- **Rust is not pinned** for users: CI installs 1.100.1, INFRA names it, but there is no `rust-toolchain.toml`. *Request:* add one with the wasm target; then `tools/setup` need not install it.
+- **Rust is not pinned** for users: CI installs 1.100.1, INFRA names it, but there was no `rust-toolchain.toml`. *Fixed since.* On a host that has 1.100.1 without the wasm target the first `cargo` or `tools/setup` downloads it (3.9 s here).
 - `tools/setup` fails after the useful work if `google-chrome` is missing, although Chrome is only for tests [source: `set -e`]. *Request:* make that line optional.
+- `.gitignore` says `third_party/`, which also matches `tools/third_party/`: a new file there would be ignored silently. *Request:* `/third_party/`.
 - `make clean` leaves `target/` and `web/dist/`; say so or remove them.
 - `docs/BRIEF.md` is in Spanish and half of it instructs agents. An English summary of the layer table would be enough.
 - Before the repository is ever made public: BRIEF, STATUS and DECISIONS name people, hosts and quotas.
