@@ -9,7 +9,7 @@ import sys
 
 import harness
 
-FLAGSETS = ["-O0", "-O1", "-O2", "-O2 -regs=2", "-O1 -regs=3"]
+FLAGSETS = os.environ.get("DIFF_FLAGS", "-O0;-O1;-O2;-O2 -regs=2;-O1 -regs=3").split(";")
 args = sys.argv[1:]
 ref = "--ref" in args
 files = [a for a in args if not a.startswith("-")]
@@ -17,7 +17,7 @@ tests = [{"name": os.path.basename(f)[:-2], "srcs": [os.path.abspath(f)], "timeo
 outs = {}
 for k, fl in enumerate(FLAGSETS):
     harness.CFLAGS = fl.split()
-    outs[fl] = harness.run_tests("diff", tests, reference=ref and k == 0)
+    outs[fl] = harness.run_tests(os.environ.get("DIFF_SUITE", "diff"), tests, reference=ref and k == 0)
 bad = 0
 for t in tests:
     n = t["name"]
