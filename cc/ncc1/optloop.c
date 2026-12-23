@@ -673,8 +673,11 @@ static int reads(struct ins *i, int v)
  * x2 == k + c instead of x == k at the end. */
 static void settle(struct ins *phi, struct ins *d, struct block *b)
 {
-    struct ins *t = b->last, *c = t->op == IR_BR ? du.def[t->a] : NULL, *i, *lastx = NULL;
+    struct ins *t = b->last, *c, *i, *lastx = NULL;
     uint32_t k, n;
+
+    /* the condition may be a comparison made below for another phi of this block */
+    c = t->op == IR_BR && t->a < du.cap ? du.def[t->a] : NULL;
 
     if (t->op == IR_BR && t->a == phi->dst && d->op == IR_ADD && constant(d->b, &k)) {
         t->a = emit(b, t, IR_NE, d->dst, emit_const(k));       /* x != 0 */
