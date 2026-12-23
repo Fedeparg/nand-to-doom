@@ -34,7 +34,7 @@ fragments: TCP keeps to the MSS, UDP answers `EMSGSIZE` over 1472 bytes, and of 
 | time | 60 s from the first to arrive; the others do not extend it | dropped; ICMP Time Exceeded (code 1) to the sender if fragment zero is here |
 
 - Memory is charged at the length of each packet plus 64 bytes. A kernel block may be up to twice that, so 384 KiB is
-  the most that can be taken, and a block of 64 KiB while a datagram is delivered. The table (1280 bytes) comes with the first
+  the most that can be taken, and two blocks of 64 KiB while a datagram is delivered (the whole, and its copy in a socket's queue). The table (1280 bytes) comes with the first
   fragment. A datagram for which there is no memory is lost, and nothing else is.
 - **Overlaps**: an exact copy of a fragment (same place, length, More Fragments bit and data) is ignored. Anything else that
   overlaps, a second end, or data beyond the end loses the whole datagram (RFC 5722, 8200 4.5), without an answer; its slot stays
