@@ -810,11 +810,12 @@ class Client:
     """A program that speaks the protocol of the server by hand (desktop/lib/wmproto.h)"""
     CREATE, BUFFER, DAMAGE, TITLE, DESTROY, CLIP_SET, CLIP_GET, TAKEOVER, DESCRIBE, COMMAND = range(1, 11)
 
-    def __init__(self, d):
-        self.d, self.sent = d, 0
+    def __init__(self, d, listen=True):
+        self.d, self.sent, self.got = d, 0, []
         self.s = socket.socket(socket.AF_UNIX)
         self.s.connect(d.dir + "/wm")
-        self.s.settimeout(10)
+        if listen:
+            threading.Thread(target=self.listen, daemon=True).start()
 
     def send(self, type, win=0, a=0, b=0, c=0, d=0, e=0, payload=b""):
         self.s.sendall(struct.pack("<8i", type, win, a, b, c, d, e, len(payload)) + payload)
@@ -830,17 +831,17 @@ class Client:
         self.send(self.CREATE, win, w, h, payload=title.encode(), **more)
         return self.d.see("window", title)
 
-    def read(self):
-        def exactly(n):
-            data = b""
-            while len(data) < n:
-                more = self.s.recv(n - len(data))
-                if not more:
-                    raise Failure("the server has closed the connection")
-                data += more
-            return data
-        m = struct.unpack("<8i", exactly(32))
-        return m, exactly(m[7])
+    def listen(self):
+        """Keeps what the server says in got, and answers it when it asks what is in the windows"""
+        with self.s.makefile("rb") as f:
+            while len(head := f.read(32)) == 32:
+                m = struct.unpack("<8i", head)
+                self.got.append((m, f.read(m[7])))
+                if m[0] == 8:                               # S_DESCRIBE
+                    self.send(self.DESCRIBE, m[1], m[2])
+
+    def wait(self, type):
+        self.d.wait(lambda: any(m[0] == type for m, _ in self.got), f"message {type}")
 
 
 @desktop()
@@ -848,7 +849,7 @@ def greedy_client(d, tmp):
     """A program asks for the clipboard a thousand times and never reads: it is cut off, not served."""
     def memory():
         return int(re.search(r"VmHWM:\s*(\d+)", open(f"/proc/{d.server.pid}/status").read()).group(1)) // 1024
-    c = Client(d)
+    c = Client(d, listen=False)
     c.send(c.CLIP_SET, payload=b"x" * (1 << 20))
     d.dump()
     before = memory()
@@ -877,7 +878,7 @@ def nonsense_windows(d, tmp):
     d.screen()
     # (that a buffer is smaller than it is said to be, our kernel notices in mmap; Linux does not)
     for size in (0, 0), (-1, 1), (5000, 1), (big, big):
-        bad = Client(d)
+        bad = Client(d, listen=False)
         bad.buffer(100)
         bad.send(c.CREATE, 1, *size)
         try:
@@ -886,6 +887,32 @@ def nonsense_windows(d, tmp):
             pass
         bad.s.close()
     equal([i.text for i in d.dump().all("window")], ["Odd"], "windows")
+
+
+@desktop()
+def keys_during_takeover(d, tmp):
+    """Keys and buttons let go while another program has the screen are not held for ever."""
+    c = Client(d)
+    w = c.window(1, 200, 100, "Keys")
+    other = Client(d)
+    d.move(w.x + 20, w.y + 20)
+    d.button(1)
+    d.events(1 << 24 | 0x28, 1 << 24 | 0xe1)                # Enter and Shift go down, as in a menu
+    d.dump()
+    other.send(other.TAKEOVER)
+    other.wait(7)
+    d.events(2 << 24 | 0x28, 2 << 24 | 0xe1, 4 << 24)       # and up, for the other program
+    other.s.shutdown(socket.SHUT_RDWR)
+    d.see("window", "Keys")
+    d.key("enter")
+    d.key("a")
+    d.dump()
+    c.send(c.CLIP_GET)                                      # its answer is the last to come
+    c.wait(6)
+    got = [m for m, _ in c.got]
+    keys = [(m[2], m[3], m[5]) for m in got if m[0] == 1]
+    equal(keys[-4:], [(0x28, 10, 1), (0x28, 10, 0), (4, ord("a"), 1), (4, ord("a"), 0)], "keys afterwards")
+    equal([m[4] for m in got if m[0] == 2 and m[4] in (1, 2)], [1, 2], "the button")
 
 
 def main():

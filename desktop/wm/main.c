@@ -394,6 +394,18 @@ static void message(struct client *cl, const struct wmsg *m, char *payload)
     }
 }
 
+static void button(int n, int down);
+static unsigned char held[256];         /* keys */
+
+/* Another program has had the input devices: what was held down then may have been let go. */
+static void let_go(void)
+{
+    int i;
+    for (i = 0; i < 3; i++) if (grab.buttons >> i & 1) button(i, 0);
+    memset(held, 0, sizeof held);
+    keymap.mods = 0;
+}
+
 static void client_free(struct client *cl)
 {
     int i;
@@ -406,7 +418,7 @@ static void client_free(struct client *cl)
     if (owner == cl) {                  /* the screen is ours again */
         owner = NULL;
         dev_retake();
-        keymap.mods = 0;
+        let_go();
         damage(rect_make(0, 0, screen.w, screen.h));
     }
     if (dump.to == cl) dump.to = NULL;
@@ -566,7 +578,6 @@ static void next_window(void)
 
 static void key(int usage, int down)
 {
-    static unsigned char held[256];
     unsigned c = keymap_key(&keymap, usage, down);
     int mods = keymap.mods;
 
