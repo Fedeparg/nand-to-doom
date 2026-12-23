@@ -290,14 +290,17 @@ did not:
 
 ## Generators and probes
 
-Kept in `cc/tests/gen/` (not part of `check`; each prints one self-contained program for `run-diff`):
+Kept in `cc/tests/gen/`, next to the first review's generators (which I had not seen when writing these; see the
+last section). `run-gen` picks them up like the others, so `make -C cc test` runs them, validated on the host
+under ASan/UBSan first:
 
 - `rv2_expr.py SEED`: random expressions over `signed/unsigned char`, `short`, `int`, `long long` without
   undefined behaviour (shift counts masked, divisors forced non-zero, no signed overflow), each evaluated on
   values read from volatile objects and again on the same values as constants; a `MISMATCH` line appears when
   run time and folding disagree.
 - `rv2_mem.py SEED`: random loads and stores of three sizes into six objects that may coincide (see "Value
-  numbering" above).
+  numbering" above). What it adds to `genmem.py`: accesses of different widths that overlap partly, through
+  unions.
 
 Run: seeds 0–62 (expressions) and 0–63 (memory) before the fixes, 100–124 of each after them, at `-O0` against
 `-O1`, `-O2`, `-O2 -regs=3`: no difference, no mismatch. Neither generator found any of the four findings: those
@@ -311,21 +314,82 @@ narrow, aggregate and K&R parameters; type punning and escaping addresses; funct
 
 ## Checks run on the final tree
 
+After merging `main` (bbdb973, which brought the first review's second batch) and rebuilding:
+
     NCC_TOOLCHAIN=n2d N2D_EMU=<n2d-emu> NCC1_FLAGS=<flags> cc/tests/run-regress
-        flags "", -O1, -O2, "-O2 -regs=2", -regs=2: 22 passed, 0 failed, each
+        flags "", -O1, -O2, "-O2 -regs=2", -regs=2: 24 passed, 0 failed, each
     NCC_TOOLCHAIN=n2d N2D_EMU=<n2d-emu> [NCC1_FLAGS=-O2] cc/tests/run-selfhost --quick
         5 files identical, 0 differ (default flags and -O2)
+    NCC_TOOLCHAIN=n2d N2D_EMU=<n2d-emu> cc/tests/run-gen --validate 6 100 rv2_expr rv2_mem
+        12 programs clean on the host under ASan/UBSan, 0 mismatches at five flag sets
 
-Before the fixes, with the compiler of `main`: `rv2-tail-save` fails at -O1 and -O2 (`got '1515870810 0' want
-'5 0'`), `rv2-iv-exit` at -O2 (`run rc=-11`). Both `.expect` files come from the RISC-V GCC (`--update`).
+Before the fixes, with the compiler of `main` at b32b3ba: `rv2-tail-save` fails at -O1 and -O2 (`got
+'1515870810 0' want '5 0'`), `rv2-iv-exit` at -O2 (`run rc=-11`). Both `.expect` files come from the RISC-V GCC
+(`--update`).
 
 Not run, for lack of CPU: `make -C cc check` as a whole (run-abi, run-errors, the GNU-binutils variants),
-c-testsuite, c-torture, Csmith, the full self-host, the benchmarks. Each of the four changes can only stop a
-transformation from happening, so none can introduce wrong code of its own, but their cost on PERF.md was not
-measured (expected to be nil: the shapes they refuse are rare, and the regress output of the other cases is
-unchanged).
+c-testsuite, c-torture, Csmith, the full self-host, the other generators, the benchmarks. Each of the three
+changes left on this branch (all in `optloop.c`) can only stop a transformation from happening, so none can
+introduce wrong code of its own, but their cost on PERF.md was not measured (expected to be nil: the shapes they
+refuse are rare, and the quick self-host output has the same number of lines as before).
 
 ## Not covered
 
 Floating-point folding beyond what the regress suite and `unit/fptest` already do; `_Complex`; VLAs and
 `alloca` under optimisation (only read); bit-field code generation beyond one probe; the front end and irgen.
+
+## Overlap with the first review
+
+Read only after everything above was committed (2f7f887): `docs/reviews/compiler.md` as on `main` at bbdb973, its
+commits, regress cases (`rv-*.c`) and generators. It had grown to eight findings while this review ran, and its
+second batch was merged into `main` in the meantime.
+
+**What both found**
+
+- *Tail call across a saved register*: its finding 4 (a3a7e3a, `rv-tail-saved.c`), finding 1 here (c8beecb,
+  `rv2-tail-save.c`). Found independently within the same hour, and fixed with the same function under the same
+  name. On merging `main` I kept `main`'s version of `post.c`; this branch no longer changes that file.
+  `rv2-tail-save.c` stays as a second, smaller case for the same bug; `rv-tail-saved.c` covers more shapes
+  (pointers, structs, a loop), so mine adds little beyond having been written without knowledge of the other.
+- *Later calls losing their saves*: what I described as the second effect of finding 1 is the mechanism of its
+  finding 3 (7c31a10: `emit.c` now skips the entries of calls that are gone). I saw the mechanism but not its
+  other trigger, a call removed as unreachable after allocation: I read `unreachable()` and judged it sound on
+  its own, without asking what else still refers to the removed instructions. That is a miss of this review.
+- The follow-up diff: both read it whole, neither found anything in it.
+- The same list of assumptions the optimiser exploits (wrap-around arithmetic, the `<=` and scale rules of
+  `ivs`, identity-only aliasing, narrow arguments extended by the caller, shift counts).
+
+**What only this review found**
+
+- Finding 2 (ordered loop test that some iterations skip). The first review read `optloop.c` in full, ran 900
+  `genloop` programs and lists induction variables as sound; `genloop` has `break`/`continue` under data
+  conditions, but the counter's own ordered test always runs every iteration.
+- Finding 3 (load hoisted out of a loop that may not reach it). The first review states the rule as the code
+  should have had it ("every path through the body reaches it") and records only the reordering against earlier
+  volatile accesses as an exploited assumption; the code let through paths that go around the load, or wait
+  beside it, without leaving the loop. No terminating program can show this, so no generator would.
+- Finding 4 (`settle()` reading beyond the table). The first review ran ncc1 under ASan+UBSan over 1770 files
+  and with perturbed allocators without a report. Neither can see this: the tables are consecutive pieces of
+  one arena chunk, so the read stays inside a live `malloc` block and returns a valid pointer of the wrong kind.
+  An arena with red zones between allocations (a debug build of `arena_alloc`) would have.
+- The passes the first review lists as not read (out-of-ssa, `optinline.c`, `opt64.c`, `optbase.c`, `legal.c`,
+  `isel.c`, the colouring half of `regalloc.c`) were read here; no finding in them.
+- The `clear()` suspicion.
+
+**What only the first review found**
+
+- Its 1 (escape analysis in one pass, a6981c0) and 2 (any parameter taken as extended, bfc3880) were fixed
+  before the tree I reviewed, so I read and tested the fixed code and could not have found them. For 1 I
+  checked that two rounds are enough: a base only propagates through `add`/`sub`/`copy`, whose operands are
+  defined earlier in reverse postorder, and a phi never gets a base (it makes the slot escape), so the first
+  round completes `slot_base` and the second sees every escape.
+- Its 3 (saves of a removed call), as said above.
+- Its 5 to 8 (nesting depth in the front end, compile time of deep loop nests, complex division, `setjmp`
+  recognised by name only) are outside what I looked at; 8 qualifies my "`setjmp` functions keep variables in
+  memory": true only for calls spelled `setjmp`.
+- Generators validated on the host under sanitizers and scored by seeded bugs, a fuzzed front end, a
+  determinism check, the audit of the c-torture exclusions. Mine had no mutation score.
+
+**What neither did**: c-torture, Csmith, c-testsuite, `run-abi` and the full self-host on the final tree (the
+queue was saturated for both); mutants in the back end; a generator for loops whose exit test is conditional or
+for loops that are meant not to end.
