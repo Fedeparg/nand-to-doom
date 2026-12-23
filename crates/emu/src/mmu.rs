@@ -255,7 +255,8 @@ impl Machine {
             if pte & 0xa != 0 {
                 break pte;
             }
-            if level == 0 {
+            // Not a leaf: D, A and U are reserved there.
+            if level == 0 || pte & 0xd0 != 0 {
                 return fault;
             }
             table = (pte as u64 >> 10) << 12;

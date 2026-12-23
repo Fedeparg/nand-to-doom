@@ -442,6 +442,18 @@ fn sfence_makes_pte_changes_visible() {
 }
 
 #[test]
+fn reserved_bits_in_a_page_table_pointer_fault() {
+    // Privileged spec 4.3.1: D, A and U are reserved in non-leaf PTEs; 4.3.2 step 3: page fault.
+    for (bits, cause) in [(0, 9), (0x320, 9), (0x10, 13), (0x40, 13), (0x80, 13)] {
+        let mut a = asm();
+        a.poke(RAM + ROOT + (0x4000_0000 >> 22) * 4, pte(RAM + LEAF, V | bits));
+        a.ops(&[SFENCE, lw(16, 0, T0), ECALL]);
+        let m = paged(&[(0x2000, V | R | AD)], 0, &a.0);
+        assert_eq!(m.reg(A0), cause, "bits {bits:#x}");
+    }
+}
+
+#[test]
 fn mprv_uses_the_previous_mode() {
     let mut a = asm();
     a.csr(0x305, RAM + HANDLER).csr(0x180, 1 << 31 | (RAM + ROOT) >> 12).li(T0, 0x4000_0000);
