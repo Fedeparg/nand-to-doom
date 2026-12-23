@@ -70,6 +70,12 @@ void fatal_at(loc_t loc, const char *fmt, ...);
 void warn_at(loc_t loc, const char *fmt, ...);
 void fatal(const char *fmt, ...);
 void ice(const char *what);     /* internal compiler error */
+/* Around every recursion that follows the nesting of the input: beyond MAX_NESTING levels
+ * the input is refused, before the stack overflows. */
+#define MAX_NESTING 5000
+extern int nest_depth;
+void nest_in(loc_t loc);
+#define nest_out() ((void)nest_depth--)
 
 /* ---- lex.c ------------------------------------------------------------ */
 

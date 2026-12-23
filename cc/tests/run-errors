@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Diagnostics: errors/sem.c lists the errors expected on each line; every line of
-errors/syntax.txt is an invalid program that must be refused with a message, not a crash.
---fuzz N additionally compiles N randomly damaged copies of the regression tests."""
+errors/syntax.txt is an invalid program that must be refused with a message, not a crash;
+input nested deeper than the compiler follows is refused the same way (and a little
+below the limit it is compiled).
+--fuzz N additionally compiles N randomly damaged copies of the regression tests.
+With a sanitised compiler (NCC_BIN) a sanitizer report counts as a crash."""
 import glob
 import os
 import random
@@ -23,7 +26,10 @@ def compile_text(text, *flags):
         f.write(text)
     r = subprocess.run([NCC1, *flags, "-o", os.path.join(work, "t.s"), p], stdout=subprocess.PIPE,
                        stderr=subprocess.STDOUT, timeout=20)
-    return r.returncode, r.stdout.decode("latin-1")
+    out = r.stdout.decode("latin-1")
+    if "AddressSanitizer" in out or "runtime error:" in out:    # these exit with 1 as a diagnostic does
+        return 99, out
+    return r.returncode, out
 
 
 def fail(what, why):
@@ -56,6 +62,54 @@ for i, line in enumerate(open(os.path.join(HERE, "errors/syntax.txt"))):
     if rc != 1 or "error:" not in out or "internal" in out:
         fail(f"syntax.txt:{i + 1} {line.strip()}", f"rc={rc} {out.strip()}")
 
+
+def deep(kind, n):
+    return {
+        "parentheses": b"int x = " + b"(" * n + b"1" + b")" * n + b";",
+        "blocks": b"int f(void) {" + b"{" * n + b"}" * n + b" return 0; }",
+        "unary operators": b"int f(int *p) { return " + b"*&" * n + b"*p; }",
+        "calls": b"int f(int x) { return " + b"f(" * n + b"1" + b")" * n + b"; }",
+        "records": b"struct s {" + b"struct {" * n + b"int x;" + b"};" * n + b"};",
+        "if": b"int f(int x) { " + b"if (x) " * n + b"return 1; return 0; }",
+        "else if": b"int f(int x) { " + b"if (x == 1) return 1; else " * n + b"return 0; }",
+        "loops": b"int f(int x) { " + b"while (x) " * n + b"x--; return 0; }",
+        "conditionals": b"int f(int y) { return " + b"y ? " * n + b"2" + b" : 3" * n + b"; }",
+        "conditionals to the right": b"int f(int y) { return " + b"y ? 2 : " * n + b"3; }",
+        "assignments": b"int f(int y) { int x; " + b"x = " * n + b"y; return x; }",
+        "declarators": b"int " + b"(" * n + b"x" + b")" * n + b";",
+        "function pointers": b"int " + b"(*" * n + b"x" + b")(void)" * n + b";",
+        "parameters": b"int f(" + b"int g(" * n + b"int" + b")" * n + b");",
+        "initializers": b"struct s { int x; } a = " + b"{" * n + b"1" + b"}" * n + b";",
+        "casts": b"int f(int y) { return " + b"(int)" * n + b"y; }",
+        "sizeof": b"int x = " + b"sizeof(int[" * n + b"1" + b"])" * n + b";",
+        "a sum": b"int f(int y) { return 1" + b" + y" * n + b"; }",
+        "a sum of sums": b"int f(int y) { return " + b"(" * 50 + b"1" + (b" + y" * (n // 50) + b")") * 50 + b"; }",
+        "commas": b"int f(int y) { return (y" + b", y" * n + b"); }",
+        "logical": b"int f(int y) { return y" + b" && y" * n + b"; }",
+        "members": b"struct t { struct t *p; int v; }; int f(struct t *q) { return q" + b"->p" * n + b"->v; }",
+        "subscripts": b"int f(int *****p) { return " + b"(int)" + b"p[0][0][0][0][0]" + b" + p[0][0][0][0][0]" * n + b"; }",
+    }[kind]
+
+
+# far beyond any stack: refused with a message (or compiled, where nothing recurses); never a crash
+for kind in ("parentheses blocks,unary operators,calls,records,if,else if,conditionals,conditionals to the right,assignments,"
+             "declarators,function pointers,parameters,initializers,casts,sizeof,a sum,a sum of sums,commas,logical,members,"
+             "subscripts").replace("parentheses ", "parentheses,").split(","):
+    n += 1
+    try:
+        rc, out = compile_text(deep(kind, 200000), "-w")
+    except subprocess.TimeoutExpired:
+        rc, out = 124, "timeout"
+    if rc not in (0, 1) or (rc == 1 and "error:" not in out) or "internal" in out:
+        fail(f"deeply nested {kind}", f"rc={rc} {out[-200:].strip()}")
+# what C99 5.2.4.1 asks for, and ten times that
+for kind, depth in (("parentheses", 63), ("blocks", 127), ("parentheses", 630), ("blocks", 1270), ("if", 1270), ("calls", 630),
+                    ("a sum", 4000), ("else if", 4000), ("records", 630), ("declarators", 630), ("assignments", 630)):
+    n += 1
+    rc, out = compile_text(deep(kind, depth), "-w")
+    if rc != 0:
+        fail(f"{depth} nested {kind}", f"rc={rc} {out[-200:].strip()}")
+
 if "--fuzz" in sys.argv:
     count = int(sys.argv[sys.argv.index("--fuzz") + 1])
     rnd = random.Random(int(os.environ.get("SEED", "1")))
@@ -82,7 +136,7 @@ if "--fuzz" in sys.argv:
             rc, out = compile_text(text, "-w", "-verify-ir")
         except subprocess.TimeoutExpired:
             rc, out = 124, "timeout"
-        if rc not in (0, 1) or "internal" in out:
+        if rc not in (0, 1) or "internal" in out:      # 99: a sanitizer report
             keep = os.path.join(work, f"crash{k}.i")
             open(keep, "wb").write(text)
             fail(f"fuzz {keep}", f"rc={rc} {out[-200:]}")
