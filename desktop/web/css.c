@@ -710,17 +710,16 @@ static int fits(const struct node *n, const struct simple *p)
     return 1;
 }
 
+/* 1: yes. 0: no, but the same part may match further up. -1: no, and none further up can, because
+ * the parts before it ran out of ancestors; without this difference every combination would be tried. */
 static int matches(const struct node *n, const struct rule *r, int part)
 {
-    char relation;
+    int k = 0;
     if (!fits(n, &r->part[part])) return 0;
     if (!part) return 1;
-    relation = r->part[part].relation;
-    for (n = n->parent; n; n = n->parent) {
-        if (matches(n, r, part - 1)) return 1;
-        if (relation == '>') return 0;
-    }
-    return 0;
+    if (r->part[part].relation == '>') return n->parent ? matches(n->parent, r, part - 1) : -1;
+    for (n = n->parent; n && !k; n = n->parent) k = matches(n, r, part - 1);
+    return k ? k : -1;
 }
 
 #define MAX_MATCH 128
@@ -729,7 +728,7 @@ static int collect(const struct node *n, struct rule *r, const struct rule **out
 {
     for (; r; r = r->next) {
         int i;
-        if (count == MAX_MATCH || !matches(n, r, r->n - 1)) continue;
+        if (count == MAX_MATCH || matches(n, r, r->n - 1) <= 0) continue;
         for (i = count++; i > 0 && (out[i - 1]->weight > r->weight || (out[i - 1]->weight == r->weight && out[i - 1]->order > r->order)); i--)
             out[i] = out[i - 1];
         out[i] = r;

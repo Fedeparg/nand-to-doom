@@ -230,6 +230,15 @@ def layout(tmp, html, width=600, timeout=100):
 
 
 @test
+def nested_selectors(tmp):
+    """The parts of a selector are not tried against the ancestors in every combination."""
+    style = "<style>.q div div div div div { color: red } .r > div div > b div i { color: #00ff00 }</style>"
+    layout(tmp, style + "<div>" * 190 + "a", timeout=10)
+    text = layout(tmp, style + "<div class=r><div><p><div><b><b><div><i>in</i></div></b></b></div><i>out</i>", timeout=10)
+    assert re.search('#00ff00 .*"in"', text) and re.search('#1c1f22 .*"out"', text), text
+
+
+@test
 def colour_with_nul(tmp):
     layout(tmp, b"<style>p { color: red\0" + b"x" * 300 + b"}</style><p>a")
 
