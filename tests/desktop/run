@@ -26,8 +26,9 @@ EMU = os.environ.get("N2D_EMU", os.path.join(HERE, "../../target/release/n2d-emu
 SHOTS = os.path.join(BUILD, "desktop-shots")
 HZ = 50_000_000
 SECOND = HZ
-LIMIT = 240             # seconds of the machine's time; no run may be longer
-CONF = "size 1024 768\nlayout us\nmenu Terminal = terminal\nmenu Text editor = editor\nmenu Web browser = browser\nmenu Files = files\n"
+LIMIT = 400             # seconds of the machine's time; no run may be longer
+CONF = ("size 1024 768\nlayout us\nmenu Terminal = terminal\nmenu Text editor = editor\nmenu Web browser = browser\n"
+        "menu Files = files\nmenu Doom = takeover doom\n")
 
 
 class Machine(Input):
@@ -36,11 +37,12 @@ class Machine(Input):
         self.t = 0
         self.commands = 0
         tree = work + "/tree"
-        shutil.copytree(BUILD + "/target/root", tree, symlinks=True, ignore=shutil.ignore_patterns("doom*"))
+        shutil.copytree(BUILD + "/target/root", tree, symlinks=True)
+        self.doom = os.path.exists(tree + "/bin/doom")
         open(tree + "/etc/desktop.conf", "w").write(CONF)
         open(tree + "/etc/start-desktop", "w").close()
         self.disk = work + "/disk.img"
-        subprocess.run([f"{BUILD}/host/bin/mkdisk", "-k", f"{BUILD}/target/kernel.elf", "-s", "24", "-o", self.disk], check=True)
+        subprocess.run([f"{BUILD}/host/bin/mkdisk", "-k", f"{BUILD}/target/kernel.elf", "-s", "80" if self.doom else "24", "-o", self.disk], check=True)
         subprocess.run([f"{BUILD}/fs/bin/mkfs.n2fs", "-d", tree, self.disk], check=True, stdout=subprocess.DEVNULL)
 
     def line(self, text, gap):
@@ -87,6 +89,13 @@ class Machine(Input):
         self.x, self.y = d.pointer
         return d
 
+    def frames(self, what):
+        """Prints how long the server took for each repaint since the last time"""
+        v = dict(zip(*[iter(self.shell("wmctl stats").split())] * 2))
+        n = int(v["frames"]) or 1
+        print(f"     {what}: {n} frames of {int(v['pixels']) // n} pixels, {int(v['total_us']) / n / 1000:.2f} ms each, "
+              f"at most {int(v['max_us']) / 1000:.2f} ms at {HZ // 1000000} MHz")
+
     def see(self, kind, text=None, seconds=1.0):
         self.later(seconds)
         return self.dump().find(kind, text)
@@ -124,12 +133,15 @@ def steps(m):
     golden("desktop", screen, 0, 568, 600, 200)
     yield "boot to the desktop"
 
+    m.frames("the first screen")
     m.click(d.find("button", "N2D"))
     m.click(m.see("menu", "Terminal"))
     m.see("line", re.compile(r"[$#]$"), 3)
+    m.frames("opening a menu and a window")
     m.type("echo Hello, $((6 * 7)) >/tmp/hello; cat /tmp/hello\n")
     w = m.see("line", "Hello, 42", 2).window
     m.shot("2-terminal")
+    m.frames("typing in the terminal")
     equal(m.shell("cat /tmp/hello"), "Hello, 42\n", "the file as the console sees it")
     yield "terminal: a command"
 
@@ -148,7 +160,9 @@ def steps(m):
     m.click(d.find("button", "N2D"))
     m.click(m.see("menu", "Text editor"))
     m.see("window", re.compile("Editor"), 3)
-    m.type("#include <stdio.h>\n\nint main(void)\n{\n    puts(\"Hello\"); /* written here */\n}\n")
+    m.type("#include <stdio.h>\n\nint main(void)\n{\n    puts(\"Hello\"); /* written here */\n")
+    m.key("backspace")                                      # the indentation
+    m.type("}\n")
     m.key("ctrl+s")
     m.see("question", None, 2)
     m.type("/tmp/hello.c\n")
@@ -170,6 +184,15 @@ def steps(m):
     screen = m.shot("4-browser")
     p = m.dump().find("page")
     golden("browser", screen, p.x, p.y, 600, 400)
+    m.move(*p.centre())
+    m.frames("the browser")
+    for _ in range(4):
+        m.wheel(-1)
+        m.later(0.2)
+    for _ in range(4):
+        m.wheel(1)
+        m.later(0.2)
+    m.frames("scrolling a page")
     m.click(m.dump().find("link", "a relative link"))
     m.see("page", "http://www.n2d/machine.html", 5)
     m.shot("5-browser-link")
@@ -192,14 +215,39 @@ def steps(m):
     m.see("row", "motd", 3)
     m.shot("6-files")
     w = m.dump().find("window")
-    m.drag(w.x + 100, w.y - 10, w.x + 220, w.y + 60)
+    m.frames("the file manager")
+    m.move(w.x + 100, w.y - 10)
+    m.button(1)
+    for i in range(1, 21):
+        m.move(w.x + 100 + 6 * i, w.y - 10 + 7 * i // 2)
+        m.later(0.05)
+    m.button(0)
     m.later(1)
+    m.frames("moving a window")
     moved = m.dump().find("window")
     equal((moved.x, moved.y), (w.x + 120, w.y + 70), "place of the moved window")
     m.shot("7-windows")
     yield "file manager; moving a window"
 
-    print("     " + m.shell("wmctl stats").strip().replace("\n", "\n     "))
+    if m.doom:                  # make -C ports/doom install
+        m.click(d.find("button", "N2D"))
+        m.click(m.see("menu", "Doom"))
+        m.later(20)
+        m.boot()
+        w, h, rgb = m.shot("8-doom")
+        if (w, h) == (1024, 768) and rgb[(750 * w + 10) * 3:][:3] == screen[2][(750 * w + 10) * 3:][:3]:
+            raise Failure("the panel is still there")
+        m.key("f10")
+        m.later(1)
+        m.type("y")
+        m.later(4)
+        equal(m.dump().find("window").text, "Files", "the window on top after Doom")
+        w, h, rgb = m.shot("9-after-doom")
+        equal((w, h, rgb[(750 * w + 10) * 3:][:3]), (1024, 768, screen[2][(750 * w + 10) * 3:][:3]), "the panel after Doom")
+        yield "Doom, and back"
+    else:
+        print("skip Doom: not in the staging tree (make -C ports/doom install)")
+
     m.shell("wmctl quit", 3)
     equal(m.shell("ls /dev/fb0; echo alive"), "/dev/fb0\nalive\n", "the console after the desktop")
     yield "the end of the desktop"
