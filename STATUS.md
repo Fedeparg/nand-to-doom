@@ -15,6 +15,7 @@ Updated by the orchestrator at every merge. A new session must be able to contin
 - Own libm (`libc/math`, all C99 real functions except erf/gamma/fma; ≤ 1 ulp on sampled exact judge; table in `libc/math/ACCURACY.md`): `tools/heavy timeout 300 make -C libc/math check`. Link order: `libm.a libc.a librt.a`.
 - Own TCP/IP stack n2net + kernel sockets + emulator virtual gateway (10.0.2.2: DHCP, DNS, built-in HTTP, NAT to host only for ports named with `--net-host PORT,...`, LAN with `--net-lan`): `make -C net check`; `tools/heavy timeout 590 make -C net test` (ASan, Linux TAP interop 37/37); in-system `nettest` inside `make -C kernel test`.
 - Kernel independently reviewed (`docs/reviews/kernel.md`: 0 critical/high, 4 medium + 8 low fixed with tests; in-system syscall fuzzer in `make -C kernel check/test`).
+- ncc optimiser merged (`cc/docs/PERF.md`): at -O2, 1.03x GCC -O2 retired instructions (geomean of 9 benchmarks), Doom demo3 1.68 M instr/frame vs GCC 1.74; c-torture 1593/0 (131 excluded) and Csmith 0 failures at -O1/-O2 (team-reported).
 - Demo image boots the real userland (`build/target/root`) and carries `/usr/src`; syscalls linkat/fchmodat/utimensat/statfs/procinfo added (decision 20); `make -C user test`: 116 host, 130 target, 24 console.
 - Toolchain + libc independently reviewed (`docs/reviews/toolchain-libc.md`; `make -C cc/cpp test` 0 failed after the fixes).
 - Emulator independently reviewed (`docs/reviews/emulator.md`): random-program differential against QEMU, 401 equal / 0 different: `tools/heavy timeout 600 tests/emu-diff/run 1 400`.
