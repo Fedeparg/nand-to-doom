@@ -29,7 +29,7 @@ NCCFLAGS ?= -O2
 SYSROOT := $(TOP)/build/target/lib
 WEIGHTS := weights/stories.f16
 .DEFAULT_GOAL := all
-.PHONY: all host target install check test weights clean
+.PHONY: vocab weights-gpu weights-gpu-get all host target install check test weights clean
 
 W := -std=c99 -pedantic -Wall -Wextra -Werror -funsigned-char -D_POSIX_C_SOURCE=200809L
 SAN := -fsanitize=address,undefined -fno-sanitize-recover=all
@@ -97,9 +97,22 @@ VOCAB_SIZE := 2048
 MODEL := -V $(VOCAB_SIZE) -d 128 -L 6 -H 4 -F 384 -T 256
 HYPER := -B 32 -steps 6000 -warmup 300 -lr 2e-3 -wd 0.1 -seed 1 -threads 2
 TRAIN_BUDGET ?= 1380
-weights: $(B)/bpe $(B)/encode $(B)/train
+# The committed weights come from the GPU (docs/LLM.md §4b, DECISIONS.md #21):
+#   make vocab; tools/llm/nas-train setup; make weights-gpu   (queues the run, ~15 min)
+#   make weights-gpu-get                                       (when it is done)
+GPU_RUN := m160
+GPU_ARGS := --d 160 --L 6 --H 5 --F 448 --T 256 --B 64 --steps 30000 --warmup 500 --lr 2e-3 --wd 0.1 --seed 1
+vocab: $(B)/bpe
 	$(TOP)/tools/llm/fetch
 	test -f $(B)/vocab.bin || $(B)/bpe -v $(VOCAB_SIZE) -o $(B)/vocab.bin $(CORPUS)/train.txt
+weights-gpu:
+	$(TOP)/tools/llm/nas-train launch $(GPU_RUN) $(GPU_ARGS)
+weights-gpu-get:
+	$(TOP)/tools/llm/nas-train get $(GPU_RUN)
+	cp $(B)/gpu/$(GPU_RUN)/model.f16 $(WEIGHTS)
+# The same architecture family with the C reference trainer on the CPU (slow:
+# 2 threads give ~5,000 tokens/s; run it in tools/heavy chunks until it says done)
+weights: vocab $(B)/encode $(B)/train
 	test -f $(B)/train.tok || $(B)/encode $(B)/vocab.bin $(CORPUS)/train.txt $(B)/train.tok
 	test -f $(B)/valid.tok || $(B)/encode $(B)/vocab.bin $(CORPUS)/valid.txt $(B)/valid.tok
 	$(B)/train -ckpt $(B)/stories.ckpt -data $(B)/train.tok -valid $(B)/valid.tok \

@@ -10,7 +10,7 @@
 #
 # Rules (DECISIONS.md #21): the only commands run on the NAS are `docker exec ml-lab`
 # and `docker cp` into it; every file lives under /work/nand-to-doom-llm; every ssh
-# call has a timeout. The vocabulary is the one built here (build/llm/vocab2048.bin),
+# call has a timeout. The vocabulary is the one built here (build/llm/vocab.bin),
 # so the GPU model uses exactly the tokenizer of the machine.
 set -euo pipefail
 top=$(cd "$(dirname "$0")/../.." && pwd)
@@ -24,10 +24,10 @@ nas() { timeout "${NAS_TIMEOUT:-120}" ssh -o BatchMode=yes nas "docker exec -i m
 
 case "${1:-}" in
 setup)
-    [ -f "$top/build/llm/vocab2048.bin" ] || { echo "nas-train: build/llm/vocab2048.bin missing (make -C user/llm weights builds it)"; exit 1; }
+    [ -f "$top/build/llm/vocab.bin" ] || { echo "nas-train: build/llm/vocab.bin missing (make -C user/llm vocab builds it)"; exit 1; }
     nas "mkdir -p $W/src $W/data $W/runs"
-    tar -C "$top" -cf - tools/llm user/llm/tok.c user/llm/tok.h build/llm/vocab2048.bin |
-        nas "tar -x -C $W/src && mv $W/src/build/llm/vocab2048.bin $W/data/vocab.bin"
+    tar -C "$top" -cf - tools/llm user/llm/tok.c user/llm/tok.h build/llm/vocab.bin |
+        nas "tar -x -C $W/src && mv $W/src/build/llm/vocab.bin $W/data/vocab.bin"
     NAS_TIMEOUT=3600 nas "set -e; cd $W/data
         gcc -std=c99 -O2 -funsigned-char -o ../bpe-encode ../src/tools/llm/encode.c ../src/user/llm/tok.c
         if [ ! -f valid.tok ]; then
