@@ -1,6 +1,7 @@
 #!/bin/sh
-# libm.a must define every function of n2d_math.h and need nothing but itself
-# and librt.a. usage: symbols.sh "<nm command>" libm.a librt.a header
+# libm.a must define every function of n2d_math.h and need nothing but itself,
+# librt.a and the four mem* functions that a compiler may call implicitly
+# (SOFTWARE.md s.2; GCC -Os does for struct copies; librt does not have them). usage: symbols.sh "<nm command>" libm.a librt.a header
 set -eu
 nm=$1
 tmp=$(mktemp -d)
@@ -11,7 +12,8 @@ $nm -g "$3" > "$tmp/rt"
 awk 'NF == 3 && $2 != "U" { print $3 }' "$tmp/m" | sort -u > "$tmp/defm"
 awk 'NF == 3 && $2 != "U" { print $3 }' "$tmp/m" "$tmp/rt" | sort -u > "$tmp/def"
 awk 'NF == 2 && $1 == "U" { print $2 }' "$tmp/m" | sort -u > "$tmp/undef"
-missing=$(comm -13 "$tmp/def" "$tmp/undef")
+missing=$(comm -13 "$tmp/def" "$tmp/undef" |
+    grep -vxE 'memcpy|memmove|memset|memcmp' || true)
 if [ -n "$missing" ]; then
     echo "symbols: needed from outside libm and librt: $missing" >&2
     exit 1
@@ -22,4 +24,4 @@ if [ -n "$absent" ]; then
     echo "symbols: declared but not defined: $absent" >&2
     exit 1
 fi
-echo "symbols: $(wc -l < "$tmp/api") functions defined, only libm and librt needed"
+echo "symbols: $(wc -l < "$tmp/api") functions defined, nothing needed beyond libm, librt and mem*"

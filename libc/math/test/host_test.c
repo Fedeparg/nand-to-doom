@@ -320,6 +320,8 @@ static long keep_max = 500; /* per function and kind, argv[3] */
 
 struct sample { double x, y, got; };
 
+static FILE *samples;
+
 struct sampler {
     struct sample differ[KEEP], random[KEEP];
     long ndiffer, nrandom;
@@ -336,8 +338,6 @@ static void keep(struct sample *s, long *n, double x, double y, double got)
         s[i].got = got;
     }
 }
-
-static FILE *samples;
 
 static void write_samples(const char *name, const struct sampler *s)
 {
@@ -392,6 +392,9 @@ static void report(const char *name, int exact, const struct stat *st)
         printf(" `%a`, `%a` |\n", st->wx, st->wy);
     else
         printf(" |\n");
+    /* the exact judge always sees the case farthest from the host */
+    if (!exact && samples && st->max)
+        fprintf(samples, "%s %a %a %a\n", name, st->wx, st->wy, st->wgot);
     if (bad) {
         failures++;
         fprintf(stderr, "FAIL %s(%a, %a) = %a, host %a\n", name, st->wx, st->wy, st->wgot, st->wref);
