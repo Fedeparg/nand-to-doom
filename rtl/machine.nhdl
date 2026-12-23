@@ -158,6 +158,7 @@ module Machine<RAM_SIZE: nat = 0x0800_0000, TIMEBASE_HZ: nat = 100000000, RAM_LA
     _ => dev_rdata,
   };
   core.bus.ready = ram.ready && !blk.busy && !net.busy;
+  logic { assert(core.bus.ready || !core.bus.valid, "a request while the bus is busy"); }
 
   // ---- time and interrupts ----
   mtime = clint.mtime;

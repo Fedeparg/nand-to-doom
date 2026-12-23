@@ -110,8 +110,12 @@ module MainMemory<WORDS: nat = 1024, LATENCY: nat = 0, LINES: nat = 64>(
     let hit = if fetch { icache.hit } else { dcache.hit };
     reg reads: bits<48> = 0;                     // statistics
     reg misses: bits<48> = 0;
+    reg was_ready: bit = 1;                      // ready, and nothing asked for since
 
     logic {
+      // The core starts page-table reads and the write of an AMO without looking at `ready` again.
+      was_ready <- ready && !en;
+      assert(ready || !was_ready, "RAM became busy without a request");
       if wait_count != 0 { wait_count <- wait_count - 1; }
 
       if store_now {
