@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The desktop on our kernel, end to end: run [-v]
 
-Boots the staging tree build/target/root (make -C desktop install, and user, fs, kernel) on the
+Boots the staging tree build/target/root, or $ROOTFS (make -C desktop install, and user, fs, kernel) on the
 emulator with --deterministic, so that the same script of input events always gives the same
 run. Where a step needs to know what is on the screen, the machine is started again with the
 script so far and `wmctl dump` typed on the serial line; the script then grows. What is checked:
@@ -37,7 +37,7 @@ class Machine(Input):
         self.t = 0
         self.commands = 0
         tree = work + "/tree"
-        shutil.copytree(BUILD + "/target/root", tree, symlinks=True)
+        shutil.copytree(os.environ.get("ROOTFS", BUILD + "/target/root"), tree, symlinks=True)
         self.doom = os.path.exists(tree + "/bin/doom")
         open(tree + "/etc/desktop.conf", "w").write(CONF)
         open(tree + "/etc/start-desktop", "w").close()
