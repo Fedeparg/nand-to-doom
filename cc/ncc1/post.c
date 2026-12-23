@@ -263,6 +263,18 @@ static void unreachable(void)
 
 /* ---- tail calls ------------------------------------------------------- */
 
+/* Is a register stored before this call and loaded back after it? emit.c does that
+ * around M_CALL only, and expects to meet the calls of m->saves in order. */
+static int saved_around(const struct mins *call)
+{
+    int k;
+
+    for (k = 0; k < m->nsaves; k++)
+        if (m->saves[k].call == (int)(call - m->code))
+            return 1;
+    return 0;
+}
+
 static void tail_calls(void)
 {
     struct ir_func *f = m->ir;
@@ -273,7 +285,7 @@ static void tail_calls(void)
             ok = 0;
     for (b = 0; b < m->nblocks; b++) {
         struct mins *p, *c = last_real(&m->blocks[b], &p);
-        if (ok && c && p && c->op == M_RET && p->op == M_CALL) {
+        if (ok && c && p && c->op == M_RET && p->op == M_CALL && !saved_around(p)) {
             p->op = M_TAIL;
             c->op = M_NOP;
         }
