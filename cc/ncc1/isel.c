@@ -589,9 +589,12 @@ static void sel_ins(struct ins *i, struct block *next)
         put_mv(R_SP, use(i->a));
         break;
     case IR_FRAMEADDR:
-        if (i->imm) {
+        if (i->imm) {                   /* from where the prologue saves ra: a call changes the register */
             m->has_calls = m->uses_ra = 1;
-            put_mv(rd, R_RA);
+            n = put(M_LW);
+            n->rd = rd;
+            n->mode = A_IN;
+            n->imm = 28 - (fn->variadic && fn->va_words < 8 ? 4 * (8 - fn->va_words) : 0);
         } else {
             n = put(M_ADDI);
             n->rd = rd;
