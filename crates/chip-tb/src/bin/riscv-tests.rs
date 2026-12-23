@@ -87,7 +87,7 @@ fn main() {
     let design: Arc<Design> = compile_machine(Config { ram_bytes: RAM, timebase_hz: TIMEBASE, ram_latency: latency, cache_lines: 16, trace: true }).unwrap_or_else(|e| die(e));
     let mut table: BTreeMap<String, [u32; 3]> = BTreeMap::new();
     let (mut notes, mut failures) = (vec![], vec![]);
-    let (mut cycles, mut records) = (0, 0);
+    let (mut cycles, mut records, mut cut) = (0, 0, 0);
     for name in names.iter().step_by(every) {
         let image = read(&dir.join(name));
         let out = if gate {
@@ -98,6 +98,7 @@ fn main() {
         .unwrap_or_else(|e| die(format!("{name}: {e}")));
         cycles += out.cycles;
         records += out.records;
+        cut += (!checked && out.cycles >= budget) as u32;
         // Random programs have no verdict of their own: agreeing with the emulator is all.
         let agrees = out.status != Status::Mismatch && out.detail.is_empty();
         let pass = agrees && (!checked || matches!(out.status, Status::ToHost(1)));
@@ -137,6 +138,9 @@ fn main() {
     }
     println!("{:<12} {:>6} {:>6} {:>9}", "total", total[0], total[1], total[2]);
     println!("{cycles} cycles, {records} trace records equal to the emulator's, CPI {:.3}", cycles as f64 / records.max(1) as f64);
+    if cut > 0 {
+        println!("{cut} programs were still running at the end of the budget: compared only up to there");
+    }
     notes.iter().chain(&failures).for_each(|l| println!("{l}"));
     exit((total[1] != 0 || total[0] == 0) as i32)
 }

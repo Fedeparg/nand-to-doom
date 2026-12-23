@@ -62,7 +62,7 @@ torture: tools
 	@python3 tests/torture/gen.py 1 $(SEEDS) $(B)/torture
 	@$(DK) make -s -j3 -f tests/torture/build.mk OUT=$(abspath $(B))/torture
 	$(SUITE) $(B)/torture --max-cycles 200000
-	$(SUITE) $(B)/torture --max-cycles 200000 --latency 7 --every 4
+	$(SUITE) $(B)/torture --max-cycles 800000 --latency 7 --every 4
 
 test: check riscv-tests torture
 	@$(MAKE) equiv CYCLES=20000
