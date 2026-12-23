@@ -175,10 +175,10 @@ static void sel_binary(struct ins *i)
     int rd = vreg(i->dst), a = i->a, b = i->b, n, ra;
     uint32_t k;
 
-    if (i->op == IR_MULHU) {
+    if (i->op == IR_MULHU || i->op == IR_MULHS) {
         ra = use(a);
         n = use(b);
-        put_rr(M_MULHU, rd, ra, n);
+        put_rr(i->op == IR_MULHU ? M_MULHU : M_MULH, rd, ra, n);
         return;
     }
     if ((i->op == IR_ADD || i->op == IR_AND || i->op == IR_OR || i->op == IR_XOR || i->op == IR_MUL)
@@ -488,6 +488,7 @@ static void sel_ins(struct ins *i, struct block *next)
         break;
     case IR_ADD: case IR_SUB: case IR_MUL: case IR_DIVS: case IR_DIVU: case IR_REMS: case IR_REMU:
     case IR_AND: case IR_OR: case IR_XOR: case IR_SHL: case IR_SHRS: case IR_SHRU: case IR_MULHU:
+    case IR_MULHS:
         sel_binary(i);
         break;
     case IR_NEG:
@@ -677,7 +678,7 @@ void isel(struct mfunc *mf, struct ir_func *f)
     for (b = f->blocks; b; b = b->next) {
         struct mblock *mb = &m->blocks[b->id];
         mb->first = m->ncode;
-        mb->depth = b->depth;
+        mb->freq = b->freq ? b->freq : (uint32_t)256 << 3 * (b->depth > 4 ? 4 : b->depth);
         epoch++;
         if (b == f->blocks)
             entry_params();

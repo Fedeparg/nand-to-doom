@@ -5,7 +5,7 @@
 
 const char *const irop_name[IR_NOPS] = {
     "nop", "const", "slot", "sym", "copy", "add", "sub", "mul", "divs", "divu", "rems", "remu",
-    "and", "or", "xor", "shl", "shrs", "shru", "neg", "not", "mulhu", "fadd", "fsub", "fmul",
+    "and", "or", "xor", "shl", "shrs", "shru", "neg", "not", "mulhu", "mulhs", "fadd", "fsub", "fmul",
     "fdiv", "fneg", "eq", "ne", "lts", "les", "ltu", "leu", "feq", "fne", "flt", "fle", "fgt",
     "fge", "sext8", "zext8", "sext16", "zext16", "sext", "zext", "trunc", "stof", "utof", "ftos",
     "ftou", "fconv", "bitcast", "load", "store", "memcpy", "memzero", "call", "param", "vastart",
@@ -139,6 +139,33 @@ struct block *ir_succ(struct ins *t, int i)
     return i == 0 ? t->t : t->f;
 }
 
+/* Bring the arguments of b's phis into the order of its predecessor list and drop
+ * those of edges that are gone. */
+static void order_phis(struct block *b, struct arena *a)
+{
+    struct ins *i;
+    int k;
+
+    for (k = 0; k < b->npreds; k++)
+        b->preds[k]->mark = k;
+    for (i = b->first; i->op == IR_PHI; i = i->next) {
+        struct ir_phi *p = i->x.phi;
+        int *args = NEWN(a, int, b->npreds + 1);
+        for (k = 0; k < b->npreds; k++)
+            args[k] = -1;
+        for (k = 0; k < p->n; k++) {
+            struct block *q = p->preds[k];
+            if (q->mark >= 0 && q->mark < b->npreds && b->preds[q->mark] == q)
+                args[q->mark] = p->args[k];
+        }
+        p->n = b->npreds;
+        p->args = args;
+        p->preds = b->preds;
+    }
+    for (k = 0; k < b->npreds; k++)
+        b->preds[k]->mark = -1;
+}
+
 /* Remove unreachable blocks, renumber the rest in layout order, compute the
  * predecessor lists (a block branching twice to the same target counts once). */
 void ir_cfg(struct ir_func *f, struct arena *a)
@@ -202,6 +229,13 @@ void ir_cfg(struct ir_func *f, struct arena *a)
             }
         }
     }
+    if (f->ssa) {
+        for (b = f->blocks; b; b = b->next)
+            b->mark = -1;
+        for (b = f->blocks; b; b = b->next)
+            if (b->first->op == IR_PHI)
+                order_phis(b, a);
+    }
 }
 
 /* Call fn on every vreg operand read by i. */
@@ -227,7 +261,9 @@ int ir_is_pure(struct ins *i)
     switch (i->op) {
     case IR_LOAD:
         return !(i->flags & INS_VOLATILE);
-    case IR_STORE: case IR_MEMCPY: case IR_MEMZERO: case IR_CALL: case IR_ALLOCA:
+    case IR_CALL:
+        return (i->flags & INS_PURE) != 0;
+    case IR_STORE: case IR_MEMCPY: case IR_MEMZERO: case IR_ALLOCA:
     case IR_STACKRESTORE: case IR_STACKSAVE:
         return 0;
     default:
@@ -398,7 +434,7 @@ static void check_ins(struct ins *i)
         bad(i, "result type");
     switch (i->op) {
     case IR_ADD: case IR_SUB: case IR_MUL: case IR_DIVS: case IR_DIVU: case IR_REMS: case IR_REMU:
-    case IR_AND: case IR_OR: case IR_XOR: case IR_MULHU:
+    case IR_AND: case IR_OR: case IR_XOR: case IR_MULHU: case IR_MULHS:
         if ((i->ty != IT_I32 && i->ty != IT_I64) || vt(i->a) != i->ty || vt(i->b) != i->ty)
             bad(i, "operand types");
         break;
@@ -449,6 +485,151 @@ static void check_ins(struct ins *i)
     }
 }
 
+/* SSA form: one definition per vreg, before every use on every path; a phi has one
+ * argument per predecessor. Dominators are recomputed here, independently of optcfg.c. */
+static struct ins **vdef;
+static struct block **vblk;
+static int *vpos;
+static struct block **vidom;            /* by block id */
+
+static int vdominates(struct block *a, struct block *b)
+{
+    while (b->id > 0 && b != a)
+        b = vidom[b->id];
+    return a == b;
+}
+
+static void ssa_use(struct ins *i, struct block *b, int pos, int v)
+{
+    if (!vdef[v])
+        bad(i, "operand without a definition");
+    if (vblk[v] == b ? vpos[v] >= pos : !vdominates(vblk[v], b))
+        bad(i, "operand not defined on every path");
+}
+
+struct ssa_ctx {
+    struct ins *i;
+    struct block *b;
+    int pos;
+};
+
+static void ssa_operand(int *v, void *ctx)
+{
+    struct ssa_ctx *c = ctx;
+
+    ssa_use(c->i, c->b, c->pos, *v);
+}
+
+static void find_vidom(struct ir_func *f)
+{
+    struct block **all = NEWN(&tmpmem, struct block *, f->nblocks), **order, **stack, *b;
+    int *next = NEWN(&tmpmem, int, f->nblocks), *num = NEWN(&tmpmem, int, f->nblocks);
+    int n = 0, sp = 0, changed, k, j;
+
+    order = NEWN(&tmpmem, struct block *, f->nblocks);
+    stack = NEWN(&tmpmem, struct block *, f->nblocks);
+    vidom = NEWN(&tmpmem, struct block *, f->nblocks);
+    for (b = f->blocks; b; b = b->next) {
+        all[b->id] = b;
+        num[b->id] = -1;
+    }
+    stack[sp++] = f->blocks;
+    num[0] = 0;
+    while (sp > 0) {                    /* postorder */
+        b = stack[sp - 1];
+        if (next[b->id] < ir_nsuccs(b->last)) {
+            struct block *s = ir_succ(b->last, next[b->id]++);
+            if (num[s->id] < 0) {
+                num[s->id] = 0;
+                stack[sp++] = s;
+            }
+        } else {
+            sp--;
+            num[b->id] = n;
+            order[n++] = b;
+        }
+    }
+    vidom[0] = f->blocks;
+    do {
+        changed = 0;
+        for (k = n - 2; k >= 0; k--) {
+            struct block *d = NULL;
+            b = order[k];
+            for (j = 0; j < b->npreds; j++) {
+                struct block *p = b->preds[j];
+                if (!vidom[p->id])
+                    continue;
+                if (!d) {
+                    d = p;
+                    continue;
+                }
+                while (d != p) {
+                    while (num[d->id] < num[p->id])
+                        d = vidom[d->id];
+                    while (num[p->id] < num[d->id])
+                        p = vidom[p->id];
+                }
+            }
+            if (vidom[b->id] != d) {
+                vidom[b->id] = d;
+                changed = 1;
+            }
+        }
+    } while (changed);
+}
+
+static void verify_ssa(struct ir_func *f)
+{
+    struct block *b;
+    struct ins *i;
+    struct ssa_ctx c;
+    int k;
+
+    if (f->blocks->npreds)
+        bad(NULL, "the entry block has predecessors");
+    find_vidom(f);
+    vdef = NEWN(&tmpmem, struct ins *, f->nvregs + 1);
+    vblk = NEWN(&tmpmem, struct block *, f->nvregs + 1);
+    vpos = NEWN(&tmpmem, int, f->nvregs + 1);
+    for (b = f->blocks; b; b = b->next)
+        for (i = b->first, k = 1; i; i = i->next, k++) {
+            int d = i->dst, n;
+            for (n = 0; n < 2; n++, d = i->dst2) {
+                if (d < 0)
+                    continue;
+                if (vdef[d])
+                    bad(i, "second definition of a vreg");
+                vdef[d] = i;
+                vblk[d] = b;
+                vpos[d] = i->op == IR_PHI ? 0 : k;
+            }
+        }
+    for (b = f->blocks; b; b = b->next)
+        for (i = b->first, k = 1; i; i = i->next, k++) {
+            if (i->op == IR_PHI) {
+                struct ir_phi *p = i->x.phi;
+                int n;
+                if (i != b->first && i->prev->op != IR_PHI)
+                    bad(i, "phi after other instructions");
+                if (p->n != b->npreds)
+                    bad(i, "number of phi arguments");
+                for (n = 0; n < p->n; n++) {
+                    if (p->preds[n] != b->preds[n] || p->args[n] < 0)
+                        bad(i, "phi argument for an unknown edge");
+                    if (vt(p->args[n]) != i->ty)
+                        bad(i, "phi types");
+                    ssa_use(i, p->preds[n], 0x7fffffff, p->args[n]);
+                }
+                continue;
+            }
+            c.i = i;
+            c.b = b;
+            c.pos = k;
+            ir_uses(i, ssa_operand, &c);
+        }
+    arena_reset(&tmpmem);
+}
+
 void ir_verify(struct ir_func *f, const char *when)
 {
     struct block *b;
@@ -464,7 +645,11 @@ void ir_verify(struct ir_func *f, const char *when)
                 bad(i, "terminator inside a block");
             if (i->next && i->next->prev != i)
                 bad(i, "broken links");
+            if (i->op == IR_PHI && !f->ssa)
+                bad(i, "phi outside SSA form");
             check_ins(i);
         }
     }
+    if (f->ssa)
+        verify_ssa(f);
 }

@@ -4,9 +4,9 @@
  *  - soft-float and the long 64-bit operations become calls to the runtime;
  *  - calls and parameters get their argument words (abi_assign);
  *  - misaligned accesses, small copies and switches are expanded.
- * Input must be free of phis. */
+ * SSA form is kept: a wide phi becomes two. */
 #include <string.h>
-#include "ncc1.h"
+#include "opt.h"
 
 static struct ir_func *fn;
 static struct block *cb;                /* block being rewritten */
@@ -142,6 +142,9 @@ static struct ins *helper(const char *name, int dlo, int dhi, int a, int b, int 
 {
     struct ins *i = call_words(runtime_symbol(name), -1, 4);
     int v[4], k;
+
+    if (name[0] == '_')
+        i->flags |= INS_PURE;           /* arithmetic, unlike memcpy and memset */
 
     v[0] = a;
     v[1] = b;
@@ -368,6 +371,16 @@ static void lower_shift64(struct ins *i)
     copy(dh, h);
 }
 
+/* Is the 64-bit value v just the extension of its low word? */
+static int extended(int v, int op)
+{
+    struct ins *d = v < nold ? def[v] : NULL;
+
+    if (d && d->op == IR_CONST)
+        return (d->imm >> 32) == (op == IR_SEXT && (d->imm >> 31 & 1) ? 0xffffffffu : 0);
+    return d && d->op == op;
+}
+
 static void lower_arith64(struct ins *i)
 {
     int al = i->a, ah = hi[i->a], bl = i->b, bh = i->b >= 0 ? hi[i->b] : -1;
@@ -399,6 +412,12 @@ static void lower_arith64(struct ins *i)
         copy(dl, l);
         break;
     case IR_MUL:
+        if (extended(i->a, IR_SEXT) && extended(i->b, IR_SEXT)) {
+            h = op2(IR_MULHS, al, bl);
+            op2to(dl, IR_MUL, al, bl);
+            copy(dh, h);
+            break;
+        }
         h = op2(IR_MULHU, al, bl);
         x = op2(IR_MUL, al, bh);
         h = op2(IR_ADD, h, x);
@@ -611,6 +630,29 @@ static void switch_range(int v, struct ir_case *c, int lo, int hig, struct block
     }
 }
 
+/* The blocks from b up to 'after' replace the switch that ended b: the phis of its
+ * targets get arguments for the new edges. */
+static void switch_phis(struct block *b, struct block *after, struct ins *sw)
+{
+    struct block *q, *s, *seen = NULL;
+    struct ins *p;
+    int k, j, n = ir_nsuccs(sw);
+
+    for (k = 0; k < n; k++) {
+        s = ir_succ(sw, k);
+        if (s->first->op != IR_PHI || s == seen)
+            continue;
+        seen = s;                       /* cases often share their target with the next */
+        for (q = b->next; q != after; q = q->next) {
+            for (j = ir_nsuccs(q->last) - 1; j >= 0 && ir_succ(q->last, j) != s; j--)
+                ;
+            if (j >= 0 && phi_index(s->first, q) < 0)
+                for (p = s->first; p->op == IR_PHI; p = p->next)
+                    phi_add(p, q, p->x.phi->args[phi_index(p, b)]);
+        }
+    }
+}
+
 /* ---- driver ----------------------------------------------------------- */
 
 static int is_wide(int ty)
@@ -695,7 +737,19 @@ static int lower(struct ins *i)         /* 0: keep the instruction as it is */
             i->b = hi[i->a];
         break;
     case IR_PHI:
-        ice("phi after the optimiser");
+        if (hi[d] >= 0) {
+            struct ins *h = ins(IR_PHI, hi[d]);
+            struct ir_phi *p = NEW(&bemem, struct ir_phi);
+            int k;
+            p->n = i->x.phi->n;
+            p->preds = i->x.phi->preds;
+            p->args = NEWN(&bemem, int, p->n + 1);
+            for (k = 0; k < p->n; k++)
+                p->args[k] = hi[i->x.phi->args[k]];
+            h->x.phi = p;
+            i->mty = MT_NONE;
+        }
+        i->ty = IT_I32;
         break;
     default:
         break;
@@ -756,6 +810,8 @@ void legalize(struct ir_func *f)
                 ir_remove(b, i);
                 pos = NULL;
                 switch_range(v, sw->cases, 0, sw->n, defb);
+                if (f->ssa)
+                    switch_phis(b, after, i);
                 break;
             }
             pos = i;

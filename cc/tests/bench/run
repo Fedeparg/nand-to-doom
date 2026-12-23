@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+"""Code quality: retired instructions (n2d-emu --user, deterministic) and code size of the
+programs in this directory, of ncc1 (a fixed version) compiling one of its own files, and of a Doom demo.
+
+usage: bench/run [--doom] [--gcc] [--only NAME,...] [--levels 0,1,2] [--write]
+  --gcc     rebuild the GCC columns (one container; they are kept in build/bench)
+  --doom    also Doom (needs make -C ports/doom; see doom() for what is built)
+  --write   replace the tables in cc/docs/PERF.md
+Every program prints a checksum; different output between compilers is an error.
+All code is measured: the program, the test libc (support/lib.c) and libc/rt, each built by the
+compiler and level of the column. GCC uses the flags Doom is built with."""
+import glob
+import os
+import re
+import struct
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+from harness import BIN, INCLUDE, RT, SUPPORT, TOP, dk, third_party  # noqa: E402
+
+WORK = os.path.join(TOP, "build/bench")
+COMMON = subprocess.check_output(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                                 cwd=TOP, text=True).strip()
+EMU = os.environ.get("N2D_EMU") or next(
+    (p for p in (f"{TOP}/target/release/n2d-emu", f"{os.path.dirname(COMMON)}/target/release/n2d-emu")
+     if os.path.exists(p)), "n2d-emu")
+GCCFLAGS = ("-march=rv32ima_zicsr_zifencei -mabi=ilp32 -mno-relax -msmall-data-limit=0 -std=gnu99 -w "
+            "-funsigned-char -ffreestanding -fno-builtin -fwrapv -fno-strict-aliasing "
+            "-fno-tree-loop-distribute-patterns -nostdinc").split()
+args = sys.argv[1:]
+
+
+def option(name, default=None):
+    if name in args:
+        return args[args.index(name) + 1]
+    return default
+
+
+# A fixed version of the compiler, so that its row stays comparable
+PINNED = "ba407d6"
+pinned = f"{WORK}/ncc1-{PINNED}"
+if not os.path.exists(pinned):
+    os.makedirs(pinned + ".tmp", exist_ok=True)
+    tar = subprocess.check_output(["git", "archive", PINNED, "cc/ncc1"], cwd=TOP)
+    subprocess.run(["tar", "x", "--strip-components=2", "-C", pinned + ".tmp"], input=tar, check=True)
+    os.rename(pinned + ".tmp", pinned)
+ncc1_src = sorted(glob.glob(pinned + "/*.c"))
+programs = {os.path.basename(p)[:-2]: [p] for p in sorted(glob.glob(HERE + "/*.c"))}
+programs["ncc1"] = ncc1_src
+only = option("--only")
+if only:
+    programs = {n: s for n, s in programs.items() if n in only.split(",")}
+levels = option("--levels", "0,1,2").split(",")
+columns = ["gcc-O0", "gcc-O2"] + [f"ncc-O{n}" for n in levels]
+
+
+def sh(*cmd, **kw):
+    p = subprocess.run([str(c) for c in cmd], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **kw)
+    if p.returncode:
+        sys.exit(f"bench: {' '.join(map(str, cmd))[:300]}\n{p.stdout.decode('latin-1')[:3000]}")
+    return p.stdout.decode("latin-1")
+
+
+def objname(src):
+    return os.path.basename(src)[:-2] + ".o"
+
+
+def text_size(path):
+    """Bytes of code in an ELF32 file."""
+    d = open(path, "rb").read()
+    off, = struct.unpack_from("<I", d, 32)
+    size, num = struct.unpack_from("<HH", d, 46)
+    total = 0
+    for i in range(num):
+        _, kind, flags, _, _, n = struct.unpack_from("<IIIIII", d, off + i * size)
+        if kind == 1 and flags & 4:
+            total += n
+    return total
+
+
+def build(col):
+    """Objects of every program and of the library; returns nothing, files are in WORK/col."""
+    out = f"{WORK}/{col}"
+    os.makedirs(out, exist_ok=True)
+    srcs = [s for p in programs.values() for s in p] + SUPPORT[1:] + RT
+    flags = ["-I", INCLUDE, "-I", os.path.join(TOP, "libc/rt")]
+    if col.startswith("gcc"):
+        todo = [s for s in srcs if "--gcc" in args or not os.path.exists(f"{out}/{objname(s)}")
+                or os.path.getmtime(f"{out}/{objname(s)}") < os.path.getmtime(s)]
+        if todo:
+            script = f"{out}/build.sh"
+            with open(script, "w") as f:
+                f.write("set -e\n")
+                for s in todo:
+                    f.write(" ".join(["riscv64-unknown-elf-gcc", *GCCFLAGS, col[3:], *flags, "-c", s, "-o",
+                                      f"{out}/{objname(s)}"]) + "\n")
+            sh(dk(), "sh", script, cwd=TOP)
+    else:
+        for s in srcs:
+            base = f"{out}/{objname(s)[:-2]}"
+            sh(f"{BIN}/ncc", "-w", "-nostdinc", *flags, "-E", "-o", base + ".i", s)
+            sh(f"{BIN}/ncc1", "-w", col[3:], "-o", base + ".s", base + ".i")
+            sh(f"{BIN}/nas", "-o", base + ".o", base + ".s")
+
+
+def execute(elf, *argv, cwd=None):
+    p = subprocess.run([EMU, "--max-instr", "60000000000", "--stats", "--user", elf, *argv],
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd)
+    err = p.stderr.decode("latin-1")
+    m = re.search(r"([0-9_,]+) instructions", err)
+    if p.returncode or not m:
+        return None, f"exit {p.returncode}: {err[-300:]}"
+    return int(re.sub("[_,]", "", m[1])), p.stdout
+
+
+def measure():
+    os.makedirs(WORK, exist_ok=True)
+    start = f"{WORK}/start.o"
+    sh(f"{BIN}/ncc", "-nostdinc", "-E", "-o", WORK + "/start.s", SUPPORT[0])
+    sh(f"{BIN}/nas", "-o", start, WORK + "/start.s")
+    work = f"{WORK}/workload.i"
+    sh(f"{BIN}/ncc", "-w", "-nostdinc", "-I", INCLUDE, "-E", "-o", work, pinned + "/expr.c")
+    count, size, bad = {}, {}, 0
+    for col in columns:
+        build(col)
+    for name, srcs in programs.items():
+        want = None
+        for col in columns:
+            objs = [f"{WORK}/{col}/{objname(s)}" for s in srcs]
+            elf = f"{WORK}/{col}/{name}.elf"
+            sh(f"{BIN}/nld", "-static", "-Ttext=0x10000", "-o", elf, start, *objs,
+               *[f"{WORK}/{col}/{objname(s)}" for s in SUPPORT[1:] + RT])
+            n, out = execute(elf, *(["-w", "-O1", "-o", "-", work] if name == "ncc1" else []))
+            if n is None:
+                print(f"FAIL {name} {col}: {out}")
+                bad = 1
+                continue
+            if want is None:
+                want = out
+            elif out != want:
+                print(f"FAIL {name} {col}: the output differs from {columns[0]}")
+                bad = 1
+            count[name, col] = n
+            size[name, col] = sum(map(text_size, objs))
+    return count, size, bad
+
+
+def table(rows, cols, data, scale, unit):
+    lines = [f"| {unit} | " + " | ".join(cols) + " | " + " | ".join(f"{c} / GCC -O2" for c in cols[2:]) + " |",
+             "|---" * (1 + len(cols) + len(cols) - 2) + "|"]
+    product = [1.0] * len(cols)
+    for r in rows:
+        v = [data.get((r, c)) for c in cols]
+        if None in v:
+            continue
+        lines.append(f"| {r} | " + " | ".join(f"{x / scale:.{0 if scale == 1 else 2}f}" for x in v) + " | "
+                     + " | ".join(f"{x / v[1]:.2f}" for x in v[2:]) + " |")
+        product = [p * x / v[1] for p, x in zip(product, v)]
+    n = len(lines) - 2
+    if n:
+        lines.append("| **geometric mean** | " + " | " * (len(cols) - 1) + " | "
+                     + " | ".join(f"**{p ** (1 / n):.2f}**" for p in product[2:]) + " |")
+    return "\n".join(lines)
+
+
+def doom():
+    """The game built by each compiler (with libc, libm and rt), playing demo3 without a display.
+    The GCC build is the one of make -C ports/doom; the ncc ones go to build/bench/doom-On."""
+    wad = os.path.join(third_party("freedoom"), "freedoom1.wad")
+    count, size = {}, {}
+    lines = []
+    for col in columns[1:]:
+        elf = f"{TOP}/build/target/ports/doom/doom" if col == "gcc-O2" else f"{WORK}/doom{col[3:]}/doom"
+        if not os.path.exists(elf):
+            print(f"SKIP doom {col}: no {elf}")
+            continue
+        home = f"{WORK}/home"
+        os.makedirs(home, exist_ok=True)
+        n, out = execute(elf, "-iwad", wad, "-timedemo", "demo3", cwd=home)
+        if n is None:
+            print(f"FAIL doom {col}: {out}")
+            continue
+        m = re.search(rb"timed (\d+) gametics", out)
+        frames = int(m[1]) if m else 0
+        count[col], size[col] = n, text_size(elf)
+        lines.append(f"| {col} | {n / 1e6:.0f} | {n / 1e6 / max(frames, 1):.2f} | {size[col] / 1024:.0f} | "
+                     + (f"{n / count['gcc-O2']:.2f}" if "gcc-O2" in count else "?") + " |")
+        print(lines[-1], flush=True)
+    return "\n".join(["| Doom, demo3 | M instructions | M per frame | code KiB | / GCC -O2 |", "|---|---|---|---|---|", *lines])
+
+
+count, size, bad = measure()
+blocks = {"instructions": table(programs, columns, count, 1e6, "M instructions"),
+          "size": table(programs, columns, size, 1, "code bytes")}
+print(blocks["instructions"] + "\n\n" + blocks["size"])
+if "--doom" in args:
+    blocks["doom"] = doom()
+if "--write" in args and not bad:
+    path = os.path.join(TOP, "cc/docs/PERF.md")
+    text = open(path).read()
+    for name, body in blocks.items():
+        text = re.sub(rf"(<!-- {name} -->\n).*?(<!-- end -->)", lambda m: m[1] + body + "\n" + m[2], text, flags=re.S)
+    open(path, "w").write(text)
+sys.exit(bad)

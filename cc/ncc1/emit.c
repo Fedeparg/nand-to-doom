@@ -20,7 +20,7 @@ static const char *const rname[32] = {
 };
 
 static const char *const mname[M_NOPS] = {
-    "nop", "add", "sub", "sll", "slt", "sltu", "xor", "srl", "sra", "or", "and", "mul", "mulhu",
+    "nop", "add", "sub", "sll", "slt", "sltu", "xor", "srl", "sra", "or", "and", "mul", "mulhu", "mulh",
     "div", "divu", "rem", "remu", "addi", "slti", "sltiu", "xori", "ori", "andi", "slli", "srli",
     "srai", "lb", "lbu", "lh", "lhu", "lw", "sb", "sh", "sw", "li", "lui", "la", "mv", "beq", "bne",
     "blt", "bge", "bltu", "bgeu", "j", "jtab", "call", "ret", "ebreak"
@@ -285,12 +285,18 @@ static void spill_slot(const char *op, int r, int slot, int scratch)
     mem_far(op, r, base, off, scratch);
 }
 
+static void compute(struct mins *i, int rd);
+
 static int src(int r, int scratch)      /* physical register holding r */
 {
     if (r < 0)
         return R_ZERO;
     if (m->assign[r] >= 0)
         return m->assign[r];
+    if (m->again[r] >= 0) {
+        compute(&m->code[m->again[r]], scratch);
+        return scratch;
+    }
     if (m->spill[r] < 0)
         return R_ZERO;                  /* never defined */
     spill_slot("lw", scratch, m->spill[r], scratch);
@@ -353,17 +359,56 @@ static void emit_mem(struct mins *i)
         finish(i->rd);
 }
 
+/* Instructions without register operands, into a given register. */
+static void compute(struct mins *i, int rd)
+{
+    int base;
+    int32_t off;
+
+    switch (i->op) {
+    case M_LI:
+        li(rd, i->imm);
+        break;
+    case M_MV:                          /* from zero */
+        li(rd, 0);
+        break;
+    case M_LUI:
+        mnem("lui");
+        buf_fmt(out, "%s, %%hi(", rname[rd]);
+        sym_ref(i->u.sym, i->imm);
+        buf_puts(out, ")\n");
+        bytes += 4;
+        break;
+    case M_LA:
+        mnem("lui");
+        buf_fmt(out, "%s, %%hi(", rname[rd]);
+        sym_ref(i->u.sym, i->imm);
+        buf_puts(out, ")\n");
+        mnem("addi");
+        buf_fmt(out, "%s, %s, %%lo(", rname[rd], rname[rd]);
+        sym_ref(i->u.sym, i->imm);
+        buf_puts(out, ")\n");
+        bytes += 8;
+        break;
+    default:                            /* M_ADDI: address in the frame */
+        frame_ref(i->mode, i->slot, i->imm, &base, &off);
+        add_far(rd, base, off, rd == base ? R_T6 : rd);
+        break;
+    }
+}
+
 static void emit_ins(struct mins *i)
 {
     static const uint8_t inverse[] = {M_BNE, M_BEQ, M_BGE, M_BLT, M_BGEU, M_BLTU};
-    int rd, a, b, base;
-    int32_t off;
+    int rd, a, b;
 
+    if (i->rd >= FIRST_VREG && m->again[i->rd] >= 0)
+        return;                         /* computed where it is needed */
     switch (i->op) {
     case M_NOP:
         break;
     case M_ADD: case M_SUB: case M_SLL: case M_SLT: case M_SLTU: case M_XOR: case M_SRL: case M_SRA:
-    case M_OR: case M_AND: case M_MUL: case M_MULHU: case M_DIV: case M_DIVU: case M_REM:
+    case M_OR: case M_AND: case M_MUL: case M_MULHU: case M_MULH: case M_DIV: case M_DIVU: case M_REM:
     case M_REMU:
         a = src(i->rs1, R_T5);
         b = src(i->rs2, R_T6);
@@ -379,8 +424,7 @@ static void emit_ins(struct mins *i)
             else
                 rri("addi", rd, a, i->imm);
         } else {
-            frame_ref(i->mode, i->slot, i->imm, &base, &off);
-            add_far(rd, base, off, rd == base ? R_T6 : rd);
+            compute(i, rd);
         }
         finish(i->rd);
         break;
@@ -393,29 +437,8 @@ static void emit_ins(struct mins *i)
     case M_LB: case M_LBU: case M_LH: case M_LHU: case M_LW: case M_SB: case M_SH: case M_SW:
         emit_mem(i);
         break;
-    case M_LI:
-        li(dst(i->rd), i->imm);
-        finish(i->rd);
-        break;
-    case M_LUI:
-        mnem("lui");
-        buf_fmt(out, "%s, %%hi(", rname[dst(i->rd)]);
-        sym_ref(i->u.sym, i->imm);
-        buf_puts(out, ")\n");
-        bytes += 4;
-        finish(i->rd);
-        break;
-    case M_LA:
-        rd = dst(i->rd);
-        mnem("lui");
-        buf_fmt(out, "%s, %%hi(", rname[rd]);
-        sym_ref(i->u.sym, i->imm);
-        buf_puts(out, ")\n");
-        mnem("addi");
-        buf_fmt(out, "%s, %s, %%lo(", rname[rd], rname[rd]);
-        sym_ref(i->u.sym, i->imm);
-        buf_puts(out, ")\n");
-        bytes += 8;
+    case M_LI: case M_LUI: case M_LA:
+        compute(i, dst(i->rd));
         finish(i->rd);
         break;
     case M_MV:
@@ -714,6 +737,8 @@ void codegen(struct ir_func *f, struct buf *o)
     ir_cfg(f, &bemem);
     if (opt_verify)
         ir_verify(f, "after legalisation");
+    if (f->ssa)
+        optimize_lowered(f);
     if (opt_dump > 1)
         ir_dump(f, o);
     isel(&mf, f);
