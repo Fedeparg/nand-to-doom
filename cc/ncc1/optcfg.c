@@ -202,12 +202,11 @@ static uint32_t edge_weight(struct block *b, struct block *s, int k)
 
 /* Static estimate of how often blocks run: loops run 8 times, paths into a trap
  * never, edge_weight() tells about other branches. Needs cfg_analyse(). */
-void pass_frequencies(struct ir_func *f)
+void estimate_frequencies(void)
 {
     uint32_t *local;                    /* relative to the loop's header, 4096 = 1 */
     int k, j;
 
-    cfg_analyse(f);
     local = NEWN(&tmpmem, uint32_t, cfg.n);
     local[0] = 4096;
     for (k = 0; k < cfg.n; k++) {
@@ -245,6 +244,12 @@ void pass_frequencies(struct ir_func *f)
         int d = cfg.rpo[k]->depth;
         cfg.rpo[k]->freq = ((local[k] >> 4) + (local[k] < 16)) << 3 * (d > 4 ? 4 : d);
     }
+}
+
+void pass_frequencies(struct ir_func *f)
+{
+    cfg_analyse(f);
+    estimate_frequencies();
 }
 
 /* ---- editing ---------------------------------------------------------- */
@@ -371,25 +376,38 @@ static void count_use(int *v, void *ctx)
 
 void find_defs(struct ir_func *f, struct defs *d)
 {
+    find_defs_room(f, d, f->nvregs + 1);
+}
+
+/* The same, with room for n vregs. */
+void find_defs_room(struct ir_func *f, struct defs *d, int n)
+{
     uint8_t *many = NEWN(&tmpmem, uint8_t, f->nvregs + 1);
-    struct block *b;
-    struct ins *i;
-    int k, v;
+    struct block *b, **blk;
+    struct ins *i, **def;
+    int k, v, *uses;
 
     d->cap = f->nvregs;
-    d->def = NEWN(&tmpmem, struct ins *, f->nvregs + 1);
-    d->blk = NEWN(&tmpmem, struct block *, f->nvregs + 1);
-    d->uses = NEWN(&tmpmem, int, f->nvregs + 1);
+    d->def = def = NEWN(&tmpmem, struct ins *, n);
+    d->blk = blk = NEWN(&tmpmem, struct block *, n);
+    d->uses = uses = NEWN(&tmpmem, int, n);
     for (b = f->blocks; b; b = b->next)
         for (i = b->first; i; i = i->next) {
-            for (k = 0, v = i->dst; k < 2; k++, v = i->dst2) {
-                if (v < 0)
-                    continue;
-                d->def[v] = many[v] ? NULL : i;
-                d->blk[v] = many[v] ? NULL : b;
+            for (k = 0, v = i->dst; k < 2 && v >= 0; k++, v = i->dst2) {
+                def[v] = many[v] ? NULL : i;
+                blk[v] = many[v] ? NULL : b;
                 many[v] = 1;
             }
-            ir_uses(i, count_use, d);
+            if (i->a >= 0)              /* ir_uses(), in line */
+                uses[i->a]++;
+            if (i->b >= 0)
+                uses[i->b]++;
+            if (i->op == IR_CALL || i->op == IR_PHI) {
+                int nargs = i->op == IR_CALL ? i->x.call->nargs : i->x.phi->n;
+                const int *args = i->op == IR_CALL ? i->x.call->args : i->x.phi->args;
+                for (k = 0; k < nargs; k++)
+                    uses[args[k]]++;
+            }
         }
 }
 
@@ -398,11 +416,20 @@ void find_defs(struct ir_func *f, struct defs *d)
 static struct ir_func *fn;
 static struct defs du;
 static int changed;
+static int known;                       /* du is filled in: many functions never need it */
+
+static void need_defs(void)
+{
+    if (!known)
+        find_defs(fn, &du);
+    known = 1;
+}
 
 static void add_arg(struct ins *phi, struct block *p, int v)
 {
     phi_add(phi, p, v);
-    du.uses[v]++;                       /* never too low, whatever is removed */
+    if (known)
+        du.uses[v]++;                       /* never too low, whatever is removed */
 }
 
 /* Give s the phi arguments for a new edge from p, equal to those from q. Fails
@@ -466,6 +493,7 @@ static void skip_phis(struct block *b)
 
     if (b == fn->blocks || s == b || b->first->op != IR_PHI || s->first->op != IR_PHI)
         return;
+    need_defs();
     for (i = b->first; i->op == IR_PHI; i = i->next)
         n += du.uses[i->dst];
     if (i != b->last)
@@ -532,6 +560,7 @@ static void thread_jump(struct block *b)
 
     if (b == fn->blocks || b->last->op != IR_BR || b->first->op != IR_PHI || b->npreds < 2)
         return;
+    need_defs();
     for (i = b->first; i != b->last; i = i->next) {
         if (i->op != IR_PHI && i->op != IR_EQ && i->op != IR_NE && i->op != IR_CONST)
             return;
@@ -621,9 +650,16 @@ static void constant_branch(struct block *b)
     uint32_t k;
     int j;
 
+    if (t->op != IR_BR && t->op != IR_SWITCH)
+        return;
+    if (!t->prev || t->prev->dst != t->a || t->prev->op == IR_CONST)
+        need_defs();                    /* else t->a is computed right here, not a constant */
+
     if (t->op == IR_BR && t->t == t->f) {
         set_jump(t, t->t);
         changed = 1;
+    } else if (!known) {
+        return;
     } else if (t->op == IR_BR && constant(t->a, &k)) {
         set_jump(t, k ? t->t : t->f);
         changed = 1;
@@ -642,12 +678,12 @@ static void constant_branch(struct block *b)
 void pass_cfg(struct ir_func *f)
 {
     struct block *b;
-    int rounds = 0;
+    int rounds = 0, any;
 
     fn = f;
+    known = 0;
     do {
         changed = 0;
-        find_defs(f, &du);
         for (b = f->blocks; b; b = b->next)
             constant_branch(b);
         if (changed)
@@ -663,15 +699,20 @@ void pass_cfg(struct ir_func *f)
                 thread_jump(b);
             }
         }
-        if (changed) {
+        any = changed;
+        if (changed)
             ir_cfg(f, irmem);
-            find_defs(f, &du);
-        }
+        changed = 0;
         for (b = f->blocks; b; b = b->next)
             while (join(b))
                 ;
-        ir_cfg(f, irmem);
-    } while (changed && ++rounds < 8);
+        if (changed)
+            ir_cfg(f, irmem);
+        if (any || changed) {
+            opt_did |= DID_GRAPH;
+            known = 0;
+        }
+    } while ((any || changed) && ++rounds < 8);
 }
 
 /* ---- loop rotation ---------------------------------------------------- */

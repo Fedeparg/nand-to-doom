@@ -76,6 +76,19 @@ void *memset(void *p, int c, size_t n)
     }
     if (n >= WSIZE) {
         uint32_t w = (unsigned char)c * 0x01010101U;
+        while (n >= 8 * WSIZE) {
+            uint32_t *dw = (uint32_t *)(void *)d;
+            dw[0] = w;
+            dw[1] = w;
+            dw[2] = w;
+            dw[3] = w;
+            dw[4] = w;
+            dw[5] = w;
+            dw[6] = w;
+            dw[7] = w;
+            d += 8 * WSIZE;
+            n -= 8 * WSIZE;
+        }
         while (n >= WSIZE) {
             *(uint32_t *)(void *)d = w;
             d += WSIZE;

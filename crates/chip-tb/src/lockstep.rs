@@ -16,10 +16,6 @@ pub struct Golden {
     m: Machine,
     ahead: VecDeque<TraceRecord>,
     recent: VecDeque<TraceRecord>,
-    /// Network frames by arrival time; the emulator takes other events with their stamps.
-    frames: VecDeque<(u64, Vec<u8>)>,
-    /// Bytes still missing from the last of them.
-    missing: usize,
     pub compared: u64,
     /// Traps compared, by cause and mode entered.
     pub traps: BTreeMap<(u32, u8), u64>,
@@ -33,7 +29,7 @@ impl Golden {
         let config = Config { ram_bytes, timebase_hz, deterministic: true };
         let mut m = Machine::new(config).expect("no memory for the emulator");
         m.set_trace(true);
-        Golden { m, ahead: VecDeque::new(), recent: VecDeque::new(), frames: VecDeque::new(), missing: 0, compared: 0,
+        Golden { m, ahead: VecDeque::new(), recent: VecDeque::new(), compared: 0,
             traps: BTreeMap::new(), watch: vec![], watched: BTreeMap::new() }
     }
 
@@ -53,71 +49,21 @@ impl Golden {
     }
 
     pub fn schedule(&mut self, script: &[Event]) {
-        for e in script {
+        let mut events = script.iter();
+        while let Some(e) = events.next() {
             match e.kind {
                 events::INPUT => self.m.event_at(e.time, n2d_emu::machine::EVENT_INPUT, e.data),
                 events::UART => self.m.event_at(e.time, n2d_emu::machine::EVENT_UART, e.data),
                 events::NET_LEN => {
-                    self.missing = e.data as usize;
-                    self.frames.push_back((e.time, vec![]));
+                    let n = e.data as usize;
+                    let mut frame: Vec<u8> =
+                        events.by_ref().take(n.div_ceil(4)).flat_map(|w| w.data.to_le_bytes()).collect();
+                    frame.truncate(n);
+                    self.m.net_receive_at(e.time, frame);
                 }
-                _ => {
-                    if let Some((_, f)) = self.frames.back_mut() {
-                        let n = self.missing.min(4);
-                        self.missing -= n;
-                        f.extend(&e.data.to_le_bytes()[..n]);
-                    }
-                }
+                kind => panic!("event of kind {kind} outside a frame"),
             }
         }
-    }
-
-    /// Moves network frames to where the emulator can receive them, on a model loaded like the one for the run.
-    ///
-    /// The emulator takes key and UART events with their stamps, but a frame only from the host, between two calls
-    /// of `run`; and `run` returns after having taken an interrupt that is pending then. A frame that arrives in
-    /// the very instant in which another interrupt is taken would come too late to win against it, unlike in the
-    /// circuit. Such frames get the next free instant, for both sides.
-    pub fn settle(mut self, script: Vec<Event>) -> Vec<Event> {
-        if !script.iter().any(|e| e.kind == events::NET_LEN) {
-            return script;
-        }
-        self.schedule(&script);
-        let mut times: Vec<u64> = vec![];
-        let mut interrupted = false;
-        while let Some(f) = self.frames.front_mut() {
-            let now = self.m.mtime();
-            if f.0 <= now {
-                if interrupted {
-                    f.0 = now + 1;
-                    continue;
-                }
-                let f = self.frames.pop_front().expect("checked");
-                times.push(f.0.max(times.last().copied().unwrap_or(0)));
-                self.m.net_receive(f.1);
-                continue;
-            }
-            let wait = f.0 - now;
-            let status = self.m.run(wait.min(1 << 16) as u32);
-            if let Some(r) = self.m.take_trace(usize::MAX).last() {
-                interrupted = r.kind == n2d_cosim::KIND_TRAP && r.cause >> 31 != 0;
-            }
-            match status {
-                Status::Budget => {}
-                Status::Idle => self.m.advance(wait.min(1 << 30) as u32),
-                _ => break, // the program has ended
-            }
-        }
-        let mut n = 0;
-        let mut out = script;
-        for e in out.iter_mut().filter(|e| e.kind == events::NET_LEN || e.kind == events::NET_DATA) {
-            n += (e.kind == events::NET_LEN) as usize;
-            if let Some(&t) = times.get(n - 1) {
-                e.time = t;
-            }
-        }
-        out.sort_by_key(|e| e.time);
-        out
     }
 
     /// Ticks spent idle in WFI so far (the emulator may be some records ahead).
@@ -128,23 +74,10 @@ impl Golden {
     /// Runs the emulator until it has produced something, or cannot.
     fn refill(&mut self) {
         for _ in 0..100_000 {
-            while self.frames.front().is_some_and(|f| f.0 <= self.m.mtime()) {
-                let f = self.frames.pop_front().expect("checked").1;
-                self.m.net_receive(f);
-            }
-            // Stop exactly at the arrival of the next frame.
-            let budget = self.frames.front().map_or(4096, |f| (f.0 - self.m.mtime()).min(4096));
-            let status = self.m.run(budget as u32);
+            let status = self.m.run(4096);
             self.ahead.extend(self.m.take_trace(usize::MAX));
-            if !self.ahead.is_empty() || matches!(status, Status::HaltOk | Status::HaltFail | Status::Reset) {
+            if !self.ahead.is_empty() || status != Status::Budget {
                 return;
-            }
-            if status == Status::Idle {
-                match self.frames.front() {
-                    // Idle time passes until the frame arrives.
-                    Some(f) => self.m.advance((f.0 - self.m.mtime()).min(1 << 30) as u32),
-                    None => return,
-                }
             }
         }
     }
@@ -152,9 +85,6 @@ impl Golden {
     /// Saves the position in the run, not the emulator: `restore` runs the program again, without a trace,
     /// which is some hundred times faster than the circuit.
     pub fn save<W: Write>(&mut self, w: &mut Writer<W>) -> io::Result<()> {
-        if !self.frames.is_empty() {
-            return Err(bad("network frames are still scheduled: not supported"));
-        }
         // A run that ends because its budget is used up ends in a state that depends on `mtime` alone.
         let at = self.m.mtime() + 1;
         self.run_to(at);
