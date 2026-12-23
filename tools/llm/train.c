@@ -90,7 +90,7 @@ static real *params, *wt; /* wt: every matrix transposed ([in][out]), same offse
 static int nthreads = 2;
 
 struct acts {
-    real *x, *r1, *n1, *q, *k, *v, *p, *a, *xm, *r2, *n2, *h1, *h3, *g;
+    real *x, *r1, *n1, *q, *k, *v, *kt, *vt, *p, *a, *xm, *r2, *n2, *h1, *h3, *sg, *g;
 };
 
 struct work {
@@ -123,6 +123,7 @@ static void work_init(struct work *w)
         struct acts *a = &w->la[l];
         a->x = zalloc(T * d); a->r1 = zalloc(T); a->n1 = zalloc(T * d);
         a->q = zalloc(T * d); a->k = zalloc(T * d); a->v = zalloc(T * d);
+        a->kt = zalloc(T * d); a->vt = zalloc(T * d); a->sg = zalloc(T * F);
         a->p = zalloc(H * T * T); a->a = zalloc(T * d); a->xm = zalloc(T * d);
         a->r2 = zalloc(T); a->n2 = zalloc(T * d);
         a->h1 = zalloc(T * F); a->h3 = zalloc(T * F); a->g = zalloc(T * F);
@@ -138,72 +139,85 @@ static void work_init(struct work *w)
 
 /* ---------------------------------------------------------------- kernels */
 
-/* y_r[0..n) += a_r * x[0..n) for four rows (the work horse of every matmul) */
-static void axpy4(real *restrict y0, real *restrict y1, real *restrict y2, real *restrict y3, real a0,
-                  real a1, real a2, real a3, const real *restrict x, int n)
-{
-    int i;
-    for (i = 0; i < n; i++) {
-        real xv = x[i];
-        y0[i] += a0 * xv;
-        y1[i] += a1 * xv;
-        y2[i] += a2 * xv;
-        y3[i] += a3 * xv;
-    }
-}
-
-static void axpy1(real *restrict y, real a, const real *restrict x, int n)
+/* y[0..n) += a * x[0..n) */
+static void axpy(real *restrict y, real a, const real *restrict x, int n)
 {
     int i;
     for (i = 0; i < n; i++)
         y[i] += a * x[i];
 }
 
+/* C[m][n] += sum_k A(m,k) B[k][n], with A(m,k) = A[m * sam + k * sak], B and C row-major
+ * with row strides ldb and ldc. Blocks of 4 x 16 results stay in registers while k
+ * runs; every element of C is summed in the order k = 0, 1, ... and then added. */
+#define MB 4
+#define NB 16
+static void gemm(real *C, int ldc, const real *A, int sam, int sak, const real *B, int ldb, int M, int K, int N)
+{
+    int m, n, k, j;
+    for (n = 0; n + NB <= N; n += NB) {
+        for (m = 0; m + MB <= M; m += MB) {
+            /* this exact shape (a 2-D array, constant bounds) is what GCC keeps in
+             * vector registers; other spellings were 10x slower (docs/LLM.md §4) */
+            real acc[MB][NB];
+            const real *a = A + (size_t)m * sam, *b = B + n;
+            int r;
+            for (r = 0; r < MB; r++)
+                for (j = 0; j < NB; j++)
+                    acc[r][j] = 0;
+            for (k = 0; k < K; k++) {
+                for (r = 0; r < MB; r++) {
+                    real av = a[r * sam];
+                    for (j = 0; j < NB; j++)
+                        acc[r][j] += av * b[j];
+                }
+                a += sak;
+                b += ldb;
+            }
+            for (r = 0; r < MB; r++)
+                for (j = 0; j < NB; j++)
+                    C[(size_t)(m + r) * ldc + n + j] += acc[r][j];
+        }
+        for (; m < M; m++)
+            for (j = n; j < n + NB; j++) {
+                real acc = 0;
+                for (k = 0; k < K; k++)
+                    acc += A[(size_t)m * sam + (size_t)k * sak] * B[(size_t)k * ldb + j];
+                C[(size_t)m * ldc + j] += acc;
+            }
+    }
+    for (m = 0; m < M; m++)
+        for (j = n; j < N; j++) {
+            real acc = 0;
+            for (k = 0; k < K; k++)
+                acc += A[(size_t)m * sam + (size_t)k * sak] * B[(size_t)k * ldb + j];
+            C[(size_t)m * ldc + j] += acc;
+        }
+}
+
 /* Y[T][out] = X[T][in] W^T, given WT[in][out] */
 static void mm_fwd(real *Y, const real *X, const real *WT, int T, int in, int out)
 {
-    int t, i;
     memset(Y, 0, sizeof(real) * (size_t)T * (size_t)out);
-    for (t = 0; t + 4 <= T; t += 4) {
-        real *y0 = Y + (size_t)t * out, *y1 = y0 + out, *y2 = y1 + out, *y3 = y2 + out;
-        const real *x0 = X + (size_t)t * in, *x1 = x0 + in, *x2 = x1 + in, *x3 = x2 + in;
-        for (i = 0; i < in; i++)
-            axpy4(y0, y1, y2, y3, x0[i], x1[i], x2[i], x3[i], WT + (size_t)i * out, out);
-    }
-    for (; t < T; t++)
-        for (i = 0; i < in; i++)
-            axpy1(Y + (size_t)t * out, X[(size_t)t * in + i], WT + (size_t)i * out, out);
+    gemm(Y, out, X, in, 1, WT, out, T, in, out);
 }
 
 /* dX[T][in] += dY[T][out] W, W[out][in] */
 static void mm_bwd_x(real *dX, const real *dY, const real *W, int T, int in, int out)
 {
-    int t, o;
-    for (t = 0; t + 4 <= T; t += 4) {
-        real *y0 = dX + (size_t)t * in, *y1 = y0 + in, *y2 = y1 + in, *y3 = y2 + in;
-        const real *g0 = dY + (size_t)t * out, *g1 = g0 + out, *g2 = g1 + out, *g3 = g2 + out;
-        for (o = 0; o < out; o++)
-            axpy4(y0, y1, y2, y3, g0[o], g1[o], g2[o], g3[o], W + (size_t)o * in, in);
-    }
-    for (; t < T; t++)
-        for (o = 0; o < out; o++)
-            axpy1(dX + (size_t)t * in, dY[(size_t)t * out + o], W + (size_t)o * in, in);
+    gemm(dX, in, dY, out, 1, W, in, T, out, in);
 }
 
 /* dW[out][in] += dY[T][out]^T X[T][in] */
 static void mm_bwd_w(real *dW, const real *dY, const real *X, int T, int in, int out)
 {
-    int t, o;
-    for (o = 0; o + 4 <= out; o += 4) {
-        real *w0 = dW + (size_t)o * in, *w1 = w0 + in, *w2 = w1 + in, *w3 = w2 + in;
-        for (t = 0; t < T; t++) {
-            const real *g = dY + (size_t)t * out + o;
-            axpy4(w0, w1, w2, w3, g[0], g[1], g[2], g[3], X + (size_t)t * in, in);
-        }
-    }
-    for (; o < out; o++)
-        for (t = 0; t < T; t++)
-            axpy1(dW + (size_t)o * in, dY[(size_t)t * out + o], X + (size_t)t * in, in);
+    gemm(dW, in, dY, 1, out, X, in, out, T, in);
+}
+
+/* exp in the working precision: expf for float (several times faster than exp) */
+static real rexp(real x)
+{
+    return sizeof(real) == sizeof(float) ? (real)expf((float)x) : (real)exp((double)x);
 }
 
 static void rmsnorm_fwd(real *y, real *r, const real *x, const real *g, int T, int d)
@@ -245,36 +259,40 @@ static void rmsnorm_bwd(real *dx, real *dg, const real *dy, const real *x, const
     }
 }
 
+/* kt, vt: per head [hd][T], so that the loops over positions are contiguous */
 static void attention_fwd(struct acts *a, int T)
 {
     int d = cfg.d, H = cfg.H, hd = d / H, h, t, u, j;
     real scale = (real)(1.0 / sqrt((double)hd));
+    for (h = 0; h < H; h++)
+        for (j = 0; j < hd; j++)
+            for (u = 0; u < T; u++) {
+                a->kt[((size_t)h * hd + j) * T + u] = a->k[(size_t)u * d + h * hd + j];
+                a->vt[((size_t)h * hd + j) * T + u] = a->v[(size_t)u * d + h * hd + j];
+            }
     for (h = 0; h < H; h++) {
         for (t = 0; t < T; t++) {
             const real *q = a->q + (size_t)t * d + h * hd;
-            real *p = a->p + ((size_t)h * T + t) * T, mx = -1e30f, sum = 0;
+            real *p = a->p + ((size_t)h * T + t) * T, mx, sum = 0;
             real *out = a->a + (size_t)t * d + h * hd;
-            for (u = 0; u <= t; u++) {
-                const real *k = a->k + (size_t)u * d + h * hd;
-                real s = 0;
-                for (j = 0; j < hd; j++)
-                    s += q[j] * k[j];
-                p[u] = s * scale;
+            for (u = 0; u <= t; u++)
+                p[u] = 0;
+            for (j = 0; j < hd; j++)
+                axpy(p, q[j] * scale, a->kt + ((size_t)h * hd + j) * T, t + 1);
+            mx = p[0];
+            for (u = 1; u <= t; u++)
                 if (p[u] > mx)
                     mx = p[u];
-            }
             for (u = 0; u <= t; u++) {
-                p[u] = (real)exp((double)(p[u] - mx));
+                p[u] = rexp(p[u] - mx);
                 sum += p[u];
             }
+            for (u = 0; u <= t; u++)
+                p[u] /= sum;
             for (j = 0; j < hd; j++)
                 out[j] = 0;
-            for (u = 0; u <= t; u++) {
-                const real *v = a->v + (size_t)u * d + h * hd;
-                p[u] /= sum;
-                for (j = 0; j < hd; j++)
-                    out[j] += p[u] * v[j];
-            }
+            for (u = 0; u <= t; u++)
+                axpy(out, p[u], a->v + (size_t)u * d + h * hd, hd);
         }
     }
 }
@@ -292,24 +310,18 @@ static void attention_bwd(struct work *w, struct acts *a, int T)
             const real *p = a->p + ((size_t)h * T + t) * T, *da = w->da + (size_t)t * d + h * hd;
             const real *q = a->q + (size_t)t * d + h * hd;
             real *dq = w->dq + (size_t)t * d + h * hd, dot = 0;
+            for (u = 0; u <= t; u++)
+                dp[u] = 0;
+            for (j = 0; j < hd; j++)
+                axpy(dp, da[j], a->vt + ((size_t)h * hd + j) * T, t + 1);
+            for (u = 0; u <= t; u++)
+                dot += p[u] * dp[u];
+            for (u = 0; u <= t; u++)
+                dp[u] = p[u] * (dp[u] - dot) * scale; /* now d(score) */
             for (u = 0; u <= t; u++) {
-                const real *v = a->v + (size_t)u * d + h * hd;
-                real *dv = w->dv + (size_t)u * d + h * hd, s = 0;
-                for (j = 0; j < hd; j++) {
-                    s += da[j] * v[j];
-                    dv[j] += p[u] * da[j];
-                }
-                dp[u] = s;
-                dot += p[u] * s;
-            }
-            for (u = 0; u <= t; u++) {
-                const real *k = a->k + (size_t)u * d + h * hd;
-                real *dk = w->dk + (size_t)u * d + h * hd;
-                real ds = p[u] * (dp[u] - dot) * scale;
-                for (j = 0; j < hd; j++) {
-                    dq[j] += ds * k[j];
-                    dk[j] += ds * q[j];
-                }
+                axpy(dq, dp[u], a->k + (size_t)u * d + h * hd, hd);
+                axpy(w->dk + (size_t)u * d + h * hd, dp[u], q, hd);
+                axpy(w->dv + (size_t)u * d + h * hd, p[u], da, hd);
             }
         }
     }
@@ -317,7 +329,7 @@ static void attention_bwd(struct work *w, struct acts *a, int T)
 
 static real sigmoid(real z)
 {
-    return (real)(1.0 / (1.0 + exp(-(double)z)));
+    return 1 / (1 + rexp(-z));
 }
 
 /* Forward (and backward when w->backward) of one sequence: tokens s[0..T]. */
@@ -350,8 +362,10 @@ static void run_seq(struct work *w, const uint16_t *s, real loss_scale)
         rmsnorm_fwd(a->n2, a->r2, a->xm, P + o->g2, T, d);
         mm_fwd(a->h1, a->n2, wt + o->w1, T, d, F);
         mm_fwd(a->h3, a->n2, wt + o->w3, T, d, F);
-        for (n = 0; n < (size_t)T * F; n++)
-            a->g[n] = a->h1[n] * sigmoid(a->h1[n]) * a->h3[n];
+        for (n = 0; n < (size_t)T * F; n++) {
+            a->sg[n] = sigmoid(a->h1[n]);
+            a->g[n] = a->h1[n] * a->sg[n] * a->h3[n];
+        }
         mm_fwd(xnext, a->g, wt + o->w2, T, F, d);
         for (n = 0; n < (size_t)T * d; n++)
             xnext[n] += a->xm[n];
@@ -362,15 +376,20 @@ static void run_seq(struct work *w, const uint16_t *s, real loss_scale)
         real *z = w->logits + (size_t)t * V, mx = z[0];
         double sum = 0;
         int tgt = s[t + 1];
+        real zt;
         for (i = 1; i < V; i++)
             if (z[i] > mx)
                 mx = z[i];
-        for (i = 0; i < V; i++)
-            sum += exp((double)(z[i] - mx));
-        w->loss += -((double)(z[tgt] - mx) - log(sum));
+        zt = z[tgt] - mx;
+        for (i = 0; i < V; i++) {
+            z[i] = rexp(z[i] - mx);
+            sum += z[i];
+        }
+        w->loss += -((double)zt - log(sum));
         if (w->backward) {
+            real k = (real)(loss_scale / sum);
             for (i = 0; i < V; i++)
-                z[i] = (real)(exp((double)(z[i] - mx)) / sum) * loss_scale;
+                z[i] *= k;
             z[tgt] -= loss_scale;
         }
     }
@@ -393,7 +412,7 @@ static void run_seq(struct work *w, const uint16_t *s, real loss_scale)
         mm_bwd_x(w->dg, w->dx, P + o->w2, T, F, d);
         mm_bwd_w(G + o->w2, w->dx, a->g, T, F, d);
         for (n = 0; n < (size_t)T * F; n++) {
-            real z = a->h1[n], sg = sigmoid(z);
+            real z = a->h1[n], sg = a->sg[n];
             w->dh3[n] = w->dg[n] * z * sg;
             w->dh1[n] = w->dg[n] * a->h3[n] * sg * (1 + z * (1 - sg));
         }
