@@ -124,7 +124,8 @@ def kernel():
             code, text = run([EMU, "--fast", "--deterministic", "--events", f.name, "--kernel", f"{d}/kernel.elf",
                               "--max-instr", "20000000000"])
         # sizes of programs, free memory and measured rates are the toolchain's
-        text = re.sub(r"^(-\s+)\d+ ", r"\1SIZE ", text, flags=re.M)
+        text = re.sub(r"^-\s+\d+ ", "- SIZE ", text, flags=re.M)
+        text = re.sub(r"^(initrd: \d+ entries), \d+ bytes", r"\1", text, flags=re.M)
         return code, "\n".join(x for x in text.splitlines() if not re.match(r"# |paging on", x)) + "\n"
     compare("kernel-suite", both(suite), 50)
     compare("kernel-session", both(session), 30)
