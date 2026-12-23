@@ -172,6 +172,58 @@ fn bad_memory_files() {
 }
 
 #[test]
+fn comparing_nothing_is_not_a_success() {
+    let d = compile("module M(in a: bit, out y: bit) { y = !a; }", "M");
+    assert!(equiv_with(&d, Options { cycles: 0, ..Options::default() }, |_, _, _| {}).is_err());
+    for args in [&["--cycles", "0"][..], &["--cycles", "0", "--no-prove"], &["--no-sim", "--no-prove"]] {
+        let (ok, t) = nhdl(&[&["equiv", "counter.nhdl"], args].concat());
+        assert!(!ok && t.contains("nothing"), "{t}");
+    }
+    let (ok, t) = nhdl(&["equiv", "counter.nhdl", "--no-sim"]);
+    assert!(ok && t.contains("proven equal") && t.contains("not simulated"), "{t}");
+}
+
+/// Assertions are part of what the simulators must agree on.
+#[test]
+fn a_wrong_assertion_is_noticed() {
+    let d = compile("module M(in a: bits<4>, out y: bit) { y = a[0]; assert(a != 9, \"nine\"); }", "M");
+    let mut net = n2d_hdl::gates::lower(&d);
+    net.fails[0] = 0;
+    let e = n2d_hdl::equiv::equiv_from(&d, GateSim::with_netlist(d.clone(), net, 8), Options::default(), |_, _, _| {}).unwrap_err();
+    assert!(e.contains("nine"), "{e}");
+}
+
+/// How much of the circuit the stimulus reached is part of the result.
+#[test]
+fn unexercised_gates_are_counted() {
+    let d = compile("module M(in k: bits<64>, in a: bits<8>, out y: bits<8>) { y = if k == 0x0123_4567_89AB_CDEF { ~a } else { a }; }", "M");
+    let r = equiv_with(&d, Options::default(), |_, _, _| {}).unwrap();
+    assert!(r.exercised > 0 && r.exercised < r.gates, "{r:?}");
+}
+
+/// Addresses beyond the end of a macro read 0 and write nothing, on every engine.
+#[test]
+fn macro_addresses_beyond_the_end() {
+    let src = "module M(in we: bit, in a: bits<16>, in d: bits<32>, out q: bits<32>) { mem m: [bits<32>; 200]; q = m[a]; logic { if we { m[a] <- d; } } }";
+    let design = compile(src, "M");
+    assert!(matches!(n2d_hdl::gates::lower(&design).mems[0], n2d_hdl::gates::MemImpl::Macro));
+    let mut b = Both::new(&design);
+    b.set("rst", 0);
+    b.set("we", 1);
+    for (a, d) in [(199, 7), (200, 9), (255, 9), (199 + 256, 9), (0x8000, 9), (0xFFFF, 9)] {
+        b.set("a", a);
+        b.set("d", d);
+        b.step();
+    }
+    b.set("we", 0);
+    for a in [199u64, 200, 255, 199 + 256, 0x8000, 0xFFFF, 0, 455 - 256] {
+        b.set("a", a);
+        b.is("q", if a == 199 { 7 } else { 0 });
+    }
+}
+
+/// Two loops may each declare an `r`. Both must stay visible, and the written netlist must keep their memories apart.
+#[test]
 fn equal_names_in_different_scopes_stay_apart() {
     let src = "module M(in we: bit, in a: bits<7>, in d: bits<64>, out x: bits<64>, out y: bits<64>, out reg reg_out: bit = 0) {
         reg_out <- 1;
@@ -191,28 +243,4 @@ fn equal_names_in_different_scopes_stay_apart() {
     mems.sort();
     mems.dedup();
     assert_eq!(mems.len(), 2, "{mems:?}");
-}
-
-#[test]
-fn comparing_nothing_is_not_a_success() {
-    let d = compile("module M(in a: bit, out y: bit) { y = !a; }", "M");
-    assert!(equiv_with(&d, Options { cycles: 0, ..Options::default() }, |_, _, _| {}).is_err());
-    let (ok, t) = nhdl(&["equiv", "counter.nhdl", "--cycles", "0"]);
-    assert!(!ok && t.contains("nothing"), "{t}");
-}
-
-#[test]
-fn a_wrong_assertion_is_noticed() {
-    let d = compile("module M(in a: bits<4>, out y: bit) { y = a[0]; assert(a != 9, \"nine\"); }", "M");
-    let mut net = n2d_hdl::gates::lower(&d);
-    net.fails[0] = 0;
-    let e = n2d_hdl::equiv::equiv_from(&d, GateSim::with_netlist(d.clone(), net, 8), Options::default(), |_, _, _| {}).unwrap_err();
-    assert!(e.contains("nine"), "{e}");
-}
-
-#[test]
-fn unexercised_gates_are_counted() {
-    let d = compile("module M(in k: bits<64>, in a: bits<8>, out y: bits<8>) { y = if k == 0x0123_4567_89AB_CDEF { ~a } else { a }; }", "M");
-    let r = equiv_with(&d, Options::default(), |_, _, _| {}).unwrap();
-    assert!(r.exercised > 0 && r.exercised < r.gates, "{r:?}");
 }

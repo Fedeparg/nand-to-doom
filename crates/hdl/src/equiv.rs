@@ -5,6 +5,7 @@
 //! edge; all named internal signals and assertions every few cycles.
 //!
 //! This is testing: it can only show differences, and `Report::exercised` tells how much of the circuit took part.
+//! `prove` shows that there are none.
 
 use crate::design::{Design, SigKind, Target};
 use crate::fast::FastSim;
