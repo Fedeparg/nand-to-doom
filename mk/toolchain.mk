@@ -17,7 +17,7 @@
 #   TC_USER       runs a user mode program: $(TC_USER) prog args
 #   TC_MACHINE    boots a kernel on the console: $(TC_MACHINE) kernel.elf (gnu: inside the container)
 #   TC_CONTAINER  not empty: this make has no cross compiler and must repeat itself in the container
-#   TC_DEPS       files every target object depends on: a new compiler rebuilds everything
+#   TC_DEPS       files every target object depends on: a new compiler or level rebuilds everything
 #   DK            prefix that runs one command in the container (empty inside it)
 #
 # A directory uses its own CC, AS, LD, AR, NM if given on the command line, else TC_*.
@@ -58,6 +58,12 @@ tc-build:
 	@mkdir -p $(TC_HBIN)
 	@MAKEFLAGS= MAKEOVERRIDES= flock $(TC_HBIN)/.lock $(MAKE) -s --no-print-directory -C $(TC_ROOT)/cc all CC=$(HOSTCC)
 $(TC_DEPS): tc-build ;
+# the level the tree was built at: another N2D_OPT rebuilds it
+TC_STAMP := $(TDIR)/.opt
+ifneq ($(shell cat $(TC_STAMP) 2>/dev/null),$(N2D_OPT))
+$(shell mkdir -p $(TDIR) && echo $(N2D_OPT) > $(TC_STAMP))
+endif
+TC_DEPS += $(TC_STAMP)
 
 else ifeq ($(TOOLCHAIN),gnu)
 
