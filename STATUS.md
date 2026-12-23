@@ -8,6 +8,7 @@ Updated by the orchestrator at every merge. A new session must be able to contin
 - Fast emulator `n2d-emu` (native + wasm, user mode, web page): `tools/heavy timeout 400 cargo test --release -p n2d-emu -p n2d-cosim`; riscv-tests 140 pass / 0 fail / 4 excluded: `tools/heavy timeout 300 tests/riscv-tests/run`; page test: `tools/heavy timeout 300 make -C web test`. ~470 MIPS native, ~330 MIPS wasm.
 - **Browser demo**: our kernel boots to its shell in a browser tab with the n2fs disk as root. Humans: `make demo` then open http://localhost:8000/ ; agents: `tools/heavy timeout 900 make image && make serve` (never run the server under `tools/heavy`); e2e in headless Chrome: `tools/heavy timeout 300 tests/e2e/run`. Screenshot: `docs/img/shell.png`. Root FS content is listed in `tools/demo/mkimage`.
 - **Chip**: the whole machine in NHDL (`rtl/`, 105k NAND + 7.4k flip-flops; RV32IMA M/S/U, Sv32+TLB, CSRs, CLINT, PLIC, UART and all N2D devices, optional caches). `tools/heavy timeout 600 make -C rtl check` (equiv on 24 modules, hello on gate+fast in lock-step with the emulator); `make -C rtl riscv-tests` (140 pass / 0 fail / 4 excluded, all traces equal to the emulator's); `make -C rtl torture SEEDS=60`; boots our kernel from ROM+disk and passes the 62-test suite: `target/release/n2d-chip --stats --rom build/target/rom.bin --disk build/quick.img --max-cycles 2000000000 -` (~10 min, ~1 MHz simulated).
+- Own userland (`user/`: init, a real `sh` with line editing/scripts/functions, ~55 utilities incl. grep/sed/find/diff/less, and our own `make`), linked with our `nld`: `tools/heavy timeout 590 make -C user test` (111 host differential cases vs dash/coreutils; 124 + 24 in-system cases on n2fs root under n2d-emu).
 - Own libm (`libc/math`, all C99 real functions except erf/gamma/fma; ≤ 1 ulp on sampled exact judge; table in `libc/math/ACCURACY.md`): `tools/heavy timeout 300 make -C libc/math check`. Link order: `libm.a libc.a librt.a`.
 - Own TCP/IP stack n2net + kernel sockets + emulator virtual gateway (10.0.2.2: DHCP, DNS, built-in HTTP, NAT to host sockets with `--net`): `make -C net check`; `tools/heavy timeout 590 make -C net test` (ASan, Linux TAP interop 37/37); in-system `nettest` inside `make -C kernel test`.
 - Own HDL "NHDL" (`docs/hdl/LANGUAGE.md`, `docs/hdl/TOOLS.md`): parser, checks, elaboration to NAND2+DFF+memory macros, `gate` and `fast` simulators (fast JITs to x86-64; ~0.9 MHz on a 50k-NAND design), `equiv`: `tools/heavy timeout 300 cargo test -p n2d-hdl --release`.
@@ -25,7 +26,7 @@ Wave 1, launched 2026-12-23 ~00:30, one agent per team, each on its own worktree
 - compiler core (Opus high): `cc/ncc1`, `cc/driver`, `cc/tests`.
 - desktop (Opus high): `desktop/`, `tests/desktop`, kernel shm/IPC/pty.
 - Doom port (Opus medium): `ports/doom`, `tests/doom`.
-- userland (Sonnet): `user/` (shell, coreutils, make), `tests/user`.
+- userland follow-up (Sonnet): kernel `link/chmod/utime/statfs/procinfo`, nld exec bit, real userland in the demo image.
 - reviewers (Opus): kernel, emulator, libc+cpp+binutils → `docs/reviews/`.
 
 ## Pacing note
@@ -41,6 +42,7 @@ The 5-hour usage window was exhausted at ~02:00 on 2026-12-23 with 12 agents in 
 - GNU gcc/as/ld (Docker) build the kernel, ROM, `user/mini` and librt. `kernel/compat/std{int,def}.h` until libc headers land.
 
 ## Known problems
+- Kernel lacks `link`, `chmod`, `utime`, `statfs`, process listing (follow-up in progress); `nld` writes outputs without the execute bit. Both block an in-system self-rebuild.
 - Chip: full kernel suite was run on the circuit but not in lock-step (longest lock-step kernel run: 44M records); random torture programs raise no external interrupts; riscv-arch-test not run; no write buffer (CPI ~5 with slow RAM + caches).
 - `n2d-emu --net` maps guest connections to 10.0.2.2:P onto the host's 127.0.0.1:P (off by default; deterministic mode only has built-in services). Stack lacks IP reassembly, window scaling, SACK, IPv6. WASM gateway compiled but not yet run in a browser (`web/js/machine.js` must call `n2d_net_gateway()` and drop `dropFrames`).
 - `/dev/kstat` lets any process halt the machine (test hook): restrict before release.
