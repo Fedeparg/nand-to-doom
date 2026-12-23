@@ -748,6 +748,86 @@ static int gradcheck(void)
     return worst < 1e-6 ? 0 : 1;
 }
 
+/* ---------------------------------------------------------------- PyTorch fixture */
+
+/* tools/llm/train_torch.py --fixture writes a model, a batch, and the loss and the
+ * gradient PyTorch computes for them (float64). Here the same batch goes through
+ * this trainer's forward and backward pass; the two must agree, which shows that
+ * the PyTorch script trains exactly the model defined here. File: "N2DFIX01",
+ * u32 V d L H F T B, f64 params[P] (layout of model.h), u16 tokens[B][T+1],
+ * f64 loss, f64 grad[P], little-endian. */
+static double rd_f64(const unsigned char *p)
+{
+    uint64_t u = 0;
+    double v;
+    int i;
+    for (i = 7; i >= 0; i--)
+        u = u << 8 | p[i];
+    memcpy(&v, &u, 8);
+    return v;
+}
+
+static int fixture(const char *path)
+{
+    size_t n, i, need, off;
+    unsigned char *buf = (unsigned char *)read_file(path, &n);
+    int B, b, t;
+    uint16_t *tok;
+    const uint16_t **sp;
+    double loss, want, gmax = 0, emax = 0, tol = sizeof(real) == sizeof(double) ? 1e-9 : 2e-4;
+    if (!buf || n < 36 || memcmp(buf, "N2DFIX01", 8) != 0) {
+        fprintf(stderr, "train: %s: not a fixture\n", path);
+        return 2;
+    }
+    cfg.V = (int)get_u32(buf + 8); cfg.d = (int)get_u32(buf + 12); cfg.L = (int)get_u32(buf + 16);
+    cfg.H = (int)get_u32(buf + 20); cfg.F = (int)get_u32(buf + 24); cfg.T = (int)get_u32(buf + 28);
+    B = (int)get_u32(buf + 32);
+    if (!config_valid(&cfg) || B <= 0)
+        return 2;
+    layout_init(&lo, &cfg);
+    need = 36 + 8 * lo.total + 2 * (size_t)B * (cfg.T + 1) + 8 + 8 * lo.total;
+    if (n != need) {
+        fprintf(stderr, "train: %s: size %zu, expected %zu\n", path, n, need);
+        return 2;
+    }
+    params = zalloc(lo.total);
+    wt = zalloc(lo.total);
+    for (i = 0; i < lo.total; i++)
+        params[i] = (real)rd_f64(buf + 36 + 8 * i);
+    off = 36 + 8 * lo.total;
+    tok = malloc(sizeof(uint16_t) * (size_t)B * (cfg.T + 1));
+    sp = malloc(sizeof *sp * (size_t)B);
+    for (b = 0; b < B; b++) {
+        for (t = 0; t <= cfg.T; t++) {
+            size_t k = (size_t)b * (cfg.T + 1) + t;
+            tok[k] = (uint16_t)(buf[off + 2 * k] | buf[off + 2 * k + 1] << 8);
+        }
+        sp[b] = tok + (size_t)b * (cfg.T + 1);
+    }
+    off += 2 * (size_t)B * (cfg.T + 1);
+    want = rd_f64(buf + off);
+    off += 8;
+    works = calloc((size_t)nthreads, sizeof *works);
+    for (b = 0; b < nthreads; b++)
+        work_init(&works[b]);
+    loss = run_batch(sp, B, 1);
+    for (i = 0; i < lo.total; i++) {
+        double g = rd_f64(buf + off + 8 * i);
+        if (fabs(g) > gmax)
+            gmax = fabs(g);
+    }
+    for (i = 0; i < lo.total; i++) {
+        double e = fabs((double)works[0].grad[i] - rd_f64(buf + off + 8 * i)) / gmax;
+        if (e > emax)
+            emax = e;
+    }
+    printf("fixture: %zu parameters, %d sequences; loss PyTorch %.12f here %.12f (relative difference "
+           "%.1e); gradient max difference / max |gradient| %.1e (limit %.0e) %s\n",
+           lo.total, B, want, loss, fabs(loss - want) / fabs(want), emax, tol,
+           fabs(loss - want) / fabs(want) < tol && emax < tol ? "ok" : "FAIL");
+    return fabs(loss - want) / fabs(want) < tol && emax < tol ? 0 : 1;
+}
+
 /* ---------------------------------------------------------------- main */
 
 static double now(void)
@@ -799,6 +879,8 @@ int main(int argc, char **argv)
         const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : NULL;
         if (strcmp(a, "-gradcheck") == 0)
             return gradcheck();
+        if (strcmp(a, "-fixture") == 0 && v)
+            return fixture(v);
 #define OPT(name, stmt) else if (strcmp(a, name) == 0 && v) { stmt; i++; }
         if (0) {}
         OPT("-ckpt", ckpt = v) OPT("-data", train_path = v) OPT("-valid", valid_path = v)
