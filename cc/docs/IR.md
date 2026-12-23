@@ -36,9 +36,9 @@ statement-level temporary (`&&`, `?:`, struct call results) a slot and accesses 
 ### SSA status
 
 irgen output has **exactly one definition per vreg** and needs no phis (joins go through slots), i.e. it is
-valid SSA from the start. After `mem2reg` phis appear. Before legalisation the function must be **out of SSA**:
-no `phi`; multiple definitions of a vreg are then allowed. Later stages handle them correctly (they fold only
-constants/addresses with a single definition).
+valid SSA from the start. After `mem2reg` phis appear. The function stays in SSA form through legalisation, until
+`out-of-ssa`, the last pass: from there on vregs may have several definitions, and instruction selection folds
+only constants and addresses with a single one.
 
 ## Instructions
 
@@ -52,9 +52,10 @@ constants/addresses with a single definition).
 | `sym` | `dst = &sym + imm` (data or function address) |
 | `copy` | `dst = a` |
 | `add sub mul divs divu rems remu and or xor` | i32/i64; wrap-around. Division by zero / overflow behave as RV32M: not UB in the IR, never trap |
-| `shl shrs shru` | `b` is always **i32**, whatever `ty`; counts ≥ width are undefined |
+| `shl shrs shru` | `b` is always **i32**, whatever `ty`; counts ≥ width are undefined (modulo 32 once legalised) |
 | `neg not` | i32/i64 |
-| `mulhu` | high 32 bits of an unsigned 32×32 product (created by legalisation) |
+| `mulhu mulhs` | high 32 bits of an unsigned or signed 32×32 product |
+| `hi` | `%hi(sym + imm)`, only after `bases` |
 | `fadd fsub fmul fdiv fneg` | f32/f64, round to nearest even; not associative, no `x+0 → x` |
 | `eq ne lts les ltu leu` | operands of type `aty` (i32/i64), result i32 0/1. `>`/`≥` are swapped operands |
 | `feq fne flt fle fgt fge` | operands f32/f64; false on NaN except `fne` |
@@ -97,21 +98,50 @@ first `i32` parameter carries the address for results > 8 bytes. So a pass sees 
 - Loads through a null or wild pointer are undefined in C, but the kernel reads device registers through constant
   addresses: those accesses are `volatile`.
 
-## Plugging in passes
+## The passes
 
-`opt.c` has the `passes[]` table: name, lowest `-O` level, `void run(struct ir_func *)`. Suggested order:
-CFG clean-up → mem2reg → constant folding/SCCP → copy propagation, GVN → DCE → LICM/strength reduction →
-(unit level: inlining, from `optimize_unit`, since the IR of the whole file is in memory) → out-of-SSA with
-coalescing. New instructions: `new_ins(&perm, op)`, `new_vreg(f, ty)`, `ir_insert_before`, `ir_remove`.
+`opt.c` has the tables: name, lowest `-O` level, `void run(struct ir_func *)`. `-O0` runs none of them, `-O1` the
+short list, `-O2` everything. Internal interfaces are in `opt.h`. After every pass the driver resets `tmpmem` (scratch
+memory), calls `ir_cfg` and, with `-verify-ir`, the verifier.
 
-After legalisation (`legal.c`) all vregs are `i32`, 64-bit values are pairs (`dst`/`dst2`, `ret a,b`), soft-float and
-64-bit division/variable shifts are calls to the runtime library, and `switch` only survives as a dense
-bounds-checked jump table. A second small clean-up there (copy propagation, dead words of 64-bit results) pays off
-because the first level cannot see the halves.
+1. **On the IR as generated**, one function at a time, callees before callers (`bottom_up`), memory `perm`:
+   cfg, rotate (loops test at the bottom), mem2reg, value, dce, cfg; at -O2 inlining, then mem2reg to cfg once more.
+2. **At code generation**, memory `bemem`: `expand 64` (-O2: branches on 64-bit comparisons and variable 64-bit
+   shifts become 32-bit code; not earlier, because it makes functions look too big to inline), then `legalize`,
+   which works on SSA form and splits phis too.
+3. **On the legalised IR** (`opt_lowered`): value, dce, cfg; at -O2 split slots, mem2reg, value, dead stores, dce, cfg,
+   licm, ivs, value, dce, cfg; then settle, bases, frequencies, out-of-ssa.
 
-The register allocator (`regalloc.c`) is a linear scan over whole intervals with loop-weighted spilling; it needs no
-change to profit from promoted variables. Block `depth` is the loop nesting used for spill weights: keep it up to
-date when creating blocks. `-regs=N` limits the allocatable registers to stress spilling.
+| File | Passes |
+|---|---|
+| `optcfg.c` | `cfg`: folded branches, empty blocks, merging, simple jump threading; `rotate`; `frequencies`; loops and dominators |
+| `optssa.c` | `mem2reg`; `out-of-ssa` (copies on split edges, which the register allocator coalesces) |
+| `optval.c` | `value`: folding, copy propagation, algebra, dominator-based value numbering, forwarding of stores and loads; `dce` |
+| `optfold.c` | the arithmetic of the target, on constants |
+| `optmem.c` | what a load, a store or a call may touch |
+| `optslot.c` | `split slots`: parts of arrays and structs become slots of their own; `dead stores` |
+| `optinline.c` | inlining and the order of functions |
+| `opt64.c` | `expand 64` |
+| `optloop.c` | `licm`; `ivs`: pointers instead of indices, and the loop test rewritten to use them; `settle`: increments next to their last use |
+| `optbase.c` | `bases`: which constants and symbol addresses get a register, and where it is loaded |
+
+Rules a pass has to respect, besides the ones above:
+
+- `const`, `slot` and `sym` are leaves: they sit in the entry block, once per value, and cost nothing there, since
+  instruction selection folds them into their users. `bases` is what decides otherwise, by making a `copy` (or `hi`) of
+  one; **value numbering must not run after it**, or the copies are propagated away.
+- In legalised IR `shl shrs shru` take the count **modulo 32**, like the instructions; before, counts ≥ width are undefined.
+- `mulhs`, `mulhu`: high word of a 32×32 product. `hi`: `%hi(sym + imm)`; a load or store whose `sym` is set adds the
+  `%lo` part of `sym + imm` to its address operand. Only `bases` creates it, after everything that looks at addresses.
+- A `phi` made from a slot has its `mty`: the value is known to be extended accordingly.
+- `INS_PURE` on a call: no side effects and no access to memory (runtime arithmetic); it can be merged or removed.
+- Alignment is what the front end believes. A constant address can disprove it, and then the access is
+  split; it is never raised.
+- A division must not be moved to where it would not have run only because it is expensive: it cannot trap. A load
+  can: `always_valid` says when it may be executed early.
+- Block frequencies: 256 is once per call. They are estimates from the shape of the graph and only steer choices.
+
+The register allocator needs nothing from the passes but `freq` and the loop headers (see [NCC1.md](NCC1.md)).
 
 ## Rules for code in ncc1
 
