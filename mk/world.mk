@@ -12,6 +12,10 @@
 #         kernel and the ROM. $(OUT)/obj holds the objects.
 #   OPT   optimisation level (default -O2)
 #
+# `install` (inside the machine, after `world`) replaces the running system by $(OUT)/root:
+# the programs, the libraries, and the kernel in the boot sectors of $(DISK). The next boot
+# runs it. The ROM is not on the disk: boot/rom.bin is what the machine has to be given.
+#
 # Every path is relative to the top of the source tree and every list of files is
 # sorted, so the output depends only on the source, OPT and the tools. Sources are
 # found by name: a new file joins its library, its program or the kernel by being
@@ -307,3 +311,20 @@ $(O)/rom/rom.elf: $(O)/rom/start.o $(O)/rom/rom.o
 $(BOOT)/rom.bin: $(O)/rom/rom.elf
 	@echo "BIN $@"
 	@$(T)elf2bin 0x1000 0x10000 $< $@
+
+# ---- installation ----
+# A new file is renamed over the old one, never written into it: some are running.
+DISK ?= /dev/disk0
+DEST ?=
+.PHONY: install
+install:
+	@test -f $(BOOT)/kernel.elf && test -f $(BOOT)/rom.bin && test -x $(BIN)/ncc1
+	@echo "== install"
+	@mkdir -p $(DEST)/bin $(DEST)/boot $(DEST)/usr/lib $(DEST)/usr/share/fonts
+	@cp -r $(INC) $(DEST)/usr/
+	@for f in $(BIN)/* $(BOOT)/* $(LIB)/* $(FONTS)/*; do \
+	  to="$(DEST)$${f#$(ROOT)}"; \
+	  cp "$$f" "$$to.new" && mv -f "$$to.new" "$$to" || exit 1; \
+	done
+	@$(BIN)/mkdisk -k $(BOOT)/kernel.elf -u $(DISK)
+	@sync

@@ -45,5 +45,11 @@ demo: image
 demo-native: image
 	tools/demo/run-native $(DEMO)
 
+# The system rebuilds itself inside itself: `make world` in /usr/src, then `make install`
+# (mk/world.mk, docs/SELFHOST.md). `tests/selfhost/run` drives it on the emulator.
+.PHONY: world install
+world install:
+	@$(MAKE) --no-print-directory -f mk/world.mk $@
+
 clean:
 	rm -rf build
