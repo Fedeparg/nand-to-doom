@@ -663,6 +663,7 @@ static void fin_input(struct n2net_sock *s)
 {
     s->rcv_nxt++;
     s->fin_seen = 0;
+    s->nooo = 0;                /* there is nothing after a FIN */
     s->ack_now = 1;
     if (s->state == T_ESTABLISHED) s->state = T_CLOSE_WAIT;
     else if (s->state == T_FIN_WAIT_1) s->state = T_CLOSING;

@@ -346,6 +346,7 @@ int main(int argc, char **argv)
     uint32_t total = argc > 2 ? (uint32_t)atoi(argv[2]) : 100000, done = 0, round = 0;
     uint32_t good = 0, dropped = 0, put_together = 0, overlaps = 0, evicted = 0, timeouts = 0;
 
+    setvbuf(stdout, NULL, _IOLBF, 0);           /* what bad() says must get out before abort() */
     test_name = "fuzz";
     while (done < total) {
         struct sim s;

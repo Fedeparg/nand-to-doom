@@ -1071,6 +1071,28 @@ static void t_segments_in(void)
     sim_free(&s);
 }
 
+/* Data beyond the FIN, from a broken peer: it is forgotten with the FIN. */
+static void t_data_after_fin(void)
+{
+    struct sim s;
+    struct tseg g;
+    struct n2net_sock *a = peer_connect(&s, &g, 1000, 60000, NULL);
+    uint32_t t = g.sport, me = g.seq;
+    char c;
+
+    raw_tcp(&s, t, ACKF, 1002, me, 60000, "beyond", 6);
+    sim_run(&s, 5);
+    EQ(a->nooo, 1);
+    raw_tcp(&s, t, ACKF | FIN, 1001, me, 60000, NULL, 0);
+    sim_run(&s, 5);
+    EQ(n2net_tcp_state(a), T_CLOSE_WAIT);
+    EQ(a->rcv_nxt, 1002);
+    EQ(a->nooo, 0);
+    EQ(n2net_recvfrom(a, &c, 1, NULL, NULL), 0);
+    n2net_close(a);
+    sim_free(&s);
+}
+
 static void t_blind_attacks(void)
 {
     struct sim s;
@@ -2494,7 +2516,7 @@ int main(int argc, char **argv)
     static const struct { const char *name; void (*fn)(void); } tests[] = {
 #define T(n) { #n, t_##n }
         T(refused_and_errors), T(listen_accept), T(eof_epipe_poll), T(loopback), T(udp_ping), T(arp),
-        T(rto_backoff), T(fast_retransmit), T(segments_in), T(blind_attacks), T(ack_war), T(blind_ack), T(syn_flood), T(simultaneous),
+        T(rto_backoff), T(fast_retransmit), T(segments_in), T(data_after_fin), T(blind_attacks), T(ack_war), T(blind_ack), T(syn_flood), T(simultaneous),
         T(reset_every_state), T(nagle_sws), T(fin_and_window), T(icmp_and_garbage), T(zero_window), T(dead_peer),
         T(big_echo), T(frag_orders), T(frag_mixed), T(frag_timeout),
         T(frag_consumers), T(frag_no_memory), T(frag_overlap), T(frag_malformed), T(frag_limits), T(frag_transfers),
