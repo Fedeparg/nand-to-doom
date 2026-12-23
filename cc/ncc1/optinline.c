@@ -4,8 +4,10 @@
 #include <string.h>
 #include "opt.h"
 
-#define SMALL 24                /* always worth it: a call costs about as much */
-#define MEDIUM 60               /* in loops, or when arguments are constants */
+#define TINY 6                  /* always worth it: a call costs as much */
+#define SMALL 24                /* where it runs as often as the caller */
+#define MEDIUM 60               /* in loops */
+#define SPREAD 200              /* what all copies together may take, beyond the limits above */
 #define ONCE 400                /* the only call of a static function */
 #define CALLER_MAX 5000
 
@@ -72,14 +74,18 @@ static int wanted(struct ir_func *f, struct block *b, struct ins *call, int size
 {
     struct symbol *s = call->sym;
     struct ir_call *c = call->x.call;
-    int limit = SMALL + 2 * c->nargs;
+    int limit = SMALL, few = size * s->ncalls <= SPREAD;
 
     if (b->last->op == IR_TRAP)
         return 0;                       /* does not return: not worth any space */
     if (s->linkage != LK_EXTERN && s->ncalls == 1 && !s->address_taken)
         limit = b->freq >= 256 ? ONCE : MEDIUM;     /* rare paths should not cost registers */
-    else if (b->depth > 0)
+    else if (b->freq < 256 && !few)
+        limit = TINY;
+    else if (b->depth > 0 && few)
         limit = MEDIUM;
+    if (limit <= SMALL)
+        limit += 2 * c->nargs;
     return size <= limit && f->nvregs < CALLER_MAX * 4;
 }
 
