@@ -397,6 +397,61 @@ def odd_answers(tmp):
     raw.close()
 
 
+def fuzz(tmp, times, *picture):
+    """FUZZ_SEED and FUZZ_TIMES (a factor) for other and longer runs; the input that did harm is kept."""
+    seed, times = int(os.environ.get("FUZZ_SEED", 1)), times * int(os.environ.get("FUZZ_TIMES", 1))
+    try:
+        unit("fuzz", seed, times, tmp + "/fuzz", *picture, timeout=100 + times / 20)
+    except Failure as e:
+        shutil.copy(tmp + "/fuzz", HDIR + "/fuzz-input")
+        raise Failure(f"seed {seed}, input in {HDIR}/fuzz-input: {e}") from None
+
+
+@test
+def fuzz_pages(tmp):
+    fuzz(tmp, 2000)
+
+
+@test
+def fuzz_pictures(tmp):
+    rng = random.Random(4)
+    raw = rng.randbytes
+    chunk = struct.pack(">I", 48) + b"PLTE" + raw(48) + bytes(4) + struct.pack(">I", 4) + b"tRNS" + raw(4) + bytes(4)
+    seeds = [png(9, 7, 8, 6, b"".join(bytes([y % 5]) + raw(36) for y in range(7))),
+             png(17, 5, 4, 3, b"".join(bytes([y % 5]) + raw(9) for y in range(5)), chunk),
+             png(3, 3, 16, 2, b"".join(bytes([1]) + raw(n) for n in (6, 12, 6, 6, 18)), interlace=1)]
+    for bits in 1, 4, 8, 24, 32:
+        palette = raw(4 << bits) if bits <= 8 else b""
+        seeds.append(b"BM" + struct.pack("<IHHI", 0, 0, 0, 54 + len(palette)) + struct.pack("<IiiHHIIiiII", 40, 13, 6, 1, bits, 0, 0, 0, 0, 0, 0) +
+                     palette + raw((13 * bits + 31) // 32 * 4 * 6))
+    seeds.append(b"GIF89a" + struct.pack("<HHBBB", 2, 4, 0x81, 0, 0) + raw(12) + b"!\xf9\4\1\0\0\2\0," + struct.pack("<HHHHB", 0, 0, 2, 4, 64) + b"\2\5" +
+                 bytes([0x44, 0x24, 0x89, 0x23, 0x05]) + b"\0;")
+    for data in seeds:
+        open(tmp + "/seed", "wb").write(data)
+        fuzz(tmp, 3000, tmp + "/seed")
+
+
+@test
+def fuzz_answers(tmp):
+    """HTTP: whatever comes, the fetching ends, and with something that makes sense"""
+    rng = random.Random(int(os.environ.get("FUZZ_SEED", 1)))
+    raw = Raw()
+    parts = [b"HTTP/1.1 ", b"200", b" OK", b"302", b"100 Continue", b"\r\n", b"\n", b"\n\n", b"\r\n\r\n", b"Content-Length: ", b"Transfer-Encoding: chunked", b"5",
+             b"-1", b"4294967296", b"ffffffff", b"0", b"\0", b"Content-Type: text/html; charset=", b"\"", b"Location: ", b"//", b"http://", b"x" * 5000, b":", b"\t"]
+    order = [0, 1, 2, 5, 9, 11, 5, 17, 18, 5, 10, 5, 5, 11, 5, 22, 5, 15, 5, 5]
+    for i in range(120 * int(os.environ.get("FUZZ_TIMES", 1))):
+        chosen = [parts[k] for k in order]
+        for _ in range(rng.randrange(1, 6)):
+            k = rng.randrange(len(chosen))
+            chosen[k:k + rng.randrange(3)] = [rng.choice(parts) for _ in range(rng.randrange(3))]
+        raw.answer = b"".join(chosen)
+        try:
+            unit("fetch", raw.url, tmp + "/out", timeout=20)
+        except Failure as e:
+            raise Failure(f"{raw.answer!r:.500}: {e}") from None
+    raw.close()
+
+
 # ---- the whole desktop ----
 def desktop(**kw):
     """Decorator: the test gets a running desktop, which must end without complaints."""
