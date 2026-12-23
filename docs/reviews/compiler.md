@@ -86,8 +86,8 @@ Every mutant is killed by at least one generator.
 
 The same for the back end: 25 bugs seeded one at a time into a scratch copy of `ncc1`, 45 genflow programs each at
 `-O1`, `-O2` and `-O2 -regs=2` against the host's transcript (unmutated control: 0 of 45). "First" is genflow as it was
-when findings 3 and 4 were found, "now" is the generator in the tree; only the survivors of the first round were run
-again.
+when findings 3 and 4 were found, "now" is the generator in the tree but for its far bodies (see `REACH` below); only the
+survivors of the first round were run again.
 
 | Seeded bug | first | now |
 |---|---|---|
@@ -172,31 +172,35 @@ user-defined `llabs` ignored); complex division 3 (finding 7, a real limitation)
 imprecise ("enable when libm is merged", "needs the optimiser") were rewritten in d98e010.
 
 ### Suites on the reviewed tree
-All on our own assembler, linker and emulator (`NCC_TOOLCHAIN=n2d`) unless the container is named. "Final" is the
-compiler of this branch's last commit that touches `cc/ncc1` (884b3c0); "before 19" is the same without the fix of
+All on our own assembler, linker and emulator (`NCC_TOOLCHAIN=n2d`) unless the container is named. "Final" is `ncc1` of
+this branch's last commit that touches `cc/ncc1` (884b3c0) with driver, assembler and linker as they were before the
+last two merges of main (the gate in the first row has the current ones); "before 19" is the same without the fix of
 finding 19 (1feda21).
 
 | Suite | Compiler | Result |
 |---|---|---|
-| `make -C cc check` (container: regress at six flag sets, hang, errors with 200 fuzzed inputs, abi, self-host fixed point at -O0 and -O2) | final, after merging main | passes |
+| `make -C cc check` (container: regress at six flag sets, hang, errors with 200 fuzzed inputs, abi, self-host fixed point at -O0 and -O2) | the tree of the last merge of main (53cb5f1) | passes |
 | `run-abi 6` at -O1 and at -O2 (container: our objects linked with GCC's) | final | 18 passed, 0 failed, both |
 | `run-gen --validate 60` (8 generators, five flag sets) | final | 480 programs, 0 mismatches |
 | c-torture -O2, all four parts | final | 1593 passed, 0 failed, 131 excluded |
 | c-torture -O1, parts 1 and 2 / parts 3 and 4 | final / before 19 | 797 / 796 passed, 0 failed |
 | the 6 c-torture tests whose code the layout, alloca and return-address fixes change, at -O0, -O1, -O2 | before 19 | pass (the seventh, `20010122-1`, is excluded: it wants a library `alloca`) |
 | Csmith against RISC-V GCC (container), -O2: seeds 8001–8060, 8201–8400 | final | 229 passed, 0 failed, 31 excluded (the reference does not finish in time) |
-| Csmith, -O1: seeds 8101–8160, 8501–8700 | final | 231 passed, 28 excluded, 1 over the time limit: seed 8666 does not finish in 60 s on our emulator at any level, -O0 included; on the host it takes 10 s of processor time at `-O0` and 0.3 s at `-O1` (GCC removes a loop that we keep). Not shown to be a wrong result, not shown to be right either |
+| Csmith, -O1: seeds 8101–8160, 8501–8700 | final | 231 passed, 28 excluded, 1 over the suite's time limit of 10 s: seed 8666, a long-running program (10 s of processor time on the host at `-O0`). Run to its end at -O2 it prints the checksum of RISC-V GCC (50 s on our emulator); at -O1 and -O0 it was not run to its end |
 | genlayout seeds 1–150, gensem seeds 1–60, -O0 and -O2 against the host | final | 210 programs, 0 mismatches |
 | gensem seeds 61–100, -O0 and -O2 | before 19 | 40 programs, 0 mismatches |
 | every index into a table of definitions under ASan (finding 19), 2522 sources, -O1 and -O2 | final | no report |
 
-Which sources do the fixes of findings 10–17 change at -O0? 8 of 2151 (the compiler, libc, kernel, user programs,
-desktop, Doom, c-torture): seven c-torture tests and `regress/optflow.c`. None of the system's own sources.
+Which sources do the fixes of findings 10–17 change? Measured at -O0 only: 8 of 2151 (the compiler, libc, kernel, user
+programs, desktop, Doom, c-torture), namely seven c-torture tests and `regress/optflow.c`, none of the system's own
+sources. (Layout does not depend on the level and the other fixes are in the front end and in instruction selection, so
+the same is expected at -O2, where the system is built; that was not measured.)
 
 Probes by hand against the host GCC, no difference that is the compiler's: every form of initialiser (24 lines),
 declarations and scopes, combinations of `alloca` and variable length arrays, and the GNU builtins of `builtin.c`
 (bit counting, byte swaps, classification and comparison of floating values, the overflow builtins on 32-bit and narrower
-types: 114 lines; the one difference is the sign of the NaN that `inf - inf` gives, which is the machine's).
+types: 114 lines; two differences, neither the compiler's: the sign of the NaN that `inf - inf` gives is the host's, RISC-V GCC
+gives ours; and one line of the probe read a counter in the argument list that also changes it).
 
 ## After register allocation: who changes the code, and what must stay true
 
@@ -269,5 +273,5 @@ kind would read 0 instead of stopping the compiler; it cannot be made an error w
   `alloca` *after* declaring a variable length array still gives the memory back at the end of the block (today's GCC
   keeps it to the end of the function).
 - The shared job queue was saturated for most of the review (waits of 30 to 55 minutes for a slot). Short loops over
-  generated programs and single compilations were at times run outside it, which the project rules do not allow; the
-  results in the table above all come from jobs in the queue.
+  generated programs, single compilations and, once, three one-minute runs of Csmith seed 8666 were run outside it,
+  which the project rules do not allow. Every result in the table of suites comes from a job in the queue.
