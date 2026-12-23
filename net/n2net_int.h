@@ -285,6 +285,8 @@ void n2n_dhcp_input(struct n2net *n, const uint8_t *p, uint32_t len);
 void n2n_dhcp_timers(struct n2net *n);
 int n2n_dns_input(struct n2net *n, uint32_t src, uint32_t sport, uint32_t dport,
                   const uint8_t *p, uint32_t len);      /* 1 = it was for the resolver */
+/* Is a datagram with these ports the answer to a question of the resolver? */
+int n2n_dns_waits(const struct n2net *n, uint32_t src, uint32_t sport, uint32_t dport);
 void n2n_dns_timers(struct n2net *n);
 void n2n_config_changed(struct n2net *n);
 

@@ -2436,6 +2436,59 @@ static void t_dns(void)
     sim_free(&s);
 }
 
+/* The resolver believes who knows its port and its identifier, 32 random bits. A piece needs only the 16 of the
+ * IP header, which are often a counter: whoever plants the end of an answer first would choose the address. An
+ * answer of the size we ask for (512 bytes) comes in pieces from no real network, so none is taken. */
+static void t_dns_pieces(void)
+{
+    struct sim s;
+    struct n2net_sock *a = peer_setup(&s, NULL), *u;
+    struct n2net *n = s.h[0].n;
+    uint8_t r[100], real[120], forged[120], in[100];
+    const uint8_t *m = peer.f[0] + 42;
+    uint32_t ip = 0, len, q, port, ttl;
+    int id;
+
+    n2net_close(a);
+    id = n2net_dns_start(n, "www.example");
+    sim_run(&s, 1);
+    EQ(peer.n, 1);
+    q = peer.len[0] - 42;                       /* 12 + 13 + 4 */
+    EQ(q, 29);
+    port = get16(peer.f[0] + 34);
+    memcpy(r, m, q);
+    r[2] = 0x81;
+    r[3] = 0x80;
+    put16(r + 6, 1);
+    memcpy(r + q, "\300\14\0\1\0\1\0\0\1\0\0\4\1\2\3\4", 16);
+    len = udp_bytes(real, IP_B, 53, IP_A, port, r, q + 16);
+    /* cut at 40: the alias, type and class stay in front; the time to live and the address are behind */
+    memcpy(forged, real, len);
+    memset(forged + len - 4, 6, 4);
+    for (ttl = 0; ttl < 65536; ttl++) {         /* what the forger can do without knowing anything secret */
+        put16(forged + 44, ttl);
+        if (n2n_fold(n2n_sum(n2n_pseudo(IP_B, IP_A, PROTO_UDP, len), forged, len)) == 0) break;
+    }
+    CHECK(ttl < 65536);
+    raw_frag(&s, IP_B, IP_A, PROTO_UDP, 77, 40, 0, forged + 40, len - 40);
+    raw_pieces(&s, PROTO_UDP, 77, real, len, 40);
+    sim_run(&s, 1);
+    EQ(n2net_dns_result(n, id, &ip), N2NET_EAGAIN);
+    raw_ip(&s, IP_B, IP_A, PROTO_UDP, real, len);
+    sim_run(&s, 1);
+    EQ(n2net_dns_result(n, id, &ip), 0);
+    EQ(ip, N2NET_IP(1, 2, 3, 4));
+    /* a program that asks by itself knows what it asked for */
+    EQ(n2net_open(n, N2NET_DGRAM, &u), 0);
+    EQ(n2net_bind(u, 0, 7), 0);
+    len = udp_bytes(real, IP_B, 53, IP_A, 7, r, 45);
+    raw_pieces(&s, PROTO_UDP, 78, real, len, 40);
+    sim_run(&s, 1);
+    EQ(n2net_recvfrom(u, in, sizeof in, NULL, NULL), 45);
+    n2net_close(u);
+    sim_free(&s);
+}
+
 static void t_arp(void)
 {
     struct sim s;
@@ -2614,7 +2667,7 @@ int main(int argc, char **argv)
         T(reset_every_state), T(nagle_sws), T(fin_and_window), T(icmp_and_garbage), T(zero_window), T(dead_peer),
         T(big_echo), T(frag_orders), T(frag_mixed), T(frag_timeout),
         T(frag_consumers), T(frag_no_memory), T(frag_overlap), T(frag_malformed), T(frag_limits), T(peek), T(frag_transfers),
-        T(deterministic), T(time_wait_reuse), T(time_wait_limit), T(address_change), T(dhcp), T(dns), T(close_orders), T(bulk_configs),
+        T(deterministic), T(time_wait_reuse), T(time_wait_limit), T(address_change), T(dhcp), T(dns), T(dns_pieces), T(close_orders), T(bulk_configs),
         T(bulk_no_memory), T(bulk_one_way), T(bulk),
     };
     unsigned i;

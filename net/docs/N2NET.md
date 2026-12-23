@@ -41,6 +41,9 @@ fragments: TCP keeps to the MSS, UDP answers `EMSGSIZE` over 1472 bytes, and of 
   closed until its time ends, so that the rest of it is not taken for a new one.
 - Dropped at once, without a slot or an answer: no data; a length that is not a multiple of 8 in any but the last; an end beyond 65515;
   a TCP header in two pieces (RFC 1858, 3128); packets that are not for us. An unknown protocol gets the usual ICMP error, once.
+- Answers to the resolver in pieces are dropped: whoever guesses the 16 bits of the identification could write the end of one,
+  address included, without knowing the port or the query's number. Answers without EDNS0 have 512 bytes at most, so no
+  path with an MTU above 540 cuts them.
 - The errors share the limit of 50 a second, and are never about broadcasts or ICMP errors.
 - A UDP socket with an empty queue takes one datagram of any length; otherwise the limit is 64 KiB, overhead included.
 - Fragments over loopback, or before the interface has an address, are dropped.

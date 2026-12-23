@@ -302,6 +302,10 @@ static void frag_input(struct n2net *n, const uint8_t *ip, uint32_t hl, uint32_t
         if (off == 0) n2n_icmp_error(n, 3, 2, ip, total);
         goto drop;
     }
+    /* Port and identifier protect only the first piece of an answer to the resolver: the rest could be anybody's.
+     * Its answers have at most 512 bytes, so no real network cuts them. */
+    if (ip[9] == PROTO_UDP && off == 0 &&
+        n2n_dns_waits(n, get32(ip + 12), get16(ip + hl), get16(ip + hl + 2))) goto drop;
     f = frag_slot(n, ip);
     if (!f || f->state == FRAG_DEAD) goto drop;
 
