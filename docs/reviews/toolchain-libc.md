@@ -4,7 +4,7 @@ Independent adversarial review. Judges: `gcc -E`, GNU as/ld, glibc. Severity:
 **high** = memory error or silently wrong output, **medium** = valid input
 refused or wrong result in a plausible case, **low** = corner case.
 
-## Findings, fixed (each with a regression test)
+## Findings, fixed (with a regression test unless it says otherwise)
 
 | Component | Severity | Finding | Test |
 |---|---|---|---|
@@ -14,18 +14,18 @@ refused or wrong result in a plausible case, **low** = corner case.
 | ncpp | low | white space around arguments and macros that expand to nothing was lost or moved, visible through `#` | `cases/spacing.c`, generator `random-space` |
 | nld, nas | high | `%pcrel_lo(label+4)`: nld ignored the addend and loaded the wrong word, silently. GCC writes this for 64-bit accesses with `-mcmodel=medany -mexplicit-relocs`; by default it writes `lla`, so our builds were not affected | `cc/ld/tests/check.sh`, `cc/as/tests/check.sh` |
 | nld | medium | `%pcrel_lo` of a global label was refused | `cc/ld/tests/check.sh` |
-| nld | high | relocations at one address were sorted by type, not kept in file order: SET8 + SUB8 could apply in the wrong order | same |
+| nld | high | relocations at one address were sorted by type, not kept in file order: SET8 + SUB8 gave 9 where GNU ld gives 5 | same |
 | nld | medium | commons or sections that wrap past 4 GiB linked without a diagnostic | same |
 | nas | medium | `.equ` values were cut to 32 bits: `li t0, B>>12` with `B = 0x80000000` was refused | `cc/as/tests/check.sh` |
 | nas | medium | comparisons had the precedence of `+`: `3 == 1 + 2` gave 2 | same |
 | nas | medium | a symbol redefined with `.set` never converged ("layout did not converge") | same |
-| nar | low | did not compile with our own strict flags on rv32 GCC (`-Wmaybe-uninitialized`) | build |
+| nar | low | did not compile with our own strict flags on rv32 GCC (`-Wmaybe-uninitialized`) | no test |
 | libc | medium | `fdopen(fd, "a")` did not append | `libc/tests/host/test_stdio.c` |
 | libc | medium | after any earlier error on a stream, `fprintf` returned -1 although it wrote, `fread` returned 0 with data left and `fgets` lost the last line | same |
 | libc | low | `scanf` of numbers over 1099 characters lost digits and exponent | `libc/tests/host/test_scanf.c` |
 | libc | low | `scanf("%lf")` stopped inside `nan(...)`; `%p` did not read back the `(nil)` that `printf` writes | same |
 | libc | low | `mktime`/`strftime` overflowed a 32-bit `long` for years near `INT_MAX` | `libc/tests/qemu/date.c` |
-| libc | low | `%.*a` with a precision near `INT_MAX` overflowed an `int` | by reading |
+| libc | low | `%.*a` with a precision near `INT_MAX` overflowed an `int` | no test, found by reading |
 
 ## Judged: the two changed tests in `net/`
 
@@ -44,8 +44,6 @@ refused or wrong result in a plausible case, **low** = corner case.
 - `%ls` and `%lc` are not supported.
 - nas refuses `.set alias, extern_symbol`; GNU as accepts it.
 - A common symbol does not pull the archive member that defines it; GNU ld does.
-- ncpp: `r ## r` with a comma as the argument is refused (undefined in C99, GCC lets it pass); a space
-  still differs from GCC in about 1 of 4000 random programs, after nested empty expansions.
 - `gmtime` gives up about 10 % before `tm_year` is full.
 - ncpp: no universal character names in identifiers; `#pragma once` goes by path.
 
@@ -58,6 +56,11 @@ refused or wrong result in a plausible case, **low** = corner case.
   a later one; freed blocks wait for commit, and for the checkpoint while they
   have an image in the log. Block arithmetic: 2^24 blocks are 2^27 sectors, file
   offsets are 64 bits wide until they are block numbers.
+- Buffer references: at the end of every API call no buffer is still referenced,
+  every buffer is either in the LRU list or pinned by the transaction, and the
+  dirty, pending and quarantine counts agree (150 000 checks in an instrumented copy: 300
+  fuzzed images, 12 000 differential operations, the unit tests with 70 injected I/O
+  errors, 130 crash points).
 - Range limits of branches and JAL, inside and across sections, equal to GNU.
 - `scanf` of `0x` and `1e+` fails in ours and not in glibc: C99 is on our side.
 - Update streams (seek, ungetc, switching direction) equal to glibc in the random sessions.
@@ -71,5 +74,8 @@ refused or wrong result in a plausible case, **low** = corner case.
 
 `make check` in `cc/cpp`, `cc/as`, `cc/ld`, `cc/ar`, `net` and `fs`; `make -C libc host-check
 qemu-test kernel-test`; `cc/as/tests/encoding.sh` and `cc/ld/tests/interop.sh` in the image.
-Not run: the long `make test` variants, `cc/as/tests/selfhost.sh`, very large inputs
+The last ncpp commit (which comma `, ##` looks at, and white space after nested empty
+expansions) was compared with GCC only on the directed cases and on the two random
+programs that showed it: `make -C cc/cpp check` is still to be run on it.
+Not run: the new limit in the `net` random mode beyond 100 scenarios, the long `make test` variants, `cc/as/tests/selfhost.sh`, very large inputs
 (over 65535 sections, objects over 2 GiB), an n2fs volume near 64 GiB.
