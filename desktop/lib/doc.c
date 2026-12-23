@@ -1,6 +1,7 @@
 #include "doc.h"
 
 #include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -367,11 +368,12 @@ int doc_save(struct doc *d)
 {
     char temp[sizeof d->path + 8], block[4096];
     struct stat st;
-    int at = 0, n, e, old = stat(d->path, &st) == 0, direct = 0;
+    int at = 0, n, e, fd, direct = 0;
     FILE *f;
 
     snprintf(temp, sizeof temp, "%s.new~", d->path);
-    f = fopen(temp, "wb");
+    fd = open(temp, O_WRONLY | O_CREAT | O_TRUNC, stat(d->path, &st) == 0 ? st.st_mode & 0777 : 0666);
+    f = fd < 0 ? NULL : fdopen(fd, "wb");
     if (!f) {                           /* perhaps only the file itself may be written */
         direct = 1;
         f = fopen(d->path, "wb");
@@ -384,14 +386,11 @@ int doc_save(struct doc *d)
         errno = e;
         return -1;
     }
-    if (!direct) {
-        if (old) chmod(temp, st.st_mode & 0777);
-        if (rename(temp, d->path) < 0) {
-            e = errno;
-            unlink(temp);
-            errno = e;
-            return -1;
-        }
+    if (!direct && rename(temp, d->path) < 0) {
+        e = errno;
+        unlink(temp);
+        errno = e;
+        return -1;
     }
     d->saved = d->done;
     d->typing = 0;
