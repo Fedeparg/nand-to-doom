@@ -4,6 +4,7 @@
 HDIR is build/host/desktop (make -C desktop host): the same sources, with address and
 undefined-behaviour sanitizers, on a simulated screen (desk.py). UPDATE=1 rewrites the expected
 files in pages/ and golden/; look at the difference before committing it. SHOTS=dir keeps pictures."""
+import contextlib
 import functools
 import http.server
 import os
@@ -811,7 +812,7 @@ class Client:
     CREATE, BUFFER, DAMAGE, TITLE, DESTROY, CLIP_SET, CLIP_GET, TAKEOVER, DESCRIBE, COMMAND = range(1, 11)
 
     def __init__(self, d, listen=True):
-        self.d, self.sent, self.got = d, 0, []
+        self.d, self.sent, self.got, self.listener = d, 0, [], listen
         self.s = socket.socket(socket.AF_UNIX)
         self.s.connect(d.dir + "/wm")
         if listen:
@@ -833,7 +834,7 @@ class Client:
 
     def listen(self):
         """Keeps what the server says in got, and answers it when it asks what is in the windows"""
-        with self.s.makefile("rb") as f:
+        with contextlib.suppress(OSError), self.s.makefile("rb") as f:
             while len(head := f.read(32)) == 32:
                 m = struct.unpack("<8i", head)
                 self.got.append((m, f.read(m[7])))
@@ -913,6 +914,44 @@ def keys_during_takeover(d, tmp):
     keys = [(m[2], m[3], m[5]) for m in got if m[0] == 1]
     equal(keys[-4:], [(0x28, 10, 1), (0x28, 10, 0), (4, ord("a"), 1), (4, ord("a"), 0)], "keys afterwards")
     equal([m[4] for m in got if m[0] == 2 and m[4] in (1, 2)], [1, 2], "the button")
+
+
+@desktop()
+def fuzz_clients(d, tmp):
+    """Programs that send anything, while somebody uses the mouse and the keyboard"""
+    rng = random.Random(int(os.environ.get("FUZZ_SEED", 1)))
+    clients = []
+    odd = [0, 1, 2, 3, 80, 100, 300, 4096, 4097, -1, -2 ** 31, 2 ** 31 - 1, 65536]
+    for _ in range(25 * int(os.environ.get("FUZZ_TIMES", 1))):
+        try:
+            c = Client(d, listen=rng.random() < 0.8)
+        except OSError as e:
+            raise Failure(f"the server is gone: {e}, {d.server.wait(10)}\n{d.output()}") from None
+        try:
+            for _ in range(rng.randrange(1, 40)):
+                type = rng.choice([1, 1, 1, 2, 2, 3, 3, 3, 4, 5, 6, 7, 9, 10] + [rng.choice(odd + [8])] * (rng.random() < 0.1))
+                w, h = rng.randrange(1, 300), rng.randrange(1, 200)
+                if type in (1, 2) and rng.random() < 0.95:
+                    c.buffer(300 * 200 * 4)                 # always enough: only our mmap refuses what is too small
+                args = [w, h] if type in (1, 2) else [rng.choice(odd) for _ in range(2)]
+                c.send(type, rng.randrange(4), *args, rng.randrange(4) if type == 1 else rng.choice(odd), rng.choice(odd), rng.choice(odd),
+                       rng.choice([b"", b"title", b"\xff\0\n", b"stats", b"dump", b"layout es", bytes(3000)]))
+                if rng.random() < 0.3:
+                    d.move(rng.randrange(1024), rng.randrange(730))         # not to "Close the desktop"
+                    d.events(rng.choice([4 << 24 | 0x100, 4 << 24, 4 << 24, 5 << 24 | 0xff, 1 << 24 | 0x2b, 2 << 24 | 0x2b, 1 << 24 | 0xe2]))
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        clients.append(c)
+        while len(clients) > rng.randrange(6):
+            c = clients.pop(rng.randrange(len(clients)))
+            with contextlib.suppress(OSError):              # the server may have been faster
+                c.s.shutdown(socket.SHUT_RDWR)
+        d.events(4 << 24, 2 << 24 | 0xe2, 2 << 24 | 0x2b)
+    for c in clients:
+        with contextlib.suppress(OSError):
+            c.s.shutdown(socket.SHUT_RDWR)
+    d.wait(lambda: "screen" in d.ctl("dump"), "the end of the last dump")
+    d.wait(lambda: d.screen(), "a picture of the screen")
 
 
 def main():
