@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Pictures, tables, forms</title>
+<style>
+.card { background: #eef3f6; border: 1px solid #9ab; padding: 8px 16px; margin: 12px 0 }
+th { background: #2c5a88; color: white }
+</style>
+</head>
+<body>
+<h1>Pictures, tables, forms</h1>
+<div class="card">
+<p><img src="nand.png" alt="[a NAND gate]" width="200" height="120"> Everything here is made of these.</p>
+</div>
+<table border="1" cellpadding="4">
+<tr><th>a</th><th>b</th><th>a NAND b</th></tr>
+<tr><td>0</td><td>0</td><td>1</td></tr>
+<tr><td>0</td><td>1</td><td>1</td></tr>
+<tr><td>1</td><td>0</td><td>1</td></tr>
+<tr><td>1</td><td>1</td><td>0</td></tr>
+</table>
+<form action="/pictures.html" method="get">
+<p>Name: <input name="name" value="gate"> <input type="submit" value="Send"></p>
+</form>
+<p><a href="/">Back to the start</a></p>
+</body>
+</html>

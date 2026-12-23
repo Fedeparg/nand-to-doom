@@ -1,0 +1,7721 @@
+{
+ "cc-abi": {
+  "command": "tools/heavy timeout 1200 tests/suites/run cc-abi",
+  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "duration": null,
+  "excluded": 0,
+  "exclusions": [],
+  "failed": 0,
+  "failures": [],
+  "judge": "RISC-V GCC",
+  "layer": "Compiler, binutils, libc",
+  "parts": {
+   "gnu": {
+    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "definition": "01300bc166ea",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 0,
+    "failures": [],
+    "passed": 60,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   },
+   "n2d": {
+    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "definition": "4e596921c78f",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 0,
+    "failures": [],
+    "passed": 60,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   }
+  },
+  "passed": 120,
+  "skipped": 0,
+  "skips": [],
+  "status": "pass",
+  "suite": "cc-abi",
+  "total": 120,
+  "unit": "programs"
+ },
+ "cc-ar": {
+  "command": "tools/heavy timeout 300 tests/suites/run cc-ar",
+  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "duration": null,
+  "excluded": 0,
+  "exclusions": [],
+  "failed": 0,
+  "failures": [],
+  "judge": "recorded expectations",
+  "layer": "Compiler, binutils, libc",
+  "parts": {
+   "check": {
+    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "definition": "31c55eb1c0d9",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 0,
+    "failures": [],
+    "passed": 2,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   }
+  },
+  "passed": 2,
+  "skipped": 0,
+  "skips": [],
+  "status": "pass",
+  "suite": "cc-ar",
+  "total": 2,
+  "unit": "checks"
+ },
+ "cc-as": {
+  "command": "tools/heavy timeout 1200 tests/suites/run cc-as",
+  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "duration": null,
+  "excluded": 0,
+  "exclusions": [],
+  "failed": 0,
+  "failures": [],
+  "judge": "GNU as/objdump",
+  "layer": "Compiler, binutils, libc",
+  "parts": {
+   "test": {
+    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "definition": "47009b6b2c01",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 0,
+    "failures": [],
+    "passed": 13,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   }
+  },
+  "passed": 13,
+  "skipped": 0,
+  "skips": [],
+  "status": "pass",
+  "suite": "cc-as",
+  "total": 13,
+  "unit": "checks"
+ },
+ "cc-c-testsuite": {
+  "command": "tools/heavy timeout 600 tests/suites/run cc-c-testsuite",
+  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "duration": null,
+  "excluded": 0,
+  "exclusions": [],
+  "failed": 0,
+  "failures": [],
+  "judge": "c-testsuite expected output (GCC-built suite)",
+  "layer": "Compiler, binutils, libc",
+  "parts": {
+   "run": {
+    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "definition": "0f627260afd5",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 0,
+    "failures": [],
+    "passed": 220,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   }
+  },
+  "passed": 220,
+  "skipped": 0,
+  "skips": [],
+  "status": "pass",
+  "suite": "cc-c-testsuite",
+  "total": 220,
+  "unit": "tests"
+ },
+ "cc-c-torture": {
+  "command": "tools/heavy timeout 2400 tests/suites/run cc-c-torture",
+  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "duration": null,
+  "excluded": 131,
+  "exclusions": [
+   [
+    "20000822-1",
+    "GNU nested functions"
+   ],
+   [
+    "20010122-1",
+    "needs __builtin_return_address(1) (fails with the reference GCC too)"
+   ],
+   [
+    "20010209-1",
+    "GNU nested functions"
+   ],
+   [
+    "20010605-1",
+    "GNU nested functions"
+   ],
+   [
+    "20020412-1",
+    "GNU: struct member of variable size"
+   ],
+   [
+    "20021127-1",
+    "defines its own llabs and expects the compiler to ignore it (GCC builtin folding)"
+   ],
+   [
+    "20030501-1",
+    "GNU nested functions"
+   ],
+   [
+    "20040302-1",
+    "GNU labels as values"
+   ],
+   [
+    "20040308-1",
+    "GNU: struct member of variable size"
+   ],
+   [
+    "20040423-1",
+    "GNU: struct member of variable size"
+   ],
+   [
+    "20040520-1",
+    "GNU nested functions"
+   ],
+   [
+    "20041214-1",
+    "GNU labels as values"
+   ],
+   [
+    "20041218-2",
+    "GNU: struct member of variable size"
+   ],
+   [
+    "20050316-1",
+    "GNU vector types"
+   ],
+   [
+    "20050316-2",
+    "GNU vector types"
+   ],
+   [
+    "20050316-3",
+    "GNU vector types"
+   ],
+   [
+    "20050604-1",
+    "GNU vector types"
+   ],
+   [
+    "20050607-1",
+    "GNU vector types"
+   ],
+   [
+    "20060420-1",
+    "GNU vector types"
+   ],
+   [
+    "20061220-1",
+    "GNU nested functions"
+   ],
+   [
+    "20070919-1",
+    "GNU: struct member of variable size"
+   ],
+   [
+    "20071210-1",
+    "GNU labels as values"
+   ],
+   [
+    "20071220-1",
+    "GNU labels as values"
+   ],
+   [
+    "20071220-2",
+    "GNU labels as values"
+   ],
+   [
+    "20090219-1",
+    "GNU nested functions"
+   ],
+   [
+    "20230630-2",
+    "GNU scalar_storage_order"
+   ],
+   [
+    "20230630-4",
+    "GNU scalar_storage_order"
+   ],
+   [
+    "920302-1",
+    "GNU labels as values"
+   ],
+   [
+    "920415-1",
+    "GNU nested functions"
+   ],
+   [
+    "920428-2",
+    "GNU nested functions"
+   ],
+   [
+    "920501-3",
+    "GNU computed goto"
+   ],
+   [
+    "920501-4",
+    "GNU labels as values"
+   ],
+   [
+    "920501-5",
+    "GNU labels as values"
+   ],
+   [
+    "920501-7",
+    "GNU nested functions"
+   ],
+   [
+    "920612-2",
+    "GNU nested functions"
+   ],
+   [
+    "920721-4",
+    "GNU nested functions"
+   ],
+   [
+    "921017-1",
+    "GNU nested functions"
+   ],
+   [
+    "921215-1",
+    "GNU nested functions"
+   ],
+   [
+    "931002-1",
+    "GNU nested functions"
+   ],
+   [
+    "960416-1",
+    "GNU cast to a union type"
+   ],
+   [
+    "980526-1",
+    "GNU labels as values"
+   ],
+   [
+    "980709-1",
+    "needs pow: enable when libm is merged"
+   ],
+   [
+    "990208-1",
+    "GNU labels as values"
+   ],
+   [
+    "990413-2",
+    "inline assembly for another machine (x87)"
+   ],
+   [
+    "align-nest",
+    "GNU: struct member of variable size"
+   ],
+   [
+    "built-in-setjmp",
+    "GNU __builtin_setjmp/__builtin_longjmp"
+   ],
+   [
+    "comp-goto-1",
+    "GNU labels as values"
+   ],
+   [
+    "comp-goto-2",
+    "GNU nested functions"
+   ],
+   [
+    "eeprof-1",
+    "needs -finstrument-functions"
+   ],
+   [
+    "fprintf-2",
+    "needs fscanf/freopen: enable when libm is merged"
+   ],
+   [
+    "ieee/cdivchkd",
+    "needs fmax, ilogb, scalbn: enable when libm is merged"
+   ],
+   [
+    "ieee/cdivchkf",
+    "needs fmax, ilogb, scalbn: enable when libm is merged"
+   ],
+   [
+    "ieee/cdivchkld",
+    "needs fmaxl, ilogbl, scalbnl: enable when libm is merged"
+   ],
+   [
+    "ieee/fp-cmp-7",
+    "expects x > infinity to be folded away: needs the optimiser"
+   ],
+   [
+    "ieee/fp-cmp-cond-1",
+    "GNU vector types"
+   ],
+   [
+    "ieee/mzero4",
+    "needs tan, atan: enable when libm is merged"
+   ],
+   [
+    "ieee/pr72824-2",
+    "GNU vector types"
+   ],
+   [
+    "loop-2f",
+    "needs mmap: enable when libm is merged"
+   ],
+   [
+    "loop-2g",
+    "needs mmap: enable when libm is merged"
+   ],
+   [
+    "nest-align-1",
+    "GNU nested functions"
+   ],
+   [
+    "nest-stdar-1",
+    "GNU nested functions"
+   ],
+   [
+    "nestfunc-1",
+    "GNU nested functions"
+   ],
+   [
+    "nestfunc-2",
+    "GNU nested functions"
+   ],
+   [
+    "nestfunc-3",
+    "GNU nested functions"
+   ],
+   [
+    "nestfunc-5",
+    "GNU nested functions"
+   ],
+   [
+    "nestfunc-6",
+    "GNU nested functions"
+   ],
+   [
+    "nestfunc-7",
+    "GNU nested functions"
+   ],
+   [
+    "pr103405",
+    "GNU nested functions"
+   ],
+   [
+    "pr105613",
+    "GNU vector types"
+   ],
+   [
+    "pr105777",
+    "includes a file from gcc.dg that we do not fetch"
+   ],
+   [
+    "pr105984",
+    "GNU overflow builtins on 64-bit or mixed types"
+   ],
+   [
+    "pr108292",
+    "GNU vector types"
+   ],
+   [
+    "pr109040",
+    "GNU vector types"
+   ],
+   [
+    "pr109938",
+    "includes a file from gcc.dg that we do not fetch"
+   ],
+   [
+    "pr109986",
+    "includes a file from gcc.dg that we do not fetch"
+   ],
+   [
+    "pr110817-1",
+    "GNU vector types"
+   ],
+   [
+    "pr110817-2",
+    "GNU vector types"
+   ],
+   [
+    "pr110817-3",
+    "GNU vector types"
+   ],
+   [
+    "pr22061-3",
+    "GNU nested functions"
+   ],
+   [
+    "pr22061-4",
+    "GNU nested functions"
+   ],
+   [
+    "pr23135",
+    "GNU vector types"
+   ],
+   [
+    "pr24135",
+    "GNU nested functions"
+   ],
+   [
+    "pr30314",
+    "includes a file from gcc.dg that we do not fetch"
+   ],
+   [
+    "pr41935",
+    "GNU: struct member of variable size"
+   ],
+   [
+    "pr42833",
+    "GNU vector types"
+   ],
+   [
+    "pr47237",
+    "GNU __builtin_apply"
+   ],
+   [
+    "pr51447",
+    "GNU nested functions"
+   ],
+   [
+    "pr53645",
+    "GNU vector types"
+   ],
+   [
+    "pr53645-2",
+    "GNU vector types"
+   ],
+   [
+    "pr60003",
+    "GNU __builtin_setjmp/__builtin_longjmp"
+   ],
+   [
+    "pr60960",
+    "GNU vector types"
+   ],
+   [
+    "pr64242",
+    "GNU __builtin_setjmp/__builtin_longjmp"
+   ],
+   [
+    "pr65427",
+    "GNU vector types"
+   ],
+   [
+    "pr70460",
+    "GNU labels as values"
+   ],
+   [
+    "pr70903",
+    "GNU vector types"
+   ],
+   [
+    "pr71494",
+    "GNU labels as values"
+   ],
+   [
+    "pr71626-1",
+    "GNU vector types"
+   ],
+   [
+    "pr71626-2",
+    "GNU vector types"
+   ],
+   [
+    "pr80692",
+    "decimal floating point"
+   ],
+   [
+    "pr82210",
+    "GNU: struct member of variable size"
+   ],
+   [
+    "pr84169",
+    "GNU overflow builtins on 64-bit or mixed types"
+   ],
+   [
+    "pr84521",
+    "GNU __builtin_setjmp/__builtin_longjmp"
+   ],
+   [
+    "pr84748",
+    "__int128"
+   ],
+   [
+    "pr85169",
+    "GNU vector types"
+   ],
+   [
+    "pr85331",
+    "GNU vector types"
+   ],
+   [
+    "pr86659-1",
+    "GNU scalar_storage_order"
+   ],
+   [
+    "pr86659-2",
+    "GNU scalar_storage_order"
+   ],
+   [
+    "pr87623",
+    "GNU scalar_storage_order"
+   ],
+   [
+    "pr91450-1",
+    "GNU overflow builtins on 64-bit or mixed types"
+   ],
+   [
+    "pr91450-2",
+    "GNU overflow builtins on 64-bit or mixed types"
+   ],
+   [
+    "pr91635",
+    "GNU overflow builtins on 64-bit or mixed types"
+   ],
+   [
+    "pr92618",
+    "GNU vector types"
+   ],
+   [
+    "pr92904",
+    "automatic objects aligned to 32 bytes or more: not implemented"
+   ],
+   [
+    "pr93213",
+    "__int128"
+   ],
+   [
+    "pr93494",
+    "GNU overflow builtins on 64-bit or mixed types"
+   ],
+   [
+    "pr94412",
+    "GNU vector types"
+   ],
+   [
+    "pr94524-1",
+    "GNU vector types"
+   ],
+   [
+    "pr94524-2",
+    "GNU vector types"
+   ],
+   [
+    "pr94591",
+    "GNU vector types"
+   ],
+   [
+    "pr98304-2",
+    "includes a file from gcc.dg that we do not fetch"
+   ],
+   [
+    "printf-2",
+    "needs fscanf/freopen: enable when libm is merged"
+   ],
+   [
+    "scal-to-vec1",
+    "GNU vector types"
+   ],
+   [
+    "scal-to-vec2",
+    "GNU vector types"
+   ],
+   [
+    "scal-to-vec3",
+    "GNU vector types"
+   ],
+   [
+    "simd-1",
+    "GNU vector types"
+   ],
+   [
+    "simd-2",
+    "GNU vector types"
+   ],
+   [
+    "simd-4",
+    "GNU vector types"
+   ],
+   [
+    "simd-5",
+    "GNU vector types"
+   ],
+   [
+    "simd-6",
+    "GNU vector types"
+   ],
+   [
+    "user-printf",
+    "needs fscanf/freopen: enable when libm is merged"
+   ],
+   [
+    "va-arg-pack-1",
+    "GNU __builtin_va_arg_pack"
+   ]
+  ],
+  "failed": 0,
+  "failures": [],
+  "judge": "gcc.c-torture (self-checking), QEMU",
+  "layer": "Compiler, binutils, libc",
+  "parts": {
+   "part1": {
+    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "definition": "c2afef4aa5fe",
+    "dirty": false,
+    "exclusions": [
+     [
+      "20000822-1",
+      "GNU nested functions"
+     ],
+     [
+      "20010122-1",
+      "needs __builtin_return_address(1) (fails with the reference GCC too)"
+     ],
+     [
+      "20010209-1",
+      "GNU nested functions"
+     ],
+     [
+      "20010605-1",
+      "GNU nested functions"
+     ],
+     [
+      "20020412-1",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "20021127-1",
+      "defines its own llabs and expects the compiler to ignore it (GCC builtin folding)"
+     ],
+     [
+      "20030501-1",
+      "GNU nested functions"
+     ],
+     [
+      "20040302-1",
+      "GNU labels as values"
+     ],
+     [
+      "20040308-1",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "20040423-1",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "20040520-1",
+      "GNU nested functions"
+     ],
+     [
+      "20041214-1",
+      "GNU labels as values"
+     ],
+     [
+      "20041218-2",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "20050316-1",
+      "GNU vector types"
+     ],
+     [
+      "20050316-2",
+      "GNU vector types"
+     ],
+     [
+      "20050316-3",
+      "GNU vector types"
+     ],
+     [
+      "20050604-1",
+      "GNU vector types"
+     ],
+     [
+      "20050607-1",
+      "GNU vector types"
+     ],
+     [
+      "20060420-1",
+      "GNU vector types"
+     ],
+     [
+      "20061220-1",
+      "GNU nested functions"
+     ],
+     [
+      "20070919-1",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "20071210-1",
+      "GNU labels as values"
+     ],
+     [
+      "20071220-1",
+      "GNU labels as values"
+     ],
+     [
+      "20071220-2",
+      "GNU labels as values"
+     ],
+     [
+      "20090219-1",
+      "GNU nested functions"
+     ],
+     [
+      "20230630-2",
+      "GNU scalar_storage_order"
+     ],
+     [
+      "20230630-4",
+      "GNU scalar_storage_order"
+     ],
+     [
+      "920302-1",
+      "GNU labels as values"
+     ],
+     [
+      "920415-1",
+      "GNU nested functions"
+     ],
+     [
+      "920428-2",
+      "GNU nested functions"
+     ],
+     [
+      "920501-3",
+      "GNU computed goto"
+     ],
+     [
+      "920501-4",
+      "GNU labels as values"
+     ],
+     [
+      "920501-5",
+      "GNU labels as values"
+     ],
+     [
+      "920501-7",
+      "GNU nested functions"
+     ],
+     [
+      "920612-2",
+      "GNU nested functions"
+     ],
+     [
+      "920721-4",
+      "GNU nested functions"
+     ],
+     [
+      "921017-1",
+      "GNU nested functions"
+     ],
+     [
+      "921215-1",
+      "GNU nested functions"
+     ],
+     [
+      "931002-1",
+      "GNU nested functions"
+     ],
+     [
+      "960416-1",
+      "GNU cast to a union type"
+     ],
+     [
+      "980526-1",
+      "GNU labels as values"
+     ],
+     [
+      "980709-1",
+      "needs pow: enable when libm is merged"
+     ],
+     [
+      "990208-1",
+      "GNU labels as values"
+     ],
+     [
+      "990413-2",
+      "inline assembly for another machine (x87)"
+     ],
+     [
+      "align-nest",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "built-in-setjmp",
+      "GNU __builtin_setjmp/__builtin_longjmp"
+     ],
+     [
+      "comp-goto-1",
+      "GNU labels as values"
+     ],
+     [
+      "comp-goto-2",
+      "GNU nested functions"
+     ],
+     [
+      "eeprof-1",
+      "needs -finstrument-functions"
+     ],
+     [
+      "fprintf-2",
+      "needs fscanf/freopen: enable when libm is merged"
+     ],
+     [
+      "ieee/cdivchkd",
+      "needs fmax, ilogb, scalbn: enable when libm is merged"
+     ],
+     [
+      "ieee/cdivchkf",
+      "needs fmax, ilogb, scalbn: enable when libm is merged"
+     ],
+     [
+      "ieee/cdivchkld",
+      "needs fmaxl, ilogbl, scalbnl: enable when libm is merged"
+     ],
+     [
+      "ieee/fp-cmp-7",
+      "expects x > infinity to be folded away: needs the optimiser"
+     ],
+     [
+      "ieee/fp-cmp-cond-1",
+      "GNU vector types"
+     ],
+     [
+      "ieee/mzero4",
+      "needs tan, atan: enable when libm is merged"
+     ],
+     [
+      "ieee/pr72824-2",
+      "GNU vector types"
+     ],
+     [
+      "loop-2f",
+      "needs mmap: enable when libm is merged"
+     ],
+     [
+      "loop-2g",
+      "needs mmap: enable when libm is merged"
+     ],
+     [
+      "nest-align-1",
+      "GNU nested functions"
+     ],
+     [
+      "nest-stdar-1",
+      "GNU nested functions"
+     ],
+     [
+      "nestfunc-1",
+      "GNU nested functions"
+     ],
+     [
+      "nestfunc-2",
+      "GNU nested functions"
+     ],
+     [
+      "nestfunc-3",
+      "GNU nested functions"
+     ],
+     [
+      "nestfunc-5",
+      "GNU nested functions"
+     ],
+     [
+      "nestfunc-6",
+      "GNU nested functions"
+     ],
+     [
+      "nestfunc-7",
+      "GNU nested functions"
+     ],
+     [
+      "pr103405",
+      "GNU nested functions"
+     ],
+     [
+      "pr105613",
+      "GNU vector types"
+     ],
+     [
+      "pr105777",
+      "includes a file from gcc.dg that we do not fetch"
+     ],
+     [
+      "pr105984",
+      "GNU overflow builtins on 64-bit or mixed types"
+     ],
+     [
+      "pr108292",
+      "GNU vector types"
+     ],
+     [
+      "pr109040",
+      "GNU vector types"
+     ],
+     [
+      "pr109938",
+      "includes a file from gcc.dg that we do not fetch"
+     ],
+     [
+      "pr109986",
+      "includes a file from gcc.dg that we do not fetch"
+     ],
+     [
+      "pr110817-1",
+      "GNU vector types"
+     ],
+     [
+      "pr110817-2",
+      "GNU vector types"
+     ],
+     [
+      "pr110817-3",
+      "GNU vector types"
+     ],
+     [
+      "pr22061-3",
+      "GNU nested functions"
+     ],
+     [
+      "pr22061-4",
+      "GNU nested functions"
+     ],
+     [
+      "pr23135",
+      "GNU vector types"
+     ],
+     [
+      "pr24135",
+      "GNU nested functions"
+     ],
+     [
+      "pr30314",
+      "includes a file from gcc.dg that we do not fetch"
+     ],
+     [
+      "pr41935",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "pr42833",
+      "GNU vector types"
+     ],
+     [
+      "pr47237",
+      "GNU __builtin_apply"
+     ],
+     [
+      "pr51447",
+      "GNU nested functions"
+     ],
+     [
+      "pr53645",
+      "GNU vector types"
+     ],
+     [
+      "pr53645-2",
+      "GNU vector types"
+     ],
+     [
+      "pr60003",
+      "GNU __builtin_setjmp/__builtin_longjmp"
+     ],
+     [
+      "pr60960",
+      "GNU vector types"
+     ],
+     [
+      "pr64242",
+      "GNU __builtin_setjmp/__builtin_longjmp"
+     ],
+     [
+      "pr65427",
+      "GNU vector types"
+     ],
+     [
+      "pr70460",
+      "GNU labels as values"
+     ],
+     [
+      "pr70903",
+      "GNU vector types"
+     ],
+     [
+      "pr71494",
+      "GNU labels as values"
+     ],
+     [
+      "pr71626-1",
+      "GNU vector types"
+     ],
+     [
+      "pr71626-2",
+      "GNU vector types"
+     ],
+     [
+      "pr80692",
+      "decimal floating point"
+     ],
+     [
+      "pr82210",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "pr84169",
+      "GNU overflow builtins on 64-bit or mixed types"
+     ],
+     [
+      "pr84521",
+      "GNU __builtin_setjmp/__builtin_longjmp"
+     ],
+     [
+      "pr84748",
+      "__int128"
+     ],
+     [
+      "pr85169",
+      "GNU vector types"
+     ],
+     [
+      "pr85331",
+      "GNU vector types"
+     ],
+     [
+      "pr86659-1",
+      "GNU scalar_storage_order"
+     ],
+     [
+      "pr86659-2",
+      "GNU scalar_storage_order"
+     ],
+     [
+      "pr87623",
+      "GNU scalar_storage_order"
+     ],
+     [
+      "pr91450-1",
+      "GNU overflow builtins on 64-bit or mixed types"
+     ],
+     [
+      "pr91450-2",
+      "GNU overflow builtins on 64-bit or mixed types"
+     ],
+     [
+      "pr91635",
+      "GNU overflow builtins on 64-bit or mixed types"
+     ],
+     [
+      "pr92618",
+      "GNU vector types"
+     ],
+     [
+      "pr92904",
+      "automatic objects aligned to 32 bytes or more: not implemented"
+     ],
+     [
+      "pr93213",
+      "__int128"
+     ],
+     [
+      "pr93494",
+      "GNU overflow builtins on 64-bit or mixed types"
+     ],
+     [
+      "pr94412",
+      "GNU vector types"
+     ],
+     [
+      "pr94524-1",
+      "GNU vector types"
+     ],
+     [
+      "pr94524-2",
+      "GNU vector types"
+     ],
+     [
+      "pr94591",
+      "GNU vector types"
+     ],
+     [
+      "pr98304-2",
+      "includes a file from gcc.dg that we do not fetch"
+     ],
+     [
+      "printf-2",
+      "needs fscanf/freopen: enable when libm is merged"
+     ],
+     [
+      "scal-to-vec1",
+      "GNU vector types"
+     ],
+     [
+      "scal-to-vec2",
+      "GNU vector types"
+     ],
+     [
+      "scal-to-vec3",
+      "GNU vector types"
+     ],
+     [
+      "simd-1",
+      "GNU vector types"
+     ],
+     [
+      "simd-2",
+      "GNU vector types"
+     ],
+     [
+      "simd-4",
+      "GNU vector types"
+     ],
+     [
+      "simd-5",
+      "GNU vector types"
+     ],
+     [
+      "simd-6",
+      "GNU vector types"
+     ],
+     [
+      "user-printf",
+      "needs fscanf/freopen: enable when libm is merged"
+     ],
+     [
+      "va-arg-pack-1",
+      "GNU __builtin_va_arg_pack"
+     ]
+    ],
+    "failed": 0,
+    "failures": [],
+    "passed": 399,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   },
+   "part2": {
+    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "definition": "cee75c805f8e",
+    "dirty": false,
+    "exclusions": [
+     [
+      "20000822-1",
+      "GNU nested functions"
+     ],
+     [
+      "20010122-1",
+      "needs __builtin_return_address(1) (fails with the reference GCC too)"
+     ],
+     [
+      "20010209-1",
+      "GNU nested functions"
+     ],
+     [
+      "20010605-1",
+      "GNU nested functions"
+     ],
+     [
+      "20020412-1",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "20021127-1",
+      "defines its own llabs and expects the compiler to ignore it (GCC builtin folding)"
+     ],
+     [
+      "20030501-1",
+      "GNU nested functions"
+     ],
+     [
+      "20040302-1",
+      "GNU labels as values"
+     ],
+     [
+      "20040308-1",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "20040423-1",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "20040520-1",
+      "GNU nested functions"
+     ],
+     [
+      "20041214-1",
+      "GNU labels as values"
+     ],
+     [
+      "20041218-2",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "20050316-1",
+      "GNU vector types"
+     ],
+     [
+      "20050316-2",
+      "GNU vector types"
+     ],
+     [
+      "20050316-3",
+      "GNU vector types"
+     ],
+     [
+      "20050604-1",
+      "GNU vector types"
+     ],
+     [
+      "20050607-1",
+      "GNU vector types"
+     ],
+     [
+      "20060420-1",
+      "GNU vector types"
+     ],
+     [
+      "20061220-1",
+      "GNU nested functions"
+     ],
+     [
+      "20070919-1",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "20071210-1",
+      "GNU labels as values"
+     ],
+     [
+      "20071220-1",
+      "GNU labels as values"
+     ],
+     [
+      "20071220-2",
+      "GNU labels as values"
+     ],
+     [
+      "20090219-1",
+      "GNU nested functions"
+     ],
+     [
+      "20230630-2",
+      "GNU scalar_storage_order"
+     ],
+     [
+      "20230630-4",
+      "GNU scalar_storage_order"
+     ],
+     [
+      "920302-1",
+      "GNU labels as values"
+     ],
+     [
+      "920415-1",
+      "GNU nested functions"
+     ],
+     [
+      "920428-2",
+      "GNU nested functions"
+     ],
+     [
+      "920501-3",
+      "GNU computed goto"
+     ],
+     [
+      "920501-4",
+      "GNU labels as values"
+     ],
+     [
+      "920501-5",
+      "GNU labels as values"
+     ],
+     [
+      "920501-7",
+      "GNU nested functions"
+     ],
+     [
+      "920612-2",
+      "GNU nested functions"
+     ],
+     [
+      "920721-4",
+      "GNU nested functions"
+     ],
+     [
+      "921017-1",
+      "GNU nested functions"
+     ],
+     [
+      "921215-1",
+      "GNU nested functions"
+     ],
+     [
+      "931002-1",
+      "GNU nested functions"
+     ],
+     [
+      "960416-1",
+      "GNU cast to a union type"
+     ],
+     [
+      "980526-1",
+      "GNU labels as values"
+     ],
+     [
+      "980709-1",
+      "needs pow: enable when libm is merged"
+     ],
+     [
+      "990208-1",
+      "GNU labels as values"
+     ],
+     [
+      "990413-2",
+      "inline assembly for another machine (x87)"
+     ],
+     [
+      "align-nest",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "built-in-setjmp",
+      "GNU __builtin_setjmp/__builtin_longjmp"
+     ],
+     [
+      "comp-goto-1",
+      "GNU labels as values"
+     ],
+     [
+      "comp-goto-2",
+      "GNU nested functions"
+     ],
+     [
+      "eeprof-1",
+      "needs -finstrument-functions"
+     ],
+     [
+      "fprintf-2",
+      "needs fscanf/freopen: enable when libm is merged"
+     ],
+     [
+      "ieee/cdivchkd",
+      "needs fmax, ilogb, scalbn: enable when libm is merged"
+     ],
+     [
+      "ieee/cdivchkf",
+      "needs fmax, ilogb, scalbn: enable when libm is merged"
+     ],
+     [
+      "ieee/cdivchkld",
+      "needs fmaxl, ilogbl, scalbnl: enable when libm is merged"
+     ],
+     [
+      "ieee/fp-cmp-7",
+      "expects x > infinity to be folded away: needs the optimiser"
+     ],
+     [
+      "ieee/fp-cmp-cond-1",
+      "GNU vector types"
+     ],
+     [
+      "ieee/mzero4",
+      "needs tan, atan: enable when libm is merged"
+     ],
+     [
+      "ieee/pr72824-2",
+      "GNU vector types"
+     ],
+     [
+      "loop-2f",
+      "needs mmap: enable when libm is merged"
+     ],
+     [
+      "loop-2g",
+      "needs mmap: enable when libm is merged"
+     ],
+     [
+      "nest-align-1",
+      "GNU nested functions"
+     ],
+     [
+      "nest-stdar-1",
+      "GNU nested functions"
+     ],
+     [
+      "nestfunc-1",
+      "GNU nested functions"
+     ],
+     [
+      "nestfunc-2",
+      "GNU nested functions"
+     ],
+     [
+      "nestfunc-3",
+      "GNU nested functions"
+     ],
+     [
+      "nestfunc-5",
+      "GNU nested functions"
+     ],
+     [
+      "nestfunc-6",
+      "GNU nested functions"
+     ],
+     [
+      "nestfunc-7",
+      "GNU nested functions"
+     ],
+     [
+      "pr103405",
+      "GNU nested functions"
+     ],
+     [
+      "pr105613",
+      "GNU vector types"
+     ],
+     [
+      "pr105777",
+      "includes a file from gcc.dg that we do not fetch"
+     ],
+     [
+      "pr105984",
+      "GNU overflow builtins on 64-bit or mixed types"
+     ],
+     [
+      "pr108292",
+      "GNU vector types"
+     ],
+     [
+      "pr109040",
+      "GNU vector types"
+     ],
+     [
+      "pr109938",
+      "includes a file from gcc.dg that we do not fetch"
+     ],
+     [
+      "pr109986",
+      "includes a file from gcc.dg that we do not fetch"
+     ],
+     [
+      "pr110817-1",
+      "GNU vector types"
+     ],
+     [
+      "pr110817-2",
+      "GNU vector types"
+     ],
+     [
+      "pr110817-3",
+      "GNU vector types"
+     ],
+     [
+      "pr22061-3",
+      "GNU nested functions"
+     ],
+     [
+      "pr22061-4",
+      "GNU nested functions"
+     ],
+     [
+      "pr23135",
+      "GNU vector types"
+     ],
+     [
+      "pr24135",
+      "GNU nested functions"
+     ],
+     [
+      "pr30314",
+      "includes a file from gcc.dg that we do not fetch"
+     ],
+     [
+      "pr41935",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "pr42833",
+      "GNU vector types"
+     ],
+     [
+      "pr47237",
+      "GNU __builtin_apply"
+     ],
+     [
+      "pr51447",
+      "GNU nested functions"
+     ],
+     [
+      "pr53645",
+      "GNU vector types"
+     ],
+     [
+      "pr53645-2",
+      "GNU vector types"
+     ],
+     [
+      "pr60003",
+      "GNU __builtin_setjmp/__builtin_longjmp"
+     ],
+     [
+      "pr60960",
+      "GNU vector types"
+     ],
+     [
+      "pr64242",
+      "GNU __builtin_setjmp/__builtin_longjmp"
+     ],
+     [
+      "pr65427",
+      "GNU vector types"
+     ],
+     [
+      "pr70460",
+      "GNU labels as values"
+     ],
+     [
+      "pr70903",
+      "GNU vector types"
+     ],
+     [
+      "pr71494",
+      "GNU labels as values"
+     ],
+     [
+      "pr71626-1",
+      "GNU vector types"
+     ],
+     [
+      "pr71626-2",
+      "GNU vector types"
+     ],
+     [
+      "pr80692",
+      "decimal floating point"
+     ],
+     [
+      "pr82210",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "pr84169",
+      "GNU overflow builtins on 64-bit or mixed types"
+     ],
+     [
+      "pr84521",
+      "GNU __builtin_setjmp/__builtin_longjmp"
+     ],
+     [
+      "pr84748",
+      "__int128"
+     ],
+     [
+      "pr85169",
+      "GNU vector types"
+     ],
+     [
+      "pr85331",
+      "GNU vector types"
+     ],
+     [
+      "pr86659-1",
+      "GNU scalar_storage_order"
+     ],
+     [
+      "pr86659-2",
+      "GNU scalar_storage_order"
+     ],
+     [
+      "pr87623",
+      "GNU scalar_storage_order"
+     ],
+     [
+      "pr91450-1",
+      "GNU overflow builtins on 64-bit or mixed types"
+     ],
+     [
+      "pr91450-2",
+      "GNU overflow builtins on 64-bit or mixed types"
+     ],
+     [
+      "pr91635",
+      "GNU overflow builtins on 64-bit or mixed types"
+     ],
+     [
+      "pr92618",
+      "GNU vector types"
+     ],
+     [
+      "pr92904",
+      "automatic objects aligned to 32 bytes or more: not implemented"
+     ],
+     [
+      "pr93213",
+      "__int128"
+     ],
+     [
+      "pr93494",
+      "GNU overflow builtins on 64-bit or mixed types"
+     ],
+     [
+      "pr94412",
+      "GNU vector types"
+     ],
+     [
+      "pr94524-1",
+      "GNU vector types"
+     ],
+     [
+      "pr94524-2",
+      "GNU vector types"
+     ],
+     [
+      "pr94591",
+      "GNU vector types"
+     ],
+     [
+      "pr98304-2",
+      "includes a file from gcc.dg that we do not fetch"
+     ],
+     [
+      "printf-2",
+      "needs fscanf/freopen: enable when libm is merged"
+     ],
+     [
+      "scal-to-vec1",
+      "GNU vector types"
+     ],
+     [
+      "scal-to-vec2",
+      "GNU vector types"
+     ],
+     [
+      "scal-to-vec3",
+      "GNU vector types"
+     ],
+     [
+      "simd-1",
+      "GNU vector types"
+     ],
+     [
+      "simd-2",
+      "GNU vector types"
+     ],
+     [
+      "simd-4",
+      "GNU vector types"
+     ],
+     [
+      "simd-5",
+      "GNU vector types"
+     ],
+     [
+      "simd-6",
+      "GNU vector types"
+     ],
+     [
+      "user-printf",
+      "needs fscanf/freopen: enable when libm is merged"
+     ],
+     [
+      "va-arg-pack-1",
+      "GNU __builtin_va_arg_pack"
+     ]
+    ],
+    "failed": 0,
+    "failures": [],
+    "passed": 398,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   },
+   "part3": {
+    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "definition": "3e00fb488cf4",
+    "dirty": false,
+    "exclusions": [
+     [
+      "20000822-1",
+      "GNU nested functions"
+     ],
+     [
+      "20010122-1",
+      "needs __builtin_return_address(1) (fails with the reference GCC too)"
+     ],
+     [
+      "20010209-1",
+      "GNU nested functions"
+     ],
+     [
+      "20010605-1",
+      "GNU nested functions"
+     ],
+     [
+      "20020412-1",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "20021127-1",
+      "defines its own llabs and expects the compiler to ignore it (GCC builtin folding)"
+     ],
+     [
+      "20030501-1",
+      "GNU nested functions"
+     ],
+     [
+      "20040302-1",
+      "GNU labels as values"
+     ],
+     [
+      "20040308-1",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "20040423-1",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "20040520-1",
+      "GNU nested functions"
+     ],
+     [
+      "20041214-1",
+      "GNU labels as values"
+     ],
+     [
+      "20041218-2",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "20050316-1",
+      "GNU vector types"
+     ],
+     [
+      "20050316-2",
+      "GNU vector types"
+     ],
+     [
+      "20050316-3",
+      "GNU vector types"
+     ],
+     [
+      "20050604-1",
+      "GNU vector types"
+     ],
+     [
+      "20050607-1",
+      "GNU vector types"
+     ],
+     [
+      "20060420-1",
+      "GNU vector types"
+     ],
+     [
+      "20061220-1",
+      "GNU nested functions"
+     ],
+     [
+      "20070919-1",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "20071210-1",
+      "GNU labels as values"
+     ],
+     [
+      "20071220-1",
+      "GNU labels as values"
+     ],
+     [
+      "20071220-2",
+      "GNU labels as values"
+     ],
+     [
+      "20090219-1",
+      "GNU nested functions"
+     ],
+     [
+      "20230630-2",
+      "GNU scalar_storage_order"
+     ],
+     [
+      "20230630-4",
+      "GNU scalar_storage_order"
+     ],
+     [
+      "920302-1",
+      "GNU labels as values"
+     ],
+     [
+      "920415-1",
+      "GNU nested functions"
+     ],
+     [
+      "920428-2",
+      "GNU nested functions"
+     ],
+     [
+      "920501-3",
+      "GNU computed goto"
+     ],
+     [
+      "920501-4",
+      "GNU labels as values"
+     ],
+     [
+      "920501-5",
+      "GNU labels as values"
+     ],
+     [
+      "920501-7",
+      "GNU nested functions"
+     ],
+     [
+      "920612-2",
+      "GNU nested functions"
+     ],
+     [
+      "920721-4",
+      "GNU nested functions"
+     ],
+     [
+      "921017-1",
+      "GNU nested functions"
+     ],
+     [
+      "921215-1",
+      "GNU nested functions"
+     ],
+     [
+      "931002-1",
+      "GNU nested functions"
+     ],
+     [
+      "960416-1",
+      "GNU cast to a union type"
+     ],
+     [
+      "980526-1",
+      "GNU labels as values"
+     ],
+     [
+      "980709-1",
+      "needs pow: enable when libm is merged"
+     ],
+     [
+      "990208-1",
+      "GNU labels as values"
+     ],
+     [
+      "990413-2",
+      "inline assembly for another machine (x87)"
+     ],
+     [
+      "align-nest",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "built-in-setjmp",
+      "GNU __builtin_setjmp/__builtin_longjmp"
+     ],
+     [
+      "comp-goto-1",
+      "GNU labels as values"
+     ],
+     [
+      "comp-goto-2",
+      "GNU nested functions"
+     ],
+     [
+      "eeprof-1",
+      "needs -finstrument-functions"
+     ],
+     [
+      "fprintf-2",
+      "needs fscanf/freopen: enable when libm is merged"
+     ],
+     [
+      "ieee/cdivchkd",
+      "needs fmax, ilogb, scalbn: enable when libm is merged"
+     ],
+     [
+      "ieee/cdivchkf",
+      "needs fmax, ilogb, scalbn: enable when libm is merged"
+     ],
+     [
+      "ieee/cdivchkld",
+      "needs fmaxl, ilogbl, scalbnl: enable when libm is merged"
+     ],
+     [
+      "ieee/fp-cmp-7",
+      "expects x > infinity to be folded away: needs the optimiser"
+     ],
+     [
+      "ieee/fp-cmp-cond-1",
+      "GNU vector types"
+     ],
+     [
+      "ieee/mzero4",
+      "needs tan, atan: enable when libm is merged"
+     ],
+     [
+      "ieee/pr72824-2",
+      "GNU vector types"
+     ],
+     [
+      "loop-2f",
+      "needs mmap: enable when libm is merged"
+     ],
+     [
+      "loop-2g",
+      "needs mmap: enable when libm is merged"
+     ],
+     [
+      "nest-align-1",
+      "GNU nested functions"
+     ],
+     [
+      "nest-stdar-1",
+      "GNU nested functions"
+     ],
+     [
+      "nestfunc-1",
+      "GNU nested functions"
+     ],
+     [
+      "nestfunc-2",
+      "GNU nested functions"
+     ],
+     [
+      "nestfunc-3",
+      "GNU nested functions"
+     ],
+     [
+      "nestfunc-5",
+      "GNU nested functions"
+     ],
+     [
+      "nestfunc-6",
+      "GNU nested functions"
+     ],
+     [
+      "nestfunc-7",
+      "GNU nested functions"
+     ],
+     [
+      "pr103405",
+      "GNU nested functions"
+     ],
+     [
+      "pr105613",
+      "GNU vector types"
+     ],
+     [
+      "pr105777",
+      "includes a file from gcc.dg that we do not fetch"
+     ],
+     [
+      "pr105984",
+      "GNU overflow builtins on 64-bit or mixed types"
+     ],
+     [
+      "pr108292",
+      "GNU vector types"
+     ],
+     [
+      "pr109040",
+      "GNU vector types"
+     ],
+     [
+      "pr109938",
+      "includes a file from gcc.dg that we do not fetch"
+     ],
+     [
+      "pr109986",
+      "includes a file from gcc.dg that we do not fetch"
+     ],
+     [
+      "pr110817-1",
+      "GNU vector types"
+     ],
+     [
+      "pr110817-2",
+      "GNU vector types"
+     ],
+     [
+      "pr110817-3",
+      "GNU vector types"
+     ],
+     [
+      "pr22061-3",
+      "GNU nested functions"
+     ],
+     [
+      "pr22061-4",
+      "GNU nested functions"
+     ],
+     [
+      "pr23135",
+      "GNU vector types"
+     ],
+     [
+      "pr24135",
+      "GNU nested functions"
+     ],
+     [
+      "pr30314",
+      "includes a file from gcc.dg that we do not fetch"
+     ],
+     [
+      "pr41935",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "pr42833",
+      "GNU vector types"
+     ],
+     [
+      "pr47237",
+      "GNU __builtin_apply"
+     ],
+     [
+      "pr51447",
+      "GNU nested functions"
+     ],
+     [
+      "pr53645",
+      "GNU vector types"
+     ],
+     [
+      "pr53645-2",
+      "GNU vector types"
+     ],
+     [
+      "pr60003",
+      "GNU __builtin_setjmp/__builtin_longjmp"
+     ],
+     [
+      "pr60960",
+      "GNU vector types"
+     ],
+     [
+      "pr64242",
+      "GNU __builtin_setjmp/__builtin_longjmp"
+     ],
+     [
+      "pr65427",
+      "GNU vector types"
+     ],
+     [
+      "pr70460",
+      "GNU labels as values"
+     ],
+     [
+      "pr70903",
+      "GNU vector types"
+     ],
+     [
+      "pr71494",
+      "GNU labels as values"
+     ],
+     [
+      "pr71626-1",
+      "GNU vector types"
+     ],
+     [
+      "pr71626-2",
+      "GNU vector types"
+     ],
+     [
+      "pr80692",
+      "decimal floating point"
+     ],
+     [
+      "pr82210",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "pr84169",
+      "GNU overflow builtins on 64-bit or mixed types"
+     ],
+     [
+      "pr84521",
+      "GNU __builtin_setjmp/__builtin_longjmp"
+     ],
+     [
+      "pr84748",
+      "__int128"
+     ],
+     [
+      "pr85169",
+      "GNU vector types"
+     ],
+     [
+      "pr85331",
+      "GNU vector types"
+     ],
+     [
+      "pr86659-1",
+      "GNU scalar_storage_order"
+     ],
+     [
+      "pr86659-2",
+      "GNU scalar_storage_order"
+     ],
+     [
+      "pr87623",
+      "GNU scalar_storage_order"
+     ],
+     [
+      "pr91450-1",
+      "GNU overflow builtins on 64-bit or mixed types"
+     ],
+     [
+      "pr91450-2",
+      "GNU overflow builtins on 64-bit or mixed types"
+     ],
+     [
+      "pr91635",
+      "GNU overflow builtins on 64-bit or mixed types"
+     ],
+     [
+      "pr92618",
+      "GNU vector types"
+     ],
+     [
+      "pr92904",
+      "automatic objects aligned to 32 bytes or more: not implemented"
+     ],
+     [
+      "pr93213",
+      "__int128"
+     ],
+     [
+      "pr93494",
+      "GNU overflow builtins on 64-bit or mixed types"
+     ],
+     [
+      "pr94412",
+      "GNU vector types"
+     ],
+     [
+      "pr94524-1",
+      "GNU vector types"
+     ],
+     [
+      "pr94524-2",
+      "GNU vector types"
+     ],
+     [
+      "pr94591",
+      "GNU vector types"
+     ],
+     [
+      "pr98304-2",
+      "includes a file from gcc.dg that we do not fetch"
+     ],
+     [
+      "printf-2",
+      "needs fscanf/freopen: enable when libm is merged"
+     ],
+     [
+      "scal-to-vec1",
+      "GNU vector types"
+     ],
+     [
+      "scal-to-vec2",
+      "GNU vector types"
+     ],
+     [
+      "scal-to-vec3",
+      "GNU vector types"
+     ],
+     [
+      "simd-1",
+      "GNU vector types"
+     ],
+     [
+      "simd-2",
+      "GNU vector types"
+     ],
+     [
+      "simd-4",
+      "GNU vector types"
+     ],
+     [
+      "simd-5",
+      "GNU vector types"
+     ],
+     [
+      "simd-6",
+      "GNU vector types"
+     ],
+     [
+      "user-printf",
+      "needs fscanf/freopen: enable when libm is merged"
+     ],
+     [
+      "va-arg-pack-1",
+      "GNU __builtin_va_arg_pack"
+     ]
+    ],
+    "failed": 0,
+    "failures": [],
+    "passed": 398,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   },
+   "part4": {
+    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "definition": "121708decc2d",
+    "dirty": false,
+    "exclusions": [
+     [
+      "20000822-1",
+      "GNU nested functions"
+     ],
+     [
+      "20010122-1",
+      "needs __builtin_return_address(1) (fails with the reference GCC too)"
+     ],
+     [
+      "20010209-1",
+      "GNU nested functions"
+     ],
+     [
+      "20010605-1",
+      "GNU nested functions"
+     ],
+     [
+      "20020412-1",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "20021127-1",
+      "defines its own llabs and expects the compiler to ignore it (GCC builtin folding)"
+     ],
+     [
+      "20030501-1",
+      "GNU nested functions"
+     ],
+     [
+      "20040302-1",
+      "GNU labels as values"
+     ],
+     [
+      "20040308-1",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "20040423-1",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "20040520-1",
+      "GNU nested functions"
+     ],
+     [
+      "20041214-1",
+      "GNU labels as values"
+     ],
+     [
+      "20041218-2",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "20050316-1",
+      "GNU vector types"
+     ],
+     [
+      "20050316-2",
+      "GNU vector types"
+     ],
+     [
+      "20050316-3",
+      "GNU vector types"
+     ],
+     [
+      "20050604-1",
+      "GNU vector types"
+     ],
+     [
+      "20050607-1",
+      "GNU vector types"
+     ],
+     [
+      "20060420-1",
+      "GNU vector types"
+     ],
+     [
+      "20061220-1",
+      "GNU nested functions"
+     ],
+     [
+      "20070919-1",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "20071210-1",
+      "GNU labels as values"
+     ],
+     [
+      "20071220-1",
+      "GNU labels as values"
+     ],
+     [
+      "20071220-2",
+      "GNU labels as values"
+     ],
+     [
+      "20090219-1",
+      "GNU nested functions"
+     ],
+     [
+      "20230630-2",
+      "GNU scalar_storage_order"
+     ],
+     [
+      "20230630-4",
+      "GNU scalar_storage_order"
+     ],
+     [
+      "920302-1",
+      "GNU labels as values"
+     ],
+     [
+      "920415-1",
+      "GNU nested functions"
+     ],
+     [
+      "920428-2",
+      "GNU nested functions"
+     ],
+     [
+      "920501-3",
+      "GNU computed goto"
+     ],
+     [
+      "920501-4",
+      "GNU labels as values"
+     ],
+     [
+      "920501-5",
+      "GNU labels as values"
+     ],
+     [
+      "920501-7",
+      "GNU nested functions"
+     ],
+     [
+      "920612-2",
+      "GNU nested functions"
+     ],
+     [
+      "920721-4",
+      "GNU nested functions"
+     ],
+     [
+      "921017-1",
+      "GNU nested functions"
+     ],
+     [
+      "921215-1",
+      "GNU nested functions"
+     ],
+     [
+      "931002-1",
+      "GNU nested functions"
+     ],
+     [
+      "960416-1",
+      "GNU cast to a union type"
+     ],
+     [
+      "980526-1",
+      "GNU labels as values"
+     ],
+     [
+      "980709-1",
+      "needs pow: enable when libm is merged"
+     ],
+     [
+      "990208-1",
+      "GNU labels as values"
+     ],
+     [
+      "990413-2",
+      "inline assembly for another machine (x87)"
+     ],
+     [
+      "align-nest",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "built-in-setjmp",
+      "GNU __builtin_setjmp/__builtin_longjmp"
+     ],
+     [
+      "comp-goto-1",
+      "GNU labels as values"
+     ],
+     [
+      "comp-goto-2",
+      "GNU nested functions"
+     ],
+     [
+      "eeprof-1",
+      "needs -finstrument-functions"
+     ],
+     [
+      "fprintf-2",
+      "needs fscanf/freopen: enable when libm is merged"
+     ],
+     [
+      "ieee/cdivchkd",
+      "needs fmax, ilogb, scalbn: enable when libm is merged"
+     ],
+     [
+      "ieee/cdivchkf",
+      "needs fmax, ilogb, scalbn: enable when libm is merged"
+     ],
+     [
+      "ieee/cdivchkld",
+      "needs fmaxl, ilogbl, scalbnl: enable when libm is merged"
+     ],
+     [
+      "ieee/fp-cmp-7",
+      "expects x > infinity to be folded away: needs the optimiser"
+     ],
+     [
+      "ieee/fp-cmp-cond-1",
+      "GNU vector types"
+     ],
+     [
+      "ieee/mzero4",
+      "needs tan, atan: enable when libm is merged"
+     ],
+     [
+      "ieee/pr72824-2",
+      "GNU vector types"
+     ],
+     [
+      "loop-2f",
+      "needs mmap: enable when libm is merged"
+     ],
+     [
+      "loop-2g",
+      "needs mmap: enable when libm is merged"
+     ],
+     [
+      "nest-align-1",
+      "GNU nested functions"
+     ],
+     [
+      "nest-stdar-1",
+      "GNU nested functions"
+     ],
+     [
+      "nestfunc-1",
+      "GNU nested functions"
+     ],
+     [
+      "nestfunc-2",
+      "GNU nested functions"
+     ],
+     [
+      "nestfunc-3",
+      "GNU nested functions"
+     ],
+     [
+      "nestfunc-5",
+      "GNU nested functions"
+     ],
+     [
+      "nestfunc-6",
+      "GNU nested functions"
+     ],
+     [
+      "nestfunc-7",
+      "GNU nested functions"
+     ],
+     [
+      "pr103405",
+      "GNU nested functions"
+     ],
+     [
+      "pr105613",
+      "GNU vector types"
+     ],
+     [
+      "pr105777",
+      "includes a file from gcc.dg that we do not fetch"
+     ],
+     [
+      "pr105984",
+      "GNU overflow builtins on 64-bit or mixed types"
+     ],
+     [
+      "pr108292",
+      "GNU vector types"
+     ],
+     [
+      "pr109040",
+      "GNU vector types"
+     ],
+     [
+      "pr109938",
+      "includes a file from gcc.dg that we do not fetch"
+     ],
+     [
+      "pr109986",
+      "includes a file from gcc.dg that we do not fetch"
+     ],
+     [
+      "pr110817-1",
+      "GNU vector types"
+     ],
+     [
+      "pr110817-2",
+      "GNU vector types"
+     ],
+     [
+      "pr110817-3",
+      "GNU vector types"
+     ],
+     [
+      "pr22061-3",
+      "GNU nested functions"
+     ],
+     [
+      "pr22061-4",
+      "GNU nested functions"
+     ],
+     [
+      "pr23135",
+      "GNU vector types"
+     ],
+     [
+      "pr24135",
+      "GNU nested functions"
+     ],
+     [
+      "pr30314",
+      "includes a file from gcc.dg that we do not fetch"
+     ],
+     [
+      "pr41935",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "pr42833",
+      "GNU vector types"
+     ],
+     [
+      "pr47237",
+      "GNU __builtin_apply"
+     ],
+     [
+      "pr51447",
+      "GNU nested functions"
+     ],
+     [
+      "pr53645",
+      "GNU vector types"
+     ],
+     [
+      "pr53645-2",
+      "GNU vector types"
+     ],
+     [
+      "pr60003",
+      "GNU __builtin_setjmp/__builtin_longjmp"
+     ],
+     [
+      "pr60960",
+      "GNU vector types"
+     ],
+     [
+      "pr64242",
+      "GNU __builtin_setjmp/__builtin_longjmp"
+     ],
+     [
+      "pr65427",
+      "GNU vector types"
+     ],
+     [
+      "pr70460",
+      "GNU labels as values"
+     ],
+     [
+      "pr70903",
+      "GNU vector types"
+     ],
+     [
+      "pr71494",
+      "GNU labels as values"
+     ],
+     [
+      "pr71626-1",
+      "GNU vector types"
+     ],
+     [
+      "pr71626-2",
+      "GNU vector types"
+     ],
+     [
+      "pr80692",
+      "decimal floating point"
+     ],
+     [
+      "pr82210",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "pr84169",
+      "GNU overflow builtins on 64-bit or mixed types"
+     ],
+     [
+      "pr84521",
+      "GNU __builtin_setjmp/__builtin_longjmp"
+     ],
+     [
+      "pr84748",
+      "__int128"
+     ],
+     [
+      "pr85169",
+      "GNU vector types"
+     ],
+     [
+      "pr85331",
+      "GNU vector types"
+     ],
+     [
+      "pr86659-1",
+      "GNU scalar_storage_order"
+     ],
+     [
+      "pr86659-2",
+      "GNU scalar_storage_order"
+     ],
+     [
+      "pr87623",
+      "GNU scalar_storage_order"
+     ],
+     [
+      "pr91450-1",
+      "GNU overflow builtins on 64-bit or mixed types"
+     ],
+     [
+      "pr91450-2",
+      "GNU overflow builtins on 64-bit or mixed types"
+     ],
+     [
+      "pr91635",
+      "GNU overflow builtins on 64-bit or mixed types"
+     ],
+     [
+      "pr92618",
+      "GNU vector types"
+     ],
+     [
+      "pr92904",
+      "automatic objects aligned to 32 bytes or more: not implemented"
+     ],
+     [
+      "pr93213",
+      "__int128"
+     ],
+     [
+      "pr93494",
+      "GNU overflow builtins on 64-bit or mixed types"
+     ],
+     [
+      "pr94412",
+      "GNU vector types"
+     ],
+     [
+      "pr94524-1",
+      "GNU vector types"
+     ],
+     [
+      "pr94524-2",
+      "GNU vector types"
+     ],
+     [
+      "pr94591",
+      "GNU vector types"
+     ],
+     [
+      "pr98304-2",
+      "includes a file from gcc.dg that we do not fetch"
+     ],
+     [
+      "printf-2",
+      "needs fscanf/freopen: enable when libm is merged"
+     ],
+     [
+      "scal-to-vec1",
+      "GNU vector types"
+     ],
+     [
+      "scal-to-vec2",
+      "GNU vector types"
+     ],
+     [
+      "scal-to-vec3",
+      "GNU vector types"
+     ],
+     [
+      "simd-1",
+      "GNU vector types"
+     ],
+     [
+      "simd-2",
+      "GNU vector types"
+     ],
+     [
+      "simd-4",
+      "GNU vector types"
+     ],
+     [
+      "simd-5",
+      "GNU vector types"
+     ],
+     [
+      "simd-6",
+      "GNU vector types"
+     ],
+     [
+      "user-printf",
+      "needs fscanf/freopen: enable when libm is merged"
+     ],
+     [
+      "va-arg-pack-1",
+      "GNU __builtin_va_arg_pack"
+     ]
+    ],
+    "failed": 0,
+    "failures": [],
+    "passed": 398,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   }
+  },
+  "passed": 1593,
+  "skipped": 0,
+  "skips": [],
+  "status": "pass",
+  "suite": "cc-c-torture",
+  "total": 1724,
+  "unit": "tests"
+ },
+ "cc-c-torture-n2d": {
+  "command": "tools/heavy timeout 2400 tests/suites/run cc-c-torture-n2d",
+  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "duration": null,
+  "excluded": 131,
+  "exclusions": [
+   [
+    "20000822-1",
+    "GNU nested functions"
+   ],
+   [
+    "20010122-1",
+    "needs __builtin_return_address(1) (fails with the reference GCC too)"
+   ],
+   [
+    "20010209-1",
+    "GNU nested functions"
+   ],
+   [
+    "20010605-1",
+    "GNU nested functions"
+   ],
+   [
+    "20020412-1",
+    "GNU: struct member of variable size"
+   ],
+   [
+    "20021127-1",
+    "defines its own llabs and expects the compiler to ignore it (GCC builtin folding)"
+   ],
+   [
+    "20030501-1",
+    "GNU nested functions"
+   ],
+   [
+    "20040302-1",
+    "GNU labels as values"
+   ],
+   [
+    "20040308-1",
+    "GNU: struct member of variable size"
+   ],
+   [
+    "20040423-1",
+    "GNU: struct member of variable size"
+   ],
+   [
+    "20040520-1",
+    "GNU nested functions"
+   ],
+   [
+    "20041214-1",
+    "GNU labels as values"
+   ],
+   [
+    "20041218-2",
+    "GNU: struct member of variable size"
+   ],
+   [
+    "20050316-1",
+    "GNU vector types"
+   ],
+   [
+    "20050316-2",
+    "GNU vector types"
+   ],
+   [
+    "20050316-3",
+    "GNU vector types"
+   ],
+   [
+    "20050604-1",
+    "GNU vector types"
+   ],
+   [
+    "20050607-1",
+    "GNU vector types"
+   ],
+   [
+    "20060420-1",
+    "GNU vector types"
+   ],
+   [
+    "20061220-1",
+    "GNU nested functions"
+   ],
+   [
+    "20070919-1",
+    "GNU: struct member of variable size"
+   ],
+   [
+    "20071210-1",
+    "GNU labels as values"
+   ],
+   [
+    "20071220-1",
+    "GNU labels as values"
+   ],
+   [
+    "20071220-2",
+    "GNU labels as values"
+   ],
+   [
+    "20090219-1",
+    "GNU nested functions"
+   ],
+   [
+    "20230630-2",
+    "GNU scalar_storage_order"
+   ],
+   [
+    "20230630-4",
+    "GNU scalar_storage_order"
+   ],
+   [
+    "920302-1",
+    "GNU labels as values"
+   ],
+   [
+    "920415-1",
+    "GNU nested functions"
+   ],
+   [
+    "920428-2",
+    "GNU nested functions"
+   ],
+   [
+    "920501-3",
+    "GNU computed goto"
+   ],
+   [
+    "920501-4",
+    "GNU labels as values"
+   ],
+   [
+    "920501-5",
+    "GNU labels as values"
+   ],
+   [
+    "920501-7",
+    "GNU nested functions"
+   ],
+   [
+    "920612-2",
+    "GNU nested functions"
+   ],
+   [
+    "920721-4",
+    "GNU nested functions"
+   ],
+   [
+    "921017-1",
+    "GNU nested functions"
+   ],
+   [
+    "921215-1",
+    "GNU nested functions"
+   ],
+   [
+    "931002-1",
+    "GNU nested functions"
+   ],
+   [
+    "960416-1",
+    "GNU cast to a union type"
+   ],
+   [
+    "980526-1",
+    "GNU labels as values"
+   ],
+   [
+    "980709-1",
+    "needs pow: enable when libm is merged"
+   ],
+   [
+    "990208-1",
+    "GNU labels as values"
+   ],
+   [
+    "990413-2",
+    "inline assembly for another machine (x87)"
+   ],
+   [
+    "align-nest",
+    "GNU: struct member of variable size"
+   ],
+   [
+    "built-in-setjmp",
+    "GNU __builtin_setjmp/__builtin_longjmp"
+   ],
+   [
+    "comp-goto-1",
+    "GNU labels as values"
+   ],
+   [
+    "comp-goto-2",
+    "GNU nested functions"
+   ],
+   [
+    "eeprof-1",
+    "needs -finstrument-functions"
+   ],
+   [
+    "fprintf-2",
+    "needs fscanf/freopen: enable when libm is merged"
+   ],
+   [
+    "ieee/cdivchkd",
+    "needs fmax, ilogb, scalbn: enable when libm is merged"
+   ],
+   [
+    "ieee/cdivchkf",
+    "needs fmax, ilogb, scalbn: enable when libm is merged"
+   ],
+   [
+    "ieee/cdivchkld",
+    "needs fmaxl, ilogbl, scalbnl: enable when libm is merged"
+   ],
+   [
+    "ieee/fp-cmp-7",
+    "expects x > infinity to be folded away: needs the optimiser"
+   ],
+   [
+    "ieee/fp-cmp-cond-1",
+    "GNU vector types"
+   ],
+   [
+    "ieee/mzero4",
+    "needs tan, atan: enable when libm is merged"
+   ],
+   [
+    "ieee/pr72824-2",
+    "GNU vector types"
+   ],
+   [
+    "loop-2f",
+    "needs mmap: enable when libm is merged"
+   ],
+   [
+    "loop-2g",
+    "needs mmap: enable when libm is merged"
+   ],
+   [
+    "nest-align-1",
+    "GNU nested functions"
+   ],
+   [
+    "nest-stdar-1",
+    "GNU nested functions"
+   ],
+   [
+    "nestfunc-1",
+    "GNU nested functions"
+   ],
+   [
+    "nestfunc-2",
+    "GNU nested functions"
+   ],
+   [
+    "nestfunc-3",
+    "GNU nested functions"
+   ],
+   [
+    "nestfunc-5",
+    "GNU nested functions"
+   ],
+   [
+    "nestfunc-6",
+    "GNU nested functions"
+   ],
+   [
+    "nestfunc-7",
+    "GNU nested functions"
+   ],
+   [
+    "pr103405",
+    "GNU nested functions"
+   ],
+   [
+    "pr105613",
+    "GNU vector types"
+   ],
+   [
+    "pr105777",
+    "includes a file from gcc.dg that we do not fetch"
+   ],
+   [
+    "pr105984",
+    "GNU overflow builtins on 64-bit or mixed types"
+   ],
+   [
+    "pr108292",
+    "GNU vector types"
+   ],
+   [
+    "pr109040",
+    "GNU vector types"
+   ],
+   [
+    "pr109938",
+    "includes a file from gcc.dg that we do not fetch"
+   ],
+   [
+    "pr109986",
+    "includes a file from gcc.dg that we do not fetch"
+   ],
+   [
+    "pr110817-1",
+    "GNU vector types"
+   ],
+   [
+    "pr110817-2",
+    "GNU vector types"
+   ],
+   [
+    "pr110817-3",
+    "GNU vector types"
+   ],
+   [
+    "pr22061-3",
+    "GNU nested functions"
+   ],
+   [
+    "pr22061-4",
+    "GNU nested functions"
+   ],
+   [
+    "pr23135",
+    "GNU vector types"
+   ],
+   [
+    "pr24135",
+    "GNU nested functions"
+   ],
+   [
+    "pr30314",
+    "includes a file from gcc.dg that we do not fetch"
+   ],
+   [
+    "pr41935",
+    "GNU: struct member of variable size"
+   ],
+   [
+    "pr42833",
+    "GNU vector types"
+   ],
+   [
+    "pr47237",
+    "GNU __builtin_apply"
+   ],
+   [
+    "pr51447",
+    "GNU nested functions"
+   ],
+   [
+    "pr53645",
+    "GNU vector types"
+   ],
+   [
+    "pr53645-2",
+    "GNU vector types"
+   ],
+   [
+    "pr60003",
+    "GNU __builtin_setjmp/__builtin_longjmp"
+   ],
+   [
+    "pr60960",
+    "GNU vector types"
+   ],
+   [
+    "pr64242",
+    "GNU __builtin_setjmp/__builtin_longjmp"
+   ],
+   [
+    "pr65427",
+    "GNU vector types"
+   ],
+   [
+    "pr70460",
+    "GNU labels as values"
+   ],
+   [
+    "pr70903",
+    "GNU vector types"
+   ],
+   [
+    "pr71494",
+    "GNU labels as values"
+   ],
+   [
+    "pr71626-1",
+    "GNU vector types"
+   ],
+   [
+    "pr71626-2",
+    "GNU vector types"
+   ],
+   [
+    "pr80692",
+    "decimal floating point"
+   ],
+   [
+    "pr82210",
+    "GNU: struct member of variable size"
+   ],
+   [
+    "pr84169",
+    "GNU overflow builtins on 64-bit or mixed types"
+   ],
+   [
+    "pr84521",
+    "GNU __builtin_setjmp/__builtin_longjmp"
+   ],
+   [
+    "pr84748",
+    "__int128"
+   ],
+   [
+    "pr85169",
+    "GNU vector types"
+   ],
+   [
+    "pr85331",
+    "GNU vector types"
+   ],
+   [
+    "pr86659-1",
+    "GNU scalar_storage_order"
+   ],
+   [
+    "pr86659-2",
+    "GNU scalar_storage_order"
+   ],
+   [
+    "pr87623",
+    "GNU scalar_storage_order"
+   ],
+   [
+    "pr91450-1",
+    "GNU overflow builtins on 64-bit or mixed types"
+   ],
+   [
+    "pr91450-2",
+    "GNU overflow builtins on 64-bit or mixed types"
+   ],
+   [
+    "pr91635",
+    "GNU overflow builtins on 64-bit or mixed types"
+   ],
+   [
+    "pr92618",
+    "GNU vector types"
+   ],
+   [
+    "pr92904",
+    "automatic objects aligned to 32 bytes or more: not implemented"
+   ],
+   [
+    "pr93213",
+    "__int128"
+   ],
+   [
+    "pr93494",
+    "GNU overflow builtins on 64-bit or mixed types"
+   ],
+   [
+    "pr94412",
+    "GNU vector types"
+   ],
+   [
+    "pr94524-1",
+    "GNU vector types"
+   ],
+   [
+    "pr94524-2",
+    "GNU vector types"
+   ],
+   [
+    "pr94591",
+    "GNU vector types"
+   ],
+   [
+    "pr98304-2",
+    "includes a file from gcc.dg that we do not fetch"
+   ],
+   [
+    "printf-2",
+    "needs fscanf/freopen: enable when libm is merged"
+   ],
+   [
+    "scal-to-vec1",
+    "GNU vector types"
+   ],
+   [
+    "scal-to-vec2",
+    "GNU vector types"
+   ],
+   [
+    "scal-to-vec3",
+    "GNU vector types"
+   ],
+   [
+    "simd-1",
+    "GNU vector types"
+   ],
+   [
+    "simd-2",
+    "GNU vector types"
+   ],
+   [
+    "simd-4",
+    "GNU vector types"
+   ],
+   [
+    "simd-5",
+    "GNU vector types"
+   ],
+   [
+    "simd-6",
+    "GNU vector types"
+   ],
+   [
+    "user-printf",
+    "needs fscanf/freopen: enable when libm is merged"
+   ],
+   [
+    "va-arg-pack-1",
+    "GNU __builtin_va_arg_pack"
+   ]
+  ],
+  "failed": 0,
+  "failures": [],
+  "judge": "gcc.c-torture (self-checking), QEMU",
+  "layer": "Compiler, binutils, libc",
+  "parts": {
+   "part1": {
+    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "definition": "dfeabff0b485",
+    "dirty": false,
+    "exclusions": [
+     [
+      "20000822-1",
+      "GNU nested functions"
+     ],
+     [
+      "20010122-1",
+      "needs __builtin_return_address(1) (fails with the reference GCC too)"
+     ],
+     [
+      "20010209-1",
+      "GNU nested functions"
+     ],
+     [
+      "20010605-1",
+      "GNU nested functions"
+     ],
+     [
+      "20020412-1",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "20021127-1",
+      "defines its own llabs and expects the compiler to ignore it (GCC builtin folding)"
+     ],
+     [
+      "20030501-1",
+      "GNU nested functions"
+     ],
+     [
+      "20040302-1",
+      "GNU labels as values"
+     ],
+     [
+      "20040308-1",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "20040423-1",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "20040520-1",
+      "GNU nested functions"
+     ],
+     [
+      "20041214-1",
+      "GNU labels as values"
+     ],
+     [
+      "20041218-2",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "20050316-1",
+      "GNU vector types"
+     ],
+     [
+      "20050316-2",
+      "GNU vector types"
+     ],
+     [
+      "20050316-3",
+      "GNU vector types"
+     ],
+     [
+      "20050604-1",
+      "GNU vector types"
+     ],
+     [
+      "20050607-1",
+      "GNU vector types"
+     ],
+     [
+      "20060420-1",
+      "GNU vector types"
+     ],
+     [
+      "20061220-1",
+      "GNU nested functions"
+     ],
+     [
+      "20070919-1",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "20071210-1",
+      "GNU labels as values"
+     ],
+     [
+      "20071220-1",
+      "GNU labels as values"
+     ],
+     [
+      "20071220-2",
+      "GNU labels as values"
+     ],
+     [
+      "20090219-1",
+      "GNU nested functions"
+     ],
+     [
+      "20230630-2",
+      "GNU scalar_storage_order"
+     ],
+     [
+      "20230630-4",
+      "GNU scalar_storage_order"
+     ],
+     [
+      "920302-1",
+      "GNU labels as values"
+     ],
+     [
+      "920415-1",
+      "GNU nested functions"
+     ],
+     [
+      "920428-2",
+      "GNU nested functions"
+     ],
+     [
+      "920501-3",
+      "GNU computed goto"
+     ],
+     [
+      "920501-4",
+      "GNU labels as values"
+     ],
+     [
+      "920501-5",
+      "GNU labels as values"
+     ],
+     [
+      "920501-7",
+      "GNU nested functions"
+     ],
+     [
+      "920612-2",
+      "GNU nested functions"
+     ],
+     [
+      "920721-4",
+      "GNU nested functions"
+     ],
+     [
+      "921017-1",
+      "GNU nested functions"
+     ],
+     [
+      "921215-1",
+      "GNU nested functions"
+     ],
+     [
+      "931002-1",
+      "GNU nested functions"
+     ],
+     [
+      "960416-1",
+      "GNU cast to a union type"
+     ],
+     [
+      "980526-1",
+      "GNU labels as values"
+     ],
+     [
+      "980709-1",
+      "needs pow: enable when libm is merged"
+     ],
+     [
+      "990208-1",
+      "GNU labels as values"
+     ],
+     [
+      "990413-2",
+      "inline assembly for another machine (x87)"
+     ],
+     [
+      "align-nest",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "built-in-setjmp",
+      "GNU __builtin_setjmp/__builtin_longjmp"
+     ],
+     [
+      "comp-goto-1",
+      "GNU labels as values"
+     ],
+     [
+      "comp-goto-2",
+      "GNU nested functions"
+     ],
+     [
+      "eeprof-1",
+      "needs -finstrument-functions"
+     ],
+     [
+      "fprintf-2",
+      "needs fscanf/freopen: enable when libm is merged"
+     ],
+     [
+      "ieee/cdivchkd",
+      "needs fmax, ilogb, scalbn: enable when libm is merged"
+     ],
+     [
+      "ieee/cdivchkf",
+      "needs fmax, ilogb, scalbn: enable when libm is merged"
+     ],
+     [
+      "ieee/cdivchkld",
+      "needs fmaxl, ilogbl, scalbnl: enable when libm is merged"
+     ],
+     [
+      "ieee/fp-cmp-7",
+      "expects x > infinity to be folded away: needs the optimiser"
+     ],
+     [
+      "ieee/fp-cmp-cond-1",
+      "GNU vector types"
+     ],
+     [
+      "ieee/mzero4",
+      "needs tan, atan: enable when libm is merged"
+     ],
+     [
+      "ieee/pr72824-2",
+      "GNU vector types"
+     ],
+     [
+      "loop-2f",
+      "needs mmap: enable when libm is merged"
+     ],
+     [
+      "loop-2g",
+      "needs mmap: enable when libm is merged"
+     ],
+     [
+      "nest-align-1",
+      "GNU nested functions"
+     ],
+     [
+      "nest-stdar-1",
+      "GNU nested functions"
+     ],
+     [
+      "nestfunc-1",
+      "GNU nested functions"
+     ],
+     [
+      "nestfunc-2",
+      "GNU nested functions"
+     ],
+     [
+      "nestfunc-3",
+      "GNU nested functions"
+     ],
+     [
+      "nestfunc-5",
+      "GNU nested functions"
+     ],
+     [
+      "nestfunc-6",
+      "GNU nested functions"
+     ],
+     [
+      "nestfunc-7",
+      "GNU nested functions"
+     ],
+     [
+      "pr103405",
+      "GNU nested functions"
+     ],
+     [
+      "pr105613",
+      "GNU vector types"
+     ],
+     [
+      "pr105777",
+      "includes a file from gcc.dg that we do not fetch"
+     ],
+     [
+      "pr105984",
+      "GNU overflow builtins on 64-bit or mixed types"
+     ],
+     [
+      "pr108292",
+      "GNU vector types"
+     ],
+     [
+      "pr109040",
+      "GNU vector types"
+     ],
+     [
+      "pr109938",
+      "includes a file from gcc.dg that we do not fetch"
+     ],
+     [
+      "pr109986",
+      "includes a file from gcc.dg that we do not fetch"
+     ],
+     [
+      "pr110817-1",
+      "GNU vector types"
+     ],
+     [
+      "pr110817-2",
+      "GNU vector types"
+     ],
+     [
+      "pr110817-3",
+      "GNU vector types"
+     ],
+     [
+      "pr22061-3",
+      "GNU nested functions"
+     ],
+     [
+      "pr22061-4",
+      "GNU nested functions"
+     ],
+     [
+      "pr23135",
+      "GNU vector types"
+     ],
+     [
+      "pr24135",
+      "GNU nested functions"
+     ],
+     [
+      "pr30314",
+      "includes a file from gcc.dg that we do not fetch"
+     ],
+     [
+      "pr41935",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "pr42833",
+      "GNU vector types"
+     ],
+     [
+      "pr47237",
+      "GNU __builtin_apply"
+     ],
+     [
+      "pr51447",
+      "GNU nested functions"
+     ],
+     [
+      "pr53645",
+      "GNU vector types"
+     ],
+     [
+      "pr53645-2",
+      "GNU vector types"
+     ],
+     [
+      "pr60003",
+      "GNU __builtin_setjmp/__builtin_longjmp"
+     ],
+     [
+      "pr60960",
+      "GNU vector types"
+     ],
+     [
+      "pr64242",
+      "GNU __builtin_setjmp/__builtin_longjmp"
+     ],
+     [
+      "pr65427",
+      "GNU vector types"
+     ],
+     [
+      "pr70460",
+      "GNU labels as values"
+     ],
+     [
+      "pr70903",
+      "GNU vector types"
+     ],
+     [
+      "pr71494",
+      "GNU labels as values"
+     ],
+     [
+      "pr71626-1",
+      "GNU vector types"
+     ],
+     [
+      "pr71626-2",
+      "GNU vector types"
+     ],
+     [
+      "pr80692",
+      "decimal floating point"
+     ],
+     [
+      "pr82210",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "pr84169",
+      "GNU overflow builtins on 64-bit or mixed types"
+     ],
+     [
+      "pr84521",
+      "GNU __builtin_setjmp/__builtin_longjmp"
+     ],
+     [
+      "pr84748",
+      "__int128"
+     ],
+     [
+      "pr85169",
+      "GNU vector types"
+     ],
+     [
+      "pr85331",
+      "GNU vector types"
+     ],
+     [
+      "pr86659-1",
+      "GNU scalar_storage_order"
+     ],
+     [
+      "pr86659-2",
+      "GNU scalar_storage_order"
+     ],
+     [
+      "pr87623",
+      "GNU scalar_storage_order"
+     ],
+     [
+      "pr91450-1",
+      "GNU overflow builtins on 64-bit or mixed types"
+     ],
+     [
+      "pr91450-2",
+      "GNU overflow builtins on 64-bit or mixed types"
+     ],
+     [
+      "pr91635",
+      "GNU overflow builtins on 64-bit or mixed types"
+     ],
+     [
+      "pr92618",
+      "GNU vector types"
+     ],
+     [
+      "pr92904",
+      "automatic objects aligned to 32 bytes or more: not implemented"
+     ],
+     [
+      "pr93213",
+      "__int128"
+     ],
+     [
+      "pr93494",
+      "GNU overflow builtins on 64-bit or mixed types"
+     ],
+     [
+      "pr94412",
+      "GNU vector types"
+     ],
+     [
+      "pr94524-1",
+      "GNU vector types"
+     ],
+     [
+      "pr94524-2",
+      "GNU vector types"
+     ],
+     [
+      "pr94591",
+      "GNU vector types"
+     ],
+     [
+      "pr98304-2",
+      "includes a file from gcc.dg that we do not fetch"
+     ],
+     [
+      "printf-2",
+      "needs fscanf/freopen: enable when libm is merged"
+     ],
+     [
+      "scal-to-vec1",
+      "GNU vector types"
+     ],
+     [
+      "scal-to-vec2",
+      "GNU vector types"
+     ],
+     [
+      "scal-to-vec3",
+      "GNU vector types"
+     ],
+     [
+      "simd-1",
+      "GNU vector types"
+     ],
+     [
+      "simd-2",
+      "GNU vector types"
+     ],
+     [
+      "simd-4",
+      "GNU vector types"
+     ],
+     [
+      "simd-5",
+      "GNU vector types"
+     ],
+     [
+      "simd-6",
+      "GNU vector types"
+     ],
+     [
+      "user-printf",
+      "needs fscanf/freopen: enable when libm is merged"
+     ],
+     [
+      "va-arg-pack-1",
+      "GNU __builtin_va_arg_pack"
+     ]
+    ],
+    "failed": 0,
+    "failures": [],
+    "passed": 399,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   },
+   "part2": {
+    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "definition": "ccb486e8b6ba",
+    "dirty": false,
+    "exclusions": [
+     [
+      "20000822-1",
+      "GNU nested functions"
+     ],
+     [
+      "20010122-1",
+      "needs __builtin_return_address(1) (fails with the reference GCC too)"
+     ],
+     [
+      "20010209-1",
+      "GNU nested functions"
+     ],
+     [
+      "20010605-1",
+      "GNU nested functions"
+     ],
+     [
+      "20020412-1",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "20021127-1",
+      "defines its own llabs and expects the compiler to ignore it (GCC builtin folding)"
+     ],
+     [
+      "20030501-1",
+      "GNU nested functions"
+     ],
+     [
+      "20040302-1",
+      "GNU labels as values"
+     ],
+     [
+      "20040308-1",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "20040423-1",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "20040520-1",
+      "GNU nested functions"
+     ],
+     [
+      "20041214-1",
+      "GNU labels as values"
+     ],
+     [
+      "20041218-2",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "20050316-1",
+      "GNU vector types"
+     ],
+     [
+      "20050316-2",
+      "GNU vector types"
+     ],
+     [
+      "20050316-3",
+      "GNU vector types"
+     ],
+     [
+      "20050604-1",
+      "GNU vector types"
+     ],
+     [
+      "20050607-1",
+      "GNU vector types"
+     ],
+     [
+      "20060420-1",
+      "GNU vector types"
+     ],
+     [
+      "20061220-1",
+      "GNU nested functions"
+     ],
+     [
+      "20070919-1",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "20071210-1",
+      "GNU labels as values"
+     ],
+     [
+      "20071220-1",
+      "GNU labels as values"
+     ],
+     [
+      "20071220-2",
+      "GNU labels as values"
+     ],
+     [
+      "20090219-1",
+      "GNU nested functions"
+     ],
+     [
+      "20230630-2",
+      "GNU scalar_storage_order"
+     ],
+     [
+      "20230630-4",
+      "GNU scalar_storage_order"
+     ],
+     [
+      "920302-1",
+      "GNU labels as values"
+     ],
+     [
+      "920415-1",
+      "GNU nested functions"
+     ],
+     [
+      "920428-2",
+      "GNU nested functions"
+     ],
+     [
+      "920501-3",
+      "GNU computed goto"
+     ],
+     [
+      "920501-4",
+      "GNU labels as values"
+     ],
+     [
+      "920501-5",
+      "GNU labels as values"
+     ],
+     [
+      "920501-7",
+      "GNU nested functions"
+     ],
+     [
+      "920612-2",
+      "GNU nested functions"
+     ],
+     [
+      "920721-4",
+      "GNU nested functions"
+     ],
+     [
+      "921017-1",
+      "GNU nested functions"
+     ],
+     [
+      "921215-1",
+      "GNU nested functions"
+     ],
+     [
+      "931002-1",
+      "GNU nested functions"
+     ],
+     [
+      "960416-1",
+      "GNU cast to a union type"
+     ],
+     [
+      "980526-1",
+      "GNU labels as values"
+     ],
+     [
+      "980709-1",
+      "needs pow: enable when libm is merged"
+     ],
+     [
+      "990208-1",
+      "GNU labels as values"
+     ],
+     [
+      "990413-2",
+      "inline assembly for another machine (x87)"
+     ],
+     [
+      "align-nest",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "built-in-setjmp",
+      "GNU __builtin_setjmp/__builtin_longjmp"
+     ],
+     [
+      "comp-goto-1",
+      "GNU labels as values"
+     ],
+     [
+      "comp-goto-2",
+      "GNU nested functions"
+     ],
+     [
+      "eeprof-1",
+      "needs -finstrument-functions"
+     ],
+     [
+      "fprintf-2",
+      "needs fscanf/freopen: enable when libm is merged"
+     ],
+     [
+      "ieee/cdivchkd",
+      "needs fmax, ilogb, scalbn: enable when libm is merged"
+     ],
+     [
+      "ieee/cdivchkf",
+      "needs fmax, ilogb, scalbn: enable when libm is merged"
+     ],
+     [
+      "ieee/cdivchkld",
+      "needs fmaxl, ilogbl, scalbnl: enable when libm is merged"
+     ],
+     [
+      "ieee/fp-cmp-7",
+      "expects x > infinity to be folded away: needs the optimiser"
+     ],
+     [
+      "ieee/fp-cmp-cond-1",
+      "GNU vector types"
+     ],
+     [
+      "ieee/mzero4",
+      "needs tan, atan: enable when libm is merged"
+     ],
+     [
+      "ieee/pr72824-2",
+      "GNU vector types"
+     ],
+     [
+      "loop-2f",
+      "needs mmap: enable when libm is merged"
+     ],
+     [
+      "loop-2g",
+      "needs mmap: enable when libm is merged"
+     ],
+     [
+      "nest-align-1",
+      "GNU nested functions"
+     ],
+     [
+      "nest-stdar-1",
+      "GNU nested functions"
+     ],
+     [
+      "nestfunc-1",
+      "GNU nested functions"
+     ],
+     [
+      "nestfunc-2",
+      "GNU nested functions"
+     ],
+     [
+      "nestfunc-3",
+      "GNU nested functions"
+     ],
+     [
+      "nestfunc-5",
+      "GNU nested functions"
+     ],
+     [
+      "nestfunc-6",
+      "GNU nested functions"
+     ],
+     [
+      "nestfunc-7",
+      "GNU nested functions"
+     ],
+     [
+      "pr103405",
+      "GNU nested functions"
+     ],
+     [
+      "pr105613",
+      "GNU vector types"
+     ],
+     [
+      "pr105777",
+      "includes a file from gcc.dg that we do not fetch"
+     ],
+     [
+      "pr105984",
+      "GNU overflow builtins on 64-bit or mixed types"
+     ],
+     [
+      "pr108292",
+      "GNU vector types"
+     ],
+     [
+      "pr109040",
+      "GNU vector types"
+     ],
+     [
+      "pr109938",
+      "includes a file from gcc.dg that we do not fetch"
+     ],
+     [
+      "pr109986",
+      "includes a file from gcc.dg that we do not fetch"
+     ],
+     [
+      "pr110817-1",
+      "GNU vector types"
+     ],
+     [
+      "pr110817-2",
+      "GNU vector types"
+     ],
+     [
+      "pr110817-3",
+      "GNU vector types"
+     ],
+     [
+      "pr22061-3",
+      "GNU nested functions"
+     ],
+     [
+      "pr22061-4",
+      "GNU nested functions"
+     ],
+     [
+      "pr23135",
+      "GNU vector types"
+     ],
+     [
+      "pr24135",
+      "GNU nested functions"
+     ],
+     [
+      "pr30314",
+      "includes a file from gcc.dg that we do not fetch"
+     ],
+     [
+      "pr41935",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "pr42833",
+      "GNU vector types"
+     ],
+     [
+      "pr47237",
+      "GNU __builtin_apply"
+     ],
+     [
+      "pr51447",
+      "GNU nested functions"
+     ],
+     [
+      "pr53645",
+      "GNU vector types"
+     ],
+     [
+      "pr53645-2",
+      "GNU vector types"
+     ],
+     [
+      "pr60003",
+      "GNU __builtin_setjmp/__builtin_longjmp"
+     ],
+     [
+      "pr60960",
+      "GNU vector types"
+     ],
+     [
+      "pr64242",
+      "GNU __builtin_setjmp/__builtin_longjmp"
+     ],
+     [
+      "pr65427",
+      "GNU vector types"
+     ],
+     [
+      "pr70460",
+      "GNU labels as values"
+     ],
+     [
+      "pr70903",
+      "GNU vector types"
+     ],
+     [
+      "pr71494",
+      "GNU labels as values"
+     ],
+     [
+      "pr71626-1",
+      "GNU vector types"
+     ],
+     [
+      "pr71626-2",
+      "GNU vector types"
+     ],
+     [
+      "pr80692",
+      "decimal floating point"
+     ],
+     [
+      "pr82210",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "pr84169",
+      "GNU overflow builtins on 64-bit or mixed types"
+     ],
+     [
+      "pr84521",
+      "GNU __builtin_setjmp/__builtin_longjmp"
+     ],
+     [
+      "pr84748",
+      "__int128"
+     ],
+     [
+      "pr85169",
+      "GNU vector types"
+     ],
+     [
+      "pr85331",
+      "GNU vector types"
+     ],
+     [
+      "pr86659-1",
+      "GNU scalar_storage_order"
+     ],
+     [
+      "pr86659-2",
+      "GNU scalar_storage_order"
+     ],
+     [
+      "pr87623",
+      "GNU scalar_storage_order"
+     ],
+     [
+      "pr91450-1",
+      "GNU overflow builtins on 64-bit or mixed types"
+     ],
+     [
+      "pr91450-2",
+      "GNU overflow builtins on 64-bit or mixed types"
+     ],
+     [
+      "pr91635",
+      "GNU overflow builtins on 64-bit or mixed types"
+     ],
+     [
+      "pr92618",
+      "GNU vector types"
+     ],
+     [
+      "pr92904",
+      "automatic objects aligned to 32 bytes or more: not implemented"
+     ],
+     [
+      "pr93213",
+      "__int128"
+     ],
+     [
+      "pr93494",
+      "GNU overflow builtins on 64-bit or mixed types"
+     ],
+     [
+      "pr94412",
+      "GNU vector types"
+     ],
+     [
+      "pr94524-1",
+      "GNU vector types"
+     ],
+     [
+      "pr94524-2",
+      "GNU vector types"
+     ],
+     [
+      "pr94591",
+      "GNU vector types"
+     ],
+     [
+      "pr98304-2",
+      "includes a file from gcc.dg that we do not fetch"
+     ],
+     [
+      "printf-2",
+      "needs fscanf/freopen: enable when libm is merged"
+     ],
+     [
+      "scal-to-vec1",
+      "GNU vector types"
+     ],
+     [
+      "scal-to-vec2",
+      "GNU vector types"
+     ],
+     [
+      "scal-to-vec3",
+      "GNU vector types"
+     ],
+     [
+      "simd-1",
+      "GNU vector types"
+     ],
+     [
+      "simd-2",
+      "GNU vector types"
+     ],
+     [
+      "simd-4",
+      "GNU vector types"
+     ],
+     [
+      "simd-5",
+      "GNU vector types"
+     ],
+     [
+      "simd-6",
+      "GNU vector types"
+     ],
+     [
+      "user-printf",
+      "needs fscanf/freopen: enable when libm is merged"
+     ],
+     [
+      "va-arg-pack-1",
+      "GNU __builtin_va_arg_pack"
+     ]
+    ],
+    "failed": 0,
+    "failures": [],
+    "passed": 398,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   },
+   "part3": {
+    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "definition": "7eb994a29537",
+    "dirty": false,
+    "exclusions": [
+     [
+      "20000822-1",
+      "GNU nested functions"
+     ],
+     [
+      "20010122-1",
+      "needs __builtin_return_address(1) (fails with the reference GCC too)"
+     ],
+     [
+      "20010209-1",
+      "GNU nested functions"
+     ],
+     [
+      "20010605-1",
+      "GNU nested functions"
+     ],
+     [
+      "20020412-1",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "20021127-1",
+      "defines its own llabs and expects the compiler to ignore it (GCC builtin folding)"
+     ],
+     [
+      "20030501-1",
+      "GNU nested functions"
+     ],
+     [
+      "20040302-1",
+      "GNU labels as values"
+     ],
+     [
+      "20040308-1",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "20040423-1",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "20040520-1",
+      "GNU nested functions"
+     ],
+     [
+      "20041214-1",
+      "GNU labels as values"
+     ],
+     [
+      "20041218-2",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "20050316-1",
+      "GNU vector types"
+     ],
+     [
+      "20050316-2",
+      "GNU vector types"
+     ],
+     [
+      "20050316-3",
+      "GNU vector types"
+     ],
+     [
+      "20050604-1",
+      "GNU vector types"
+     ],
+     [
+      "20050607-1",
+      "GNU vector types"
+     ],
+     [
+      "20060420-1",
+      "GNU vector types"
+     ],
+     [
+      "20061220-1",
+      "GNU nested functions"
+     ],
+     [
+      "20070919-1",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "20071210-1",
+      "GNU labels as values"
+     ],
+     [
+      "20071220-1",
+      "GNU labels as values"
+     ],
+     [
+      "20071220-2",
+      "GNU labels as values"
+     ],
+     [
+      "20090219-1",
+      "GNU nested functions"
+     ],
+     [
+      "20230630-2",
+      "GNU scalar_storage_order"
+     ],
+     [
+      "20230630-4",
+      "GNU scalar_storage_order"
+     ],
+     [
+      "920302-1",
+      "GNU labels as values"
+     ],
+     [
+      "920415-1",
+      "GNU nested functions"
+     ],
+     [
+      "920428-2",
+      "GNU nested functions"
+     ],
+     [
+      "920501-3",
+      "GNU computed goto"
+     ],
+     [
+      "920501-4",
+      "GNU labels as values"
+     ],
+     [
+      "920501-5",
+      "GNU labels as values"
+     ],
+     [
+      "920501-7",
+      "GNU nested functions"
+     ],
+     [
+      "920612-2",
+      "GNU nested functions"
+     ],
+     [
+      "920721-4",
+      "GNU nested functions"
+     ],
+     [
+      "921017-1",
+      "GNU nested functions"
+     ],
+     [
+      "921215-1",
+      "GNU nested functions"
+     ],
+     [
+      "931002-1",
+      "GNU nested functions"
+     ],
+     [
+      "960416-1",
+      "GNU cast to a union type"
+     ],
+     [
+      "980526-1",
+      "GNU labels as values"
+     ],
+     [
+      "980709-1",
+      "needs pow: enable when libm is merged"
+     ],
+     [
+      "990208-1",
+      "GNU labels as values"
+     ],
+     [
+      "990413-2",
+      "inline assembly for another machine (x87)"
+     ],
+     [
+      "align-nest",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "built-in-setjmp",
+      "GNU __builtin_setjmp/__builtin_longjmp"
+     ],
+     [
+      "comp-goto-1",
+      "GNU labels as values"
+     ],
+     [
+      "comp-goto-2",
+      "GNU nested functions"
+     ],
+     [
+      "eeprof-1",
+      "needs -finstrument-functions"
+     ],
+     [
+      "fprintf-2",
+      "needs fscanf/freopen: enable when libm is merged"
+     ],
+     [
+      "ieee/cdivchkd",
+      "needs fmax, ilogb, scalbn: enable when libm is merged"
+     ],
+     [
+      "ieee/cdivchkf",
+      "needs fmax, ilogb, scalbn: enable when libm is merged"
+     ],
+     [
+      "ieee/cdivchkld",
+      "needs fmaxl, ilogbl, scalbnl: enable when libm is merged"
+     ],
+     [
+      "ieee/fp-cmp-7",
+      "expects x > infinity to be folded away: needs the optimiser"
+     ],
+     [
+      "ieee/fp-cmp-cond-1",
+      "GNU vector types"
+     ],
+     [
+      "ieee/mzero4",
+      "needs tan, atan: enable when libm is merged"
+     ],
+     [
+      "ieee/pr72824-2",
+      "GNU vector types"
+     ],
+     [
+      "loop-2f",
+      "needs mmap: enable when libm is merged"
+     ],
+     [
+      "loop-2g",
+      "needs mmap: enable when libm is merged"
+     ],
+     [
+      "nest-align-1",
+      "GNU nested functions"
+     ],
+     [
+      "nest-stdar-1",
+      "GNU nested functions"
+     ],
+     [
+      "nestfunc-1",
+      "GNU nested functions"
+     ],
+     [
+      "nestfunc-2",
+      "GNU nested functions"
+     ],
+     [
+      "nestfunc-3",
+      "GNU nested functions"
+     ],
+     [
+      "nestfunc-5",
+      "GNU nested functions"
+     ],
+     [
+      "nestfunc-6",
+      "GNU nested functions"
+     ],
+     [
+      "nestfunc-7",
+      "GNU nested functions"
+     ],
+     [
+      "pr103405",
+      "GNU nested functions"
+     ],
+     [
+      "pr105613",
+      "GNU vector types"
+     ],
+     [
+      "pr105777",
+      "includes a file from gcc.dg that we do not fetch"
+     ],
+     [
+      "pr105984",
+      "GNU overflow builtins on 64-bit or mixed types"
+     ],
+     [
+      "pr108292",
+      "GNU vector types"
+     ],
+     [
+      "pr109040",
+      "GNU vector types"
+     ],
+     [
+      "pr109938",
+      "includes a file from gcc.dg that we do not fetch"
+     ],
+     [
+      "pr109986",
+      "includes a file from gcc.dg that we do not fetch"
+     ],
+     [
+      "pr110817-1",
+      "GNU vector types"
+     ],
+     [
+      "pr110817-2",
+      "GNU vector types"
+     ],
+     [
+      "pr110817-3",
+      "GNU vector types"
+     ],
+     [
+      "pr22061-3",
+      "GNU nested functions"
+     ],
+     [
+      "pr22061-4",
+      "GNU nested functions"
+     ],
+     [
+      "pr23135",
+      "GNU vector types"
+     ],
+     [
+      "pr24135",
+      "GNU nested functions"
+     ],
+     [
+      "pr30314",
+      "includes a file from gcc.dg that we do not fetch"
+     ],
+     [
+      "pr41935",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "pr42833",
+      "GNU vector types"
+     ],
+     [
+      "pr47237",
+      "GNU __builtin_apply"
+     ],
+     [
+      "pr51447",
+      "GNU nested functions"
+     ],
+     [
+      "pr53645",
+      "GNU vector types"
+     ],
+     [
+      "pr53645-2",
+      "GNU vector types"
+     ],
+     [
+      "pr60003",
+      "GNU __builtin_setjmp/__builtin_longjmp"
+     ],
+     [
+      "pr60960",
+      "GNU vector types"
+     ],
+     [
+      "pr64242",
+      "GNU __builtin_setjmp/__builtin_longjmp"
+     ],
+     [
+      "pr65427",
+      "GNU vector types"
+     ],
+     [
+      "pr70460",
+      "GNU labels as values"
+     ],
+     [
+      "pr70903",
+      "GNU vector types"
+     ],
+     [
+      "pr71494",
+      "GNU labels as values"
+     ],
+     [
+      "pr71626-1",
+      "GNU vector types"
+     ],
+     [
+      "pr71626-2",
+      "GNU vector types"
+     ],
+     [
+      "pr80692",
+      "decimal floating point"
+     ],
+     [
+      "pr82210",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "pr84169",
+      "GNU overflow builtins on 64-bit or mixed types"
+     ],
+     [
+      "pr84521",
+      "GNU __builtin_setjmp/__builtin_longjmp"
+     ],
+     [
+      "pr84748",
+      "__int128"
+     ],
+     [
+      "pr85169",
+      "GNU vector types"
+     ],
+     [
+      "pr85331",
+      "GNU vector types"
+     ],
+     [
+      "pr86659-1",
+      "GNU scalar_storage_order"
+     ],
+     [
+      "pr86659-2",
+      "GNU scalar_storage_order"
+     ],
+     [
+      "pr87623",
+      "GNU scalar_storage_order"
+     ],
+     [
+      "pr91450-1",
+      "GNU overflow builtins on 64-bit or mixed types"
+     ],
+     [
+      "pr91450-2",
+      "GNU overflow builtins on 64-bit or mixed types"
+     ],
+     [
+      "pr91635",
+      "GNU overflow builtins on 64-bit or mixed types"
+     ],
+     [
+      "pr92618",
+      "GNU vector types"
+     ],
+     [
+      "pr92904",
+      "automatic objects aligned to 32 bytes or more: not implemented"
+     ],
+     [
+      "pr93213",
+      "__int128"
+     ],
+     [
+      "pr93494",
+      "GNU overflow builtins on 64-bit or mixed types"
+     ],
+     [
+      "pr94412",
+      "GNU vector types"
+     ],
+     [
+      "pr94524-1",
+      "GNU vector types"
+     ],
+     [
+      "pr94524-2",
+      "GNU vector types"
+     ],
+     [
+      "pr94591",
+      "GNU vector types"
+     ],
+     [
+      "pr98304-2",
+      "includes a file from gcc.dg that we do not fetch"
+     ],
+     [
+      "printf-2",
+      "needs fscanf/freopen: enable when libm is merged"
+     ],
+     [
+      "scal-to-vec1",
+      "GNU vector types"
+     ],
+     [
+      "scal-to-vec2",
+      "GNU vector types"
+     ],
+     [
+      "scal-to-vec3",
+      "GNU vector types"
+     ],
+     [
+      "simd-1",
+      "GNU vector types"
+     ],
+     [
+      "simd-2",
+      "GNU vector types"
+     ],
+     [
+      "simd-4",
+      "GNU vector types"
+     ],
+     [
+      "simd-5",
+      "GNU vector types"
+     ],
+     [
+      "simd-6",
+      "GNU vector types"
+     ],
+     [
+      "user-printf",
+      "needs fscanf/freopen: enable when libm is merged"
+     ],
+     [
+      "va-arg-pack-1",
+      "GNU __builtin_va_arg_pack"
+     ]
+    ],
+    "failed": 0,
+    "failures": [],
+    "passed": 398,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   },
+   "part4": {
+    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "definition": "4b5a6591e2b2",
+    "dirty": false,
+    "exclusions": [
+     [
+      "20000822-1",
+      "GNU nested functions"
+     ],
+     [
+      "20010122-1",
+      "needs __builtin_return_address(1) (fails with the reference GCC too)"
+     ],
+     [
+      "20010209-1",
+      "GNU nested functions"
+     ],
+     [
+      "20010605-1",
+      "GNU nested functions"
+     ],
+     [
+      "20020412-1",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "20021127-1",
+      "defines its own llabs and expects the compiler to ignore it (GCC builtin folding)"
+     ],
+     [
+      "20030501-1",
+      "GNU nested functions"
+     ],
+     [
+      "20040302-1",
+      "GNU labels as values"
+     ],
+     [
+      "20040308-1",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "20040423-1",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "20040520-1",
+      "GNU nested functions"
+     ],
+     [
+      "20041214-1",
+      "GNU labels as values"
+     ],
+     [
+      "20041218-2",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "20050316-1",
+      "GNU vector types"
+     ],
+     [
+      "20050316-2",
+      "GNU vector types"
+     ],
+     [
+      "20050316-3",
+      "GNU vector types"
+     ],
+     [
+      "20050604-1",
+      "GNU vector types"
+     ],
+     [
+      "20050607-1",
+      "GNU vector types"
+     ],
+     [
+      "20060420-1",
+      "GNU vector types"
+     ],
+     [
+      "20061220-1",
+      "GNU nested functions"
+     ],
+     [
+      "20070919-1",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "20071210-1",
+      "GNU labels as values"
+     ],
+     [
+      "20071220-1",
+      "GNU labels as values"
+     ],
+     [
+      "20071220-2",
+      "GNU labels as values"
+     ],
+     [
+      "20090219-1",
+      "GNU nested functions"
+     ],
+     [
+      "20230630-2",
+      "GNU scalar_storage_order"
+     ],
+     [
+      "20230630-4",
+      "GNU scalar_storage_order"
+     ],
+     [
+      "920302-1",
+      "GNU labels as values"
+     ],
+     [
+      "920415-1",
+      "GNU nested functions"
+     ],
+     [
+      "920428-2",
+      "GNU nested functions"
+     ],
+     [
+      "920501-3",
+      "GNU computed goto"
+     ],
+     [
+      "920501-4",
+      "GNU labels as values"
+     ],
+     [
+      "920501-5",
+      "GNU labels as values"
+     ],
+     [
+      "920501-7",
+      "GNU nested functions"
+     ],
+     [
+      "920612-2",
+      "GNU nested functions"
+     ],
+     [
+      "920721-4",
+      "GNU nested functions"
+     ],
+     [
+      "921017-1",
+      "GNU nested functions"
+     ],
+     [
+      "921215-1",
+      "GNU nested functions"
+     ],
+     [
+      "931002-1",
+      "GNU nested functions"
+     ],
+     [
+      "960416-1",
+      "GNU cast to a union type"
+     ],
+     [
+      "980526-1",
+      "GNU labels as values"
+     ],
+     [
+      "980709-1",
+      "needs pow: enable when libm is merged"
+     ],
+     [
+      "990208-1",
+      "GNU labels as values"
+     ],
+     [
+      "990413-2",
+      "inline assembly for another machine (x87)"
+     ],
+     [
+      "align-nest",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "built-in-setjmp",
+      "GNU __builtin_setjmp/__builtin_longjmp"
+     ],
+     [
+      "comp-goto-1",
+      "GNU labels as values"
+     ],
+     [
+      "comp-goto-2",
+      "GNU nested functions"
+     ],
+     [
+      "eeprof-1",
+      "needs -finstrument-functions"
+     ],
+     [
+      "fprintf-2",
+      "needs fscanf/freopen: enable when libm is merged"
+     ],
+     [
+      "ieee/cdivchkd",
+      "needs fmax, ilogb, scalbn: enable when libm is merged"
+     ],
+     [
+      "ieee/cdivchkf",
+      "needs fmax, ilogb, scalbn: enable when libm is merged"
+     ],
+     [
+      "ieee/cdivchkld",
+      "needs fmaxl, ilogbl, scalbnl: enable when libm is merged"
+     ],
+     [
+      "ieee/fp-cmp-7",
+      "expects x > infinity to be folded away: needs the optimiser"
+     ],
+     [
+      "ieee/fp-cmp-cond-1",
+      "GNU vector types"
+     ],
+     [
+      "ieee/mzero4",
+      "needs tan, atan: enable when libm is merged"
+     ],
+     [
+      "ieee/pr72824-2",
+      "GNU vector types"
+     ],
+     [
+      "loop-2f",
+      "needs mmap: enable when libm is merged"
+     ],
+     [
+      "loop-2g",
+      "needs mmap: enable when libm is merged"
+     ],
+     [
+      "nest-align-1",
+      "GNU nested functions"
+     ],
+     [
+      "nest-stdar-1",
+      "GNU nested functions"
+     ],
+     [
+      "nestfunc-1",
+      "GNU nested functions"
+     ],
+     [
+      "nestfunc-2",
+      "GNU nested functions"
+     ],
+     [
+      "nestfunc-3",
+      "GNU nested functions"
+     ],
+     [
+      "nestfunc-5",
+      "GNU nested functions"
+     ],
+     [
+      "nestfunc-6",
+      "GNU nested functions"
+     ],
+     [
+      "nestfunc-7",
+      "GNU nested functions"
+     ],
+     [
+      "pr103405",
+      "GNU nested functions"
+     ],
+     [
+      "pr105613",
+      "GNU vector types"
+     ],
+     [
+      "pr105777",
+      "includes a file from gcc.dg that we do not fetch"
+     ],
+     [
+      "pr105984",
+      "GNU overflow builtins on 64-bit or mixed types"
+     ],
+     [
+      "pr108292",
+      "GNU vector types"
+     ],
+     [
+      "pr109040",
+      "GNU vector types"
+     ],
+     [
+      "pr109938",
+      "includes a file from gcc.dg that we do not fetch"
+     ],
+     [
+      "pr109986",
+      "includes a file from gcc.dg that we do not fetch"
+     ],
+     [
+      "pr110817-1",
+      "GNU vector types"
+     ],
+     [
+      "pr110817-2",
+      "GNU vector types"
+     ],
+     [
+      "pr110817-3",
+      "GNU vector types"
+     ],
+     [
+      "pr22061-3",
+      "GNU nested functions"
+     ],
+     [
+      "pr22061-4",
+      "GNU nested functions"
+     ],
+     [
+      "pr23135",
+      "GNU vector types"
+     ],
+     [
+      "pr24135",
+      "GNU nested functions"
+     ],
+     [
+      "pr30314",
+      "includes a file from gcc.dg that we do not fetch"
+     ],
+     [
+      "pr41935",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "pr42833",
+      "GNU vector types"
+     ],
+     [
+      "pr47237",
+      "GNU __builtin_apply"
+     ],
+     [
+      "pr51447",
+      "GNU nested functions"
+     ],
+     [
+      "pr53645",
+      "GNU vector types"
+     ],
+     [
+      "pr53645-2",
+      "GNU vector types"
+     ],
+     [
+      "pr60003",
+      "GNU __builtin_setjmp/__builtin_longjmp"
+     ],
+     [
+      "pr60960",
+      "GNU vector types"
+     ],
+     [
+      "pr64242",
+      "GNU __builtin_setjmp/__builtin_longjmp"
+     ],
+     [
+      "pr65427",
+      "GNU vector types"
+     ],
+     [
+      "pr70460",
+      "GNU labels as values"
+     ],
+     [
+      "pr70903",
+      "GNU vector types"
+     ],
+     [
+      "pr71494",
+      "GNU labels as values"
+     ],
+     [
+      "pr71626-1",
+      "GNU vector types"
+     ],
+     [
+      "pr71626-2",
+      "GNU vector types"
+     ],
+     [
+      "pr80692",
+      "decimal floating point"
+     ],
+     [
+      "pr82210",
+      "GNU: struct member of variable size"
+     ],
+     [
+      "pr84169",
+      "GNU overflow builtins on 64-bit or mixed types"
+     ],
+     [
+      "pr84521",
+      "GNU __builtin_setjmp/__builtin_longjmp"
+     ],
+     [
+      "pr84748",
+      "__int128"
+     ],
+     [
+      "pr85169",
+      "GNU vector types"
+     ],
+     [
+      "pr85331",
+      "GNU vector types"
+     ],
+     [
+      "pr86659-1",
+      "GNU scalar_storage_order"
+     ],
+     [
+      "pr86659-2",
+      "GNU scalar_storage_order"
+     ],
+     [
+      "pr87623",
+      "GNU scalar_storage_order"
+     ],
+     [
+      "pr91450-1",
+      "GNU overflow builtins on 64-bit or mixed types"
+     ],
+     [
+      "pr91450-2",
+      "GNU overflow builtins on 64-bit or mixed types"
+     ],
+     [
+      "pr91635",
+      "GNU overflow builtins on 64-bit or mixed types"
+     ],
+     [
+      "pr92618",
+      "GNU vector types"
+     ],
+     [
+      "pr92904",
+      "automatic objects aligned to 32 bytes or more: not implemented"
+     ],
+     [
+      "pr93213",
+      "__int128"
+     ],
+     [
+      "pr93494",
+      "GNU overflow builtins on 64-bit or mixed types"
+     ],
+     [
+      "pr94412",
+      "GNU vector types"
+     ],
+     [
+      "pr94524-1",
+      "GNU vector types"
+     ],
+     [
+      "pr94524-2",
+      "GNU vector types"
+     ],
+     [
+      "pr94591",
+      "GNU vector types"
+     ],
+     [
+      "pr98304-2",
+      "includes a file from gcc.dg that we do not fetch"
+     ],
+     [
+      "printf-2",
+      "needs fscanf/freopen: enable when libm is merged"
+     ],
+     [
+      "scal-to-vec1",
+      "GNU vector types"
+     ],
+     [
+      "scal-to-vec2",
+      "GNU vector types"
+     ],
+     [
+      "scal-to-vec3",
+      "GNU vector types"
+     ],
+     [
+      "simd-1",
+      "GNU vector types"
+     ],
+     [
+      "simd-2",
+      "GNU vector types"
+     ],
+     [
+      "simd-4",
+      "GNU vector types"
+     ],
+     [
+      "simd-5",
+      "GNU vector types"
+     ],
+     [
+      "simd-6",
+      "GNU vector types"
+     ],
+     [
+      "user-printf",
+      "needs fscanf/freopen: enable when libm is merged"
+     ],
+     [
+      "va-arg-pack-1",
+      "GNU __builtin_va_arg_pack"
+     ]
+    ],
+    "failed": 0,
+    "failures": [],
+    "passed": 398,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   }
+  },
+  "passed": 1593,
+  "skipped": 0,
+  "skips": [],
+  "status": "pass",
+  "suite": "cc-c-torture-n2d",
+  "total": 1724,
+  "unit": "tests"
+ },
+ "cc-cpp": {
+  "command": "tools/heavy timeout 600 tests/suites/run cc-cpp",
+  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "duration": null,
+  "excluded": 2,
+  "exclusions": [
+   [
+    "950919-1.c",
+    "GNU #assert syntax (#if x#cpu(m68k)), a removed extension"
+   ],
+   [
+    "pr110386-2.c",
+    "host x86 headers: GCC's #pragma GCC target redefines __SSE__ and friends"
+   ]
+  ],
+  "failed": 0,
+  "failures": [],
+  "judge": "gcc -E",
+  "layer": "Compiler, binutils, libc",
+  "parts": {
+   "test": {
+    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "definition": "ece924b41410",
+    "dirty": false,
+    "exclusions": [
+     [
+      "950919-1.c",
+      "GNU #assert syntax (#if x#cpu(m68k)), a removed extension"
+     ],
+     [
+      "pr110386-2.c",
+      "host x86 headers: GCC's #pragma GCC target redefines __SSE__ and friends"
+     ]
+    ],
+    "failed": 0,
+    "failures": [],
+    "passed": 47926,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   }
+  },
+  "passed": 47926,
+  "skipped": 0,
+  "skips": [],
+  "status": "pass",
+  "suite": "cc-cpp",
+  "total": 47928,
+  "unit": "tests"
+ },
+ "cc-csmith": {
+  "command": "tools/heavy timeout 3600 tests/suites/run cc-csmith",
+  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "duration": null,
+  "excluded": 0,
+  "exclusions": [],
+  "failed": 2,
+  "failures": [
+   [
+    "s1043",
+    "got checksum = F6EC5FD want checksum = BA82F30B"
+   ],
+   [
+    "s3036",
+    "run rc=124: "
+   ]
+  ],
+  "judge": "RISC-V GCC under QEMU (checksums)",
+  "layer": "Compiler, binutils, libc",
+  "parts": {
+   "seed1": {
+    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "definition": "650d1ef66540",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 0,
+    "failures": [],
+    "passed": 93,
+    "rc": 0,
+    "skipped": 7,
+    "skips": [
+     [
+      "s22",
+      "reference: run rc=124: "
+     ],
+     [
+      "s23",
+      "reference: run rc=124: "
+     ],
+     [
+      "s5",
+      "reference: run rc=124: "
+     ],
+     [
+      "s53",
+      "reference: run rc=124: "
+     ],
+     [
+      "s66",
+      "reference: run rc=124: "
+     ],
+     [
+      "s92",
+      "reference: run rc=124: "
+     ],
+     [
+      "s95",
+      "reference: run rc=124: "
+     ]
+    ],
+    "status": "pass"
+   },
+   "seed1001": {
+    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "definition": "19fe1fcb26fa",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 1,
+    "failures": [
+     [
+      "s1043",
+      "got checksum = F6EC5FD want checksum = BA82F30B"
+     ]
+    ],
+    "passed": 86,
+    "rc": 1,
+    "skipped": 13,
+    "skips": [
+     [
+      "s1002",
+      "reference: run rc=124: "
+     ],
+     [
+      "s1007",
+      "reference: run rc=124: "
+     ],
+     [
+      "s1011",
+      "reference: run rc=124: "
+     ],
+     [
+      "s1024",
+      "reference: run rc=124: "
+     ],
+     [
+      "s1026",
+      "reference: run rc=124: "
+     ],
+     [
+      "s1032",
+      "reference: run rc=124: "
+     ],
+     [
+      "s1035",
+      "reference: run rc=124: "
+     ],
+     [
+      "s1039",
+      "reference: run rc=124: "
+     ],
+     [
+      "s1044",
+      "reference: run rc=124: "
+     ],
+     [
+      "s1061",
+      "reference: run rc=124: "
+     ],
+     [
+      "s1081",
+      "reference: run rc=124: "
+     ],
+     [
+      "s1090",
+      "reference: run rc=124: "
+     ],
+     [
+      "s1097",
+      "reference: run rc=124: "
+     ]
+    ],
+    "status": "fail"
+   },
+   "seed2001": {
+    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "definition": "04c3c62f0576",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 0,
+    "failures": [],
+    "passed": 90,
+    "rc": 0,
+    "skipped": 10,
+    "skips": [
+     [
+      "s2009",
+      "reference: run rc=124: "
+     ],
+     [
+      "s2012",
+      "reference: run rc=124: "
+     ],
+     [
+      "s2018",
+      "reference: run rc=124: "
+     ],
+     [
+      "s2029",
+      "reference: run rc=124: "
+     ],
+     [
+      "s2051",
+      "reference: run rc=124: "
+     ],
+     [
+      "s2063",
+      "reference: run rc=124: "
+     ],
+     [
+      "s2073",
+      "reference: run rc=124: "
+     ],
+     [
+      "s2084",
+      "reference: run rc=124: "
+     ],
+     [
+      "s2094",
+      "reference: run rc=124: "
+     ],
+     [
+      "s2100",
+      "reference: run rc=124: "
+     ]
+    ],
+    "status": "pass"
+   },
+   "seed3001": {
+    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "definition": "ba5b0807f0e7",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 1,
+    "failures": [
+     [
+      "s3036",
+      "run rc=124: "
+     ]
+    ],
+    "passed": 92,
+    "rc": 1,
+    "skipped": 7,
+    "skips": [
+     [
+      "s3022",
+      "reference: run rc=124: "
+     ],
+     [
+      "s3023",
+      "reference: run rc=124: "
+     ],
+     [
+      "s3038",
+      "reference: run rc=124: "
+     ],
+     [
+      "s3042",
+      "reference: run rc=124: "
+     ],
+     [
+      "s3057",
+      "reference: run rc=124: "
+     ],
+     [
+      "s3081",
+      "reference: run rc=124: "
+     ],
+     [
+      "s3093",
+      "reference: run rc=124: "
+     ]
+    ],
+    "status": "fail"
+   }
+  },
+  "passed": 361,
+  "skipped": 37,
+  "skips": [
+   [
+    "s22",
+    "reference: run rc=124: "
+   ],
+   [
+    "s23",
+    "reference: run rc=124: "
+   ],
+   [
+    "s5",
+    "reference: run rc=124: "
+   ],
+   [
+    "s53",
+    "reference: run rc=124: "
+   ],
+   [
+    "s66",
+    "reference: run rc=124: "
+   ],
+   [
+    "s92",
+    "reference: run rc=124: "
+   ],
+   [
+    "s95",
+    "reference: run rc=124: "
+   ],
+   [
+    "s1002",
+    "reference: run rc=124: "
+   ],
+   [
+    "s1007",
+    "reference: run rc=124: "
+   ],
+   [
+    "s1011",
+    "reference: run rc=124: "
+   ],
+   [
+    "s1024",
+    "reference: run rc=124: "
+   ],
+   [
+    "s1026",
+    "reference: run rc=124: "
+   ],
+   [
+    "s1032",
+    "reference: run rc=124: "
+   ],
+   [
+    "s1035",
+    "reference: run rc=124: "
+   ],
+   [
+    "s1039",
+    "reference: run rc=124: "
+   ],
+   [
+    "s1044",
+    "reference: run rc=124: "
+   ],
+   [
+    "s1061",
+    "reference: run rc=124: "
+   ],
+   [
+    "s1081",
+    "reference: run rc=124: "
+   ],
+   [
+    "s1090",
+    "reference: run rc=124: "
+   ],
+   [
+    "s1097",
+    "reference: run rc=124: "
+   ],
+   [
+    "s2009",
+    "reference: run rc=124: "
+   ],
+   [
+    "s2012",
+    "reference: run rc=124: "
+   ],
+   [
+    "s2018",
+    "reference: run rc=124: "
+   ],
+   [
+    "s2029",
+    "reference: run rc=124: "
+   ],
+   [
+    "s2051",
+    "reference: run rc=124: "
+   ],
+   [
+    "s2063",
+    "reference: run rc=124: "
+   ],
+   [
+    "s2073",
+    "reference: run rc=124: "
+   ],
+   [
+    "s2084",
+    "reference: run rc=124: "
+   ],
+   [
+    "s2094",
+    "reference: run rc=124: "
+   ],
+   [
+    "s2100",
+    "reference: run rc=124: "
+   ],
+   [
+    "s3022",
+    "reference: run rc=124: "
+   ],
+   [
+    "s3023",
+    "reference: run rc=124: "
+   ],
+   [
+    "s3038",
+    "reference: run rc=124: "
+   ],
+   [
+    "s3042",
+    "reference: run rc=124: "
+   ],
+   [
+    "s3057",
+    "reference: run rc=124: "
+   ],
+   [
+    "s3081",
+    "reference: run rc=124: "
+   ],
+   [
+    "s3093",
+    "reference: run rc=124: "
+   ]
+  ],
+  "status": "fail",
+  "suite": "cc-csmith",
+  "total": 400,
+  "unit": "programs"
+ },
+ "cc-kernel": {
+  "command": "tools/heavy timeout 900 tests/suites/run cc-kernel",
+  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "duration": null,
+  "excluded": 0,
+  "exclusions": [],
+  "failed": 0,
+  "failures": [],
+  "judge": "kernel tests on QEMU",
+  "layer": "Compiler, binutils, libc",
+  "parts": {
+   "O0": {
+    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "definition": "afb1192b0618",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 0,
+    "failures": [],
+    "passed": 6,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   }
+  },
+  "passed": 6,
+  "skipped": 0,
+  "skips": [],
+  "status": "pass",
+  "suite": "cc-kernel",
+  "total": 6,
+  "unit": "tests"
+ },
+ "cc-ld": {
+  "command": "tools/heavy timeout 900 tests/suites/run cc-ld",
+  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "duration": null,
+  "excluded": 0,
+  "exclusions": [],
+  "failed": 0,
+  "failures": [],
+  "judge": "GNU ld/readelf, QEMU",
+  "layer": "Compiler, binutils, libc",
+  "parts": {
+   "test": {
+    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "definition": "089b42bcba41",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 0,
+    "failures": [],
+    "passed": 48,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   }
+  },
+  "passed": 48,
+  "skipped": 0,
+  "skips": [],
+  "status": "pass",
+  "suite": "cc-ld",
+  "total": 48,
+  "unit": "checks"
+ },
+ "cc-regress": {
+  "command": "tools/heavy timeout 1200 tests/suites/run cc-regress",
+  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "duration": null,
+  "excluded": 0,
+  "exclusions": [],
+  "failed": 0,
+  "failures": [],
+  "judge": "output recorded from RISC-V GCC",
+  "layer": "Compiler, binutils, libc",
+  "parts": {
+   "errors": {
+    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "definition": "db322906b5c4",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 0,
+    "failures": [],
+    "passed": 263,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   },
+   "gnu": {
+    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "definition": "bc2d1a6f419b",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 0,
+    "failures": [],
+    "passed": 15,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   },
+   "n2d": {
+    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "definition": "df448cd8cd4c",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 0,
+    "failures": [],
+    "passed": 15,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   },
+   "regs2": {
+    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "definition": "04a0ed774e19",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 0,
+    "failures": [],
+    "passed": 15,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   }
+  },
+  "passed": 308,
+  "skipped": 0,
+  "skips": [],
+  "status": "pass",
+  "suite": "cc-regress",
+  "total": 308,
+  "unit": "tests"
+ },
+ "cc-selfhost": {
+  "command": "tools/heavy timeout 1800 tests/suites/run cc-selfhost",
+  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "duration": null,
+  "excluded": 0,
+  "exclusions": [],
+  "failed": 0,
+  "failures": [],
+  "judge": "fixed point (cmp)",
+  "layer": "Compiler, binutils, libc",
+  "parts": {
+   "gnu": {
+    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "definition": "972e0d2c5bd4",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 0,
+    "failures": [],
+    "passed": 40,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   },
+   "n2d": {
+    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "definition": "bda986f837fc",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 0,
+    "failures": [],
+    "passed": 40,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   }
+  },
+  "passed": 80,
+  "skipped": 0,
+  "skips": [],
+  "status": "pass",
+  "suite": "cc-selfhost",
+  "total": 80,
+  "unit": "files"
+ },
+ "chip-arch-test": {
+  "command": "tools/heavy timeout 900 tests/suites/run chip-arch-test",
+  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "duration": null,
+  "excluded": 41,
+  "exclusions": [
+   [
+    "pmp32/PMP-CFG-reg",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/PMP-CSR-access",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NA4-R",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NA4-R-priority",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NA4-R-priority-level-2",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NA4-RW",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NA4-RW-priority",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NA4-RW-priority-level-2",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NA4-RWX",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NA4-RX",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NA4-RX-priority",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NA4-RX-priority-level-2",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NA4-X",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NA4-X-priority",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NA4-X-priority-level-2",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NAPOT-R",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NAPOT-R-priority",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NAPOT-R-priority-level-2",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NAPOT-RW",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NAPOT-RW-priority",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NAPOT-RW-priority-level-2",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NAPOT-RWX",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NAPOT-RX",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NAPOT-RX-priority",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NAPOT-RX-priority-level-2",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NAPOT-X",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NAPOT-X-priority",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NAPOT-X-priority-level-2",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-TOR-R",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-TOR-R-priority",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-TOR-R-priority-level-2",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-TOR-RW",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-TOR-RW-priority",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-TOR-RW-priority-level-2.",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-TOR-RWX",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-TOR-RX",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-TOR-RX-priority",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-TOR-RX-priority-level-2",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-TOR-X",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-TOR-X-priority",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-TOR-X-priority-level-2",
+    "needs PMP, which the machine does not have"
+   ]
+  ],
+  "failed": 0,
+  "failures": [],
+  "judge": "Sail RISC-V 0.17.1 (signatures)",
+  "layer": "HDL and chip",
+  "parts": {
+   "run": {
+    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "definition": "29998beaa98c",
+    "dirty": false,
+    "exclusions": [
+     [
+      "pmp32/PMP-CFG-reg",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/PMP-CSR-access",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NA4-R",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NA4-R-priority",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NA4-R-priority-level-2",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NA4-RW",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NA4-RW-priority",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NA4-RW-priority-level-2",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NA4-RWX",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NA4-RX",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NA4-RX-priority",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NA4-RX-priority-level-2",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NA4-X",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NA4-X-priority",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NA4-X-priority-level-2",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NAPOT-R",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NAPOT-R-priority",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NAPOT-R-priority-level-2",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NAPOT-RW",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NAPOT-RW-priority",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NAPOT-RW-priority-level-2",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NAPOT-RWX",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NAPOT-RX",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NAPOT-RX-priority",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NAPOT-RX-priority-level-2",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NAPOT-X",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NAPOT-X-priority",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NAPOT-X-priority-level-2",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-TOR-R",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-TOR-R-priority",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-TOR-R-priority-level-2",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-TOR-RW",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-TOR-RW-priority",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-TOR-RW-priority-level-2.",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-TOR-RWX",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-TOR-RX",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-TOR-RX-priority",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-TOR-RX-priority-level-2",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-TOR-X",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-TOR-X-priority",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-TOR-X-priority-level-2",
+      "needs PMP, which the machine does not have"
+     ]
+    ],
+    "failed": 0,
+    "failures": [],
+    "passed": 72,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   }
+  },
+  "passed": 72,
+  "skipped": 0,
+  "skips": [],
+  "status": "pass",
+  "suite": "chip-arch-test",
+  "total": 113,
+  "unit": "tests"
+ },
+ "chip-equiv": {
+  "command": "tools/heavy timeout 600 tests/suites/run chip-equiv",
+  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "duration": null,
+  "excluded": 0,
+  "exclusions": [],
+  "failed": 0,
+  "failures": [],
+  "judge": "gate simulator vs fast simulator",
+  "layer": "HDL and chip",
+  "parts": {
+   "equiv": {
+    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "definition": "64b66077080f",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 0,
+    "failures": [],
+    "passed": 24,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   }
+  },
+  "passed": 24,
+  "skipped": 0,
+  "skips": [],
+  "status": "pass",
+  "suite": "chip-equiv",
+  "total": 24,
+  "unit": "modules"
+ },
+ "chip-programs": {
+  "command": "tools/heavy timeout 600 tests/suites/run chip-programs",
+  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "duration": null,
+  "excluded": 0,
+  "exclusions": [],
+  "failed": 0,
+  "failures": [],
+  "judge": "our emulator, in lock-step",
+  "layer": "HDL and chip",
+  "parts": {
+   "programs": {
+    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "definition": "88d23e278082",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 0,
+    "failures": [],
+    "passed": 5,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   }
+  },
+  "passed": 5,
+  "skipped": 0,
+  "skips": [],
+  "status": "pass",
+  "suite": "chip-programs",
+  "total": 5,
+  "unit": "runs"
+ },
+ "chip-riscv-tests": {
+  "command": "tools/heavy timeout 900 tests/suites/run chip-riscv-tests",
+  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "duration": null,
+  "excluded": 4,
+  "exclusions": [
+   [
+    "rv32mi-p-breakpoint",
+    "needs the debug trigger CSRs (tselect, tdata*), which the machine does not have"
+   ],
+   [
+    "rv32mi-p-pmpaddr",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "rv32ui-p-ma_data",
+    "needs misaligned loads and stores to work; by contract they trap"
+   ],
+   [
+    "rv32ui-v-ma_data",
+    "needs misaligned loads and stores to work; by contract they trap"
+   ]
+  ],
+  "failed": 0,
+  "failures": [],
+  "judge": "riscv-tests verdicts + our emulator in lock-step",
+  "layer": "HDL and chip",
+  "parts": {
+   "run": {
+    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "definition": "8e7d421c7704",
+    "dirty": false,
+    "exclusions": [
+     [
+      "rv32mi-p-breakpoint",
+      "needs the debug trigger CSRs (tselect, tdata*), which the machine does not have"
+     ],
+     [
+      "rv32mi-p-pmpaddr",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "rv32ui-p-ma_data",
+      "needs misaligned loads and stores to work; by contract they trap"
+     ],
+     [
+      "rv32ui-v-ma_data",
+      "needs misaligned loads and stores to work; by contract they trap"
+     ]
+    ],
+    "failed": 0,
+    "failures": [],
+    "passed": 181,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   }
+  },
+  "passed": 181,
+  "skipped": 0,
+  "skips": [],
+  "status": "pass",
+  "suite": "chip-riscv-tests",
+  "total": 185,
+  "unit": "test runs"
+ },
+ "chip-torture": {
+  "command": "tools/heavy timeout 900 tests/suites/run chip-torture",
+  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "duration": null,
+  "excluded": 0,
+  "exclusions": [],
+  "failed": 0,
+  "failures": [],
+  "judge": "our emulator, in lock-step",
+  "layer": "HDL and chip",
+  "parts": {
+   "seeds100": {
+    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "definition": "21ef135b1247",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 0,
+    "failures": [],
+    "passed": 125,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   }
+  },
+  "passed": 125,
+  "skipped": 0,
+  "skips": [],
+  "status": "pass",
+  "suite": "chip-torture",
+  "total": 125,
+  "unit": "program runs"
+ },
+ "doom": {
+  "command": "tools/heavy timeout 900 tests/suites/run doom",
+  "commit": "5648923333abee4ee3cab1edf47269701723bd69",
+  "duration": null,
+  "excluded": 0,
+  "exclusions": [],
+  "failed": 0,
+  "failures": [],
+  "judge": "x86-64 reference build of the same game",
+  "layer": "Doom and browser",
+  "parts": {
+   "demos": {
+    "commit": "5648923333abee4ee3cab1edf47269701723bd69",
+    "definition": "d6da9222a35f",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 0,
+    "failures": [],
+    "passed": 15,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   }
+  },
+  "passed": 15,
+  "skipped": 0,
+  "skips": [],
+  "status": "pass",
+  "suite": "doom",
+  "total": 15,
+  "unit": "checks"
+ },
+ "e2e": {
+  "command": "tools/heavy timeout 900 tests/suites/run e2e",
+  "commit": "5648923333abee4ee3cab1edf47269701723bd69",
+  "duration": null,
+  "excluded": 0,
+  "exclusions": [],
+  "failed": 0,
+  "failures": [],
+  "judge": "own page script (screenshots)",
+  "layer": "Doom and browser",
+  "parts": {
+   "e2e": {
+    "commit": "5648923333abee4ee3cab1edf47269701723bd69",
+    "definition": "582e6bf315c7",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 0,
+    "failures": [],
+    "passed": 13,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   }
+  },
+  "passed": 13,
+  "skipped": 0,
+  "skips": [],
+  "status": "pass",
+  "suite": "e2e",
+  "total": 13,
+  "unit": "checks"
+ },
+ "emu-arch-test": {
+  "command": "tools/heavy timeout 900 tests/suites/run emu-arch-test",
+  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "duration": null,
+  "excluded": 41,
+  "exclusions": [
+   [
+    "pmp32/PMP-CFG-reg",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/PMP-CSR-access",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NA4-R",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NA4-R-priority",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NA4-R-priority-level-2",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NA4-RW",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NA4-RW-priority",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NA4-RW-priority-level-2",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NA4-RWX",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NA4-RX",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NA4-RX-priority",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NA4-RX-priority-level-2",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NA4-X",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NA4-X-priority",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NA4-X-priority-level-2",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NAPOT-R",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NAPOT-R-priority",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NAPOT-R-priority-level-2",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NAPOT-RW",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NAPOT-RW-priority",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NAPOT-RW-priority-level-2",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NAPOT-RWX",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NAPOT-RX",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NAPOT-RX-priority",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NAPOT-RX-priority-level-2",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NAPOT-X",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NAPOT-X-priority",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-NAPOT-X-priority-level-2",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-TOR-R",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-TOR-R-priority",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-TOR-R-priority-level-2",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-TOR-RW",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-TOR-RW-priority",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-TOR-RW-priority-level-2.",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-TOR-RWX",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-TOR-RX",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-TOR-RX-priority",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-TOR-RX-priority-level-2",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-TOR-X",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-TOR-X-priority",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "pmp32/pmp-TOR-X-priority-level-2",
+    "needs PMP, which the machine does not have"
+   ]
+  ],
+  "failed": 0,
+  "failures": [],
+  "judge": "Sail RISC-V 0.17.1 (signatures)",
+  "layer": "Emulator",
+  "parts": {
+   "run": {
+    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "definition": "368635d97e98",
+    "dirty": false,
+    "exclusions": [
+     [
+      "pmp32/PMP-CFG-reg",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/PMP-CSR-access",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NA4-R",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NA4-R-priority",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NA4-R-priority-level-2",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NA4-RW",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NA4-RW-priority",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NA4-RW-priority-level-2",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NA4-RWX",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NA4-RX",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NA4-RX-priority",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NA4-RX-priority-level-2",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NA4-X",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NA4-X-priority",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NA4-X-priority-level-2",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NAPOT-R",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NAPOT-R-priority",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NAPOT-R-priority-level-2",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NAPOT-RW",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NAPOT-RW-priority",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NAPOT-RW-priority-level-2",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NAPOT-RWX",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NAPOT-RX",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NAPOT-RX-priority",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NAPOT-RX-priority-level-2",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NAPOT-X",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NAPOT-X-priority",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-NAPOT-X-priority-level-2",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-TOR-R",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-TOR-R-priority",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-TOR-R-priority-level-2",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-TOR-RW",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-TOR-RW-priority",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-TOR-RW-priority-level-2.",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-TOR-RWX",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-TOR-RX",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-TOR-RX-priority",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-TOR-RX-priority-level-2",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-TOR-X",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-TOR-X-priority",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "pmp32/pmp-TOR-X-priority-level-2",
+      "needs PMP, which the machine does not have"
+     ]
+    ],
+    "failed": 0,
+    "failures": [],
+    "passed": 72,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   }
+  },
+  "passed": 72,
+  "skipped": 0,
+  "skips": [],
+  "status": "pass",
+  "suite": "emu-arch-test",
+  "total": 113,
+  "unit": "tests"
+ },
+ "emu-diff": {
+  "command": "tools/heavy timeout 700 tests/suites/run emu-diff",
+  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "duration": null,
+  "excluded": 0,
+  "exclusions": [],
+  "failed": 0,
+  "failures": [],
+  "judge": "QEMU system mode",
+  "layer": "Emulator",
+  "parts": {
+   "seeds1-400": {
+    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "definition": "12d265c09042",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 0,
+    "failures": [],
+    "passed": 401,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   }
+  },
+  "passed": 401,
+  "skipped": 0,
+  "skips": [],
+  "status": "pass",
+  "suite": "emu-diff",
+  "total": 401,
+  "unit": "programs"
+ },
+ "emu-riscv-tests": {
+  "command": "tools/heavy timeout 600 tests/suites/run emu-riscv-tests",
+  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "duration": null,
+  "excluded": 4,
+  "exclusions": [
+   [
+    "rv32mi-p-breakpoint",
+    "needs the debug trigger CSRs (tselect, tdata*), which the machine does not have"
+   ],
+   [
+    "rv32mi-p-pmpaddr",
+    "needs PMP, which the machine does not have"
+   ],
+   [
+    "rv32ui-p-ma_data",
+    "needs misaligned loads and stores to work; by contract they trap"
+   ],
+   [
+    "rv32ui-v-ma_data",
+    "needs misaligned loads and stores to work; by contract they trap"
+   ]
+  ],
+  "failed": 0,
+  "failures": [],
+  "judge": "riscv-tests",
+  "layer": "Emulator",
+  "parts": {
+   "run": {
+    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "definition": "00dda1d2074b",
+    "dirty": false,
+    "exclusions": [
+     [
+      "rv32mi-p-breakpoint",
+      "needs the debug trigger CSRs (tselect, tdata*), which the machine does not have"
+     ],
+     [
+      "rv32mi-p-pmpaddr",
+      "needs PMP, which the machine does not have"
+     ],
+     [
+      "rv32ui-p-ma_data",
+      "needs misaligned loads and stores to work; by contract they trap"
+     ],
+     [
+      "rv32ui-v-ma_data",
+      "needs misaligned loads and stores to work; by contract they trap"
+     ]
+    ],
+    "failed": 0,
+    "failures": [],
+    "passed": 140,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   }
+  },
+  "passed": 140,
+  "skipped": 0,
+  "skips": [],
+  "status": "pass",
+  "suite": "emu-riscv-tests",
+  "total": 144,
+  "unit": "tests"
+ },
+ "emu-tests": {
+  "command": "tools/heavy timeout 600 tests/suites/run emu-tests",
+  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "duration": null,
+  "excluded": 0,
+  "exclusions": [],
+  "failed": 0,
+  "failures": [],
+  "judge": "own tests",
+  "layer": "Emulator",
+  "parts": {
+   "cargo": {
+    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "definition": "9b684b3d03eb",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 0,
+    "failures": [],
+    "passed": 68,
+    "rc": 0,
+    "skipped": 1,
+    "skips": [
+     [
+      "kernel_boot_does_not_depend_on_slicing",
+      "needs a kernel: set N2D_KERNEL"
+     ]
+    ],
+    "status": "pass"
+   }
+  },
+  "passed": 68,
+  "skipped": 1,
+  "skips": [
+   [
+    "kernel_boot_does_not_depend_on_slicing",
+    "needs a kernel: set N2D_KERNEL"
+   ]
+  ],
+  "status": "pass",
+  "suite": "emu-tests",
+  "total": 69,
+  "unit": "tests"
+ },
+ "emu-web": {
+  "command": "tools/heavy timeout 600 tests/suites/run emu-web",
+  "commit": "5648923333abee4ee3cab1edf47269701723bd69",
+  "duration": null,
+  "excluded": 0,
+  "exclusions": [],
+  "failed": 0,
+  "failures": [],
+  "judge": "own page tests, WASM.md exports",
+  "layer": "Emulator",
+  "parts": {
+   "web": {
+    "commit": "5648923333abee4ee3cab1edf47269701723bd69",
+    "definition": "ea5ef70e3c3a",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 0,
+    "failures": [],
+    "passed": 2,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   }
+  },
+  "passed": 2,
+  "skipped": 0,
+  "skips": [],
+  "status": "pass",
+  "suite": "emu-web",
+  "total": 2,
+  "unit": "checks"
+ },
+ "fs-check": {
+  "command": "tools/heavy timeout 600 tests/suites/run fs-check",
+  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "duration": null,
+  "excluded": 0,
+  "exclusions": [],
+  "failed": 0,
+  "failures": [],
+  "judge": "model and host FS",
+  "layer": "Operating system",
+  "parts": {
+   "check": {
+    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "definition": "99d4ed17ccb3",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 0,
+    "failures": [],
+    "passed": 8,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   }
+  },
+  "passed": 8,
+  "skipped": 0,
+  "skips": [],
+  "status": "pass",
+  "suite": "fs-check",
+  "total": 8,
+  "unit": "checks"
+ },
+ "fs-long": {
+  "command": "tools/heavy timeout 3000 tests/suites/run fs-long",
+  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "duration": null,
+  "excluded": 0,
+  "exclusions": [],
+  "failed": 0,
+  "failures": [],
+  "judge": "model and host FS",
+  "layer": "Operating system",
+  "parts": {
+   "crash": {
+    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "definition": "aa6424fa286a",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 0,
+    "failures": [],
+    "passed": 1,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   },
+   "unit-diff": {
+    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "definition": "c72f3d60a475",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 0,
+    "failures": [],
+    "passed": 27,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   }
+  },
+  "passed": 28,
+  "skipped": 0,
+  "skips": [],
+  "status": "partial",
+  "suite": "fs-long",
+  "total": 28,
+  "unit": "checks"
+ },
+ "hdl-tests": {
+  "command": "tools/heavy timeout 600 tests/suites/run hdl-tests",
+  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "duration": null,
+  "excluded": 0,
+  "exclusions": [],
+  "failed": 0,
+  "failures": [],
+  "judge": "own tests (gate vs fast simulator, models)",
+  "layer": "HDL and chip",
+  "parts": {
+   "cargo": {
+    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "definition": "caec7d65246b",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 0,
+    "failures": [],
+    "passed": 73,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   }
+  },
+  "passed": 73,
+  "skipped": 0,
+  "skips": [],
+  "status": "pass",
+  "suite": "hdl-tests",
+  "total": 73,
+  "unit": "tests"
+ },
+ "kernel": {
+  "command": "tools/heavy timeout 1500 tests/suites/run kernel",
+  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "duration": null,
+  "excluded": 0,
+  "exclusions": [],
+  "failed": 1,
+  "failures": [
+   [
+    "tty (6 ok, 0 not ok, exit timeout)",
+    ""
+   ]
+  ],
+  "judge": "kernel tests on QEMU and n2d-emu",
+  "layer": "Operating system",
+  "parts": {
+   "test": {
+    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "definition": "f6c6598ddf58",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 1,
+    "failures": [
+     [
+      "tty (6 ok, 0 not ok, exit timeout)",
+      ""
+     ]
+    ],
+    "passed": 14,
+    "rc": 2,
+    "skipped": 0,
+    "skips": [],
+    "status": "fail"
+   }
+  },
+  "passed": 14,
+  "skipped": 0,
+  "skips": [],
+  "status": "fail",
+  "suite": "kernel",
+  "total": 15,
+  "unit": "tests"
+ },
+ "kernel-fuzz": {
+  "command": "tools/heavy timeout 900 tests/suites/run kernel-fuzz",
+  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "duration": null,
+  "excluded": 0,
+  "exclusions": [],
+  "failed": 0,
+  "failures": [],
+  "judge": "kernel's own invariants, on QEMU",
+  "layer": "Operating system",
+  "parts": {
+   "qemu": {
+    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "definition": "b110cb0d8f2c",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 0,
+    "failures": [],
+    "passed": 2,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   }
+  },
+  "passed": 2,
+  "skipped": 0,
+  "skips": [],
+  "status": "pass",
+  "suite": "kernel-fuzz",
+  "total": 2,
+  "unit": "runs"
+ },
+ "libc-host": {
+  "command": "tools/heavy timeout 900 tests/suites/run libc-host",
+  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "duration": null,
+  "excluded": 0,
+  "exclusions": [],
+  "failed": 0,
+  "failures": [],
+  "judge": "host libc",
+  "layer": "Compiler, binutils, libc",
+  "parts": {
+   "host": {
+    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "definition": "b0dc55dc0227",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 0,
+    "failures": [],
+    "passed": 81772498,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   }
+  },
+  "passed": 81772498,
+  "skipped": 0,
+  "skips": [],
+  "status": "pass",
+  "suite": "libc-host",
+  "total": 81772498,
+  "unit": "checks"
+ },
+ "libc-kernel": {
+  "command": "tools/heavy timeout 600 tests/suites/run libc-kernel",
+  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "duration": null,
+  "excluded": 0,
+  "exclusions": [],
+  "failed": 0,
+  "failures": [],
+  "judge": "QEMU system mode",
+  "layer": "Compiler, binutils, libc",
+  "parts": {
+   "kernel": {
+    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "definition": "d80affc0b003",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 0,
+    "failures": [],
+    "passed": 1,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   }
+  },
+  "passed": 1,
+  "skipped": 0,
+  "skips": [],
+  "status": "pass",
+  "suite": "libc-kernel",
+  "total": 1,
+  "unit": "programs"
+ },
+ "libc-math": {
+  "command": "tools/heavy timeout 1500 tests/suites/run libc-math",
+  "commit": "5648923333abee4ee3cab1edf47269701723bd69",
+  "duration": null,
+  "excluded": 0,
+  "exclusions": [],
+  "failed": 0,
+  "failures": [],
+  "judge": "exact arithmetic / host libm",
+  "layer": "Compiler, binutils, libc",
+  "parts": {
+   "test": {
+    "commit": "5648923333abee4ee3cab1edf47269701723bd69",
+    "definition": "19b43209cedb",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 0,
+    "failures": [],
+    "passed": 101,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   }
+  },
+  "passed": 101,
+  "skipped": 0,
+  "skips": [],
+  "status": "pass",
+  "suite": "libc-math",
+  "total": 101,
+  "unit": "table rows"
+ },
+ "libc-qemu": {
+  "command": "tools/heavy timeout 600 tests/suites/run libc-qemu",
+  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "duration": null,
+  "excluded": 0,
+  "exclusions": [],
+  "failed": 0,
+  "failures": [],
+  "judge": "recorded output, QEMU user mode",
+  "layer": "Compiler, binutils, libc",
+  "parts": {
+   "qemu": {
+    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "definition": "77579c2e8695",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 0,
+    "failures": [],
+    "passed": 10,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   }
+  },
+  "passed": 10,
+  "skipped": 0,
+  "skips": [],
+  "status": "pass",
+  "suite": "libc-qemu",
+  "total": 10,
+  "unit": "programs"
+ },
+ "libc-rt": {
+  "command": "tools/heavy timeout 1200 tests/suites/run libc-rt",
+  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "duration": null,
+  "excluded": 0,
+  "exclusions": [],
+  "failed": 0,
+  "failures": [],
+  "judge": "host FPU",
+  "layer": "Compiler, binutils, libc",
+  "parts": {
+   "test": {
+    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "definition": "12b6fd027203",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 0,
+    "failures": [],
+    "passed": 71,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   }
+  },
+  "passed": 71,
+  "skipped": 0,
+  "skips": [],
+  "status": "pass",
+  "suite": "libc-rt",
+  "total": 71,
+  "unit": "operations"
+ },
+ "net": {
+  "command": "tools/heavy timeout 900 tests/suites/run net",
+  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "duration": null,
+  "excluded": 0,
+  "exclusions": [],
+  "failed": 0,
+  "failures": [],
+  "judge": "Linux TAP stack",
+  "layer": "Operating system",
+  "parts": {
+   "test": {
+    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "definition": "4ebe12bd9879",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 0,
+    "failures": [],
+    "passed": 44154,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   }
+  },
+  "passed": 44154,
+  "skipped": 0,
+  "skips": [],
+  "status": "pass",
+  "suite": "net",
+  "total": 44154,
+  "unit": "checks"
+ },
+ "user": {
+  "command": "tools/heavy timeout 900 tests/suites/run user",
+  "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+  "duration": null,
+  "excluded": 0,
+  "exclusions": [],
+  "failed": 0,
+  "failures": [],
+  "judge": "dash/coreutils, n2d-emu",
+  "layer": "Operating system",
+  "parts": {
+   "test": {
+    "commit": "364af540fc9fc196e7c546a9259e69fd224f0ee3",
+    "definition": "102b4c437bbd",
+    "dirty": false,
+    "exclusions": [],
+    "failed": 0,
+    "failures": [],
+    "passed": 259,
+    "rc": 0,
+    "skipped": 0,
+    "skips": [],
+    "status": "pass"
+   }
+  },
+  "passed": 259,
+  "skipped": 0,
+  "skips": [],
+  "status": "pass",
+  "suite": "user",
+  "total": 259,
+  "unit": "cases"
+ }
+}

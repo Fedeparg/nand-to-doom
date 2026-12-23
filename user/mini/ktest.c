@@ -2105,6 +2105,272 @@ static void t_mix(void)
     }
 }
 
+/* ---- shared memory, local sockets, pseudo-terminals ---- */
+
+static void t_shm(void)
+{
+    int fd = sys_shm(10000), pid, st;
+    volatile u8 *a, *b;
+    u32 before;
+
+    CHECK(fd >= 0);
+    a = (volatile u8 *)sys_mmap(0, 10000, RW, N2D_MAP_SHARED, fd, 0);
+    b = (volatile u8 *)sys_mmap(0, 4096, N2D_PROT_READ, N2D_MAP_SHARED, fd, 4096);
+    CHECK(!IS_ERR(a) && !IS_ERR(b));
+    CHECK(a[0] == 0 && a[12287] == 0);
+    a[4096] = 77;
+    EQ(b[0], 77);
+    fault_addr = (u32)b;
+    EQ(in_child(do_write), N2D_SIGSEGV);
+    fault_addr = (u32)sys_mmap(0, 4096, 0, N2D_MAP_SHARED, fd, 0);
+    CHECK(!IS_ERR(fault_addr));
+    EQ(in_child(do_read), N2D_SIGSEGV);
+    EQ(sys_munmap(fault_addr, 4096), 0);
+    EQ(sys_mmap(0, 16384, RW, N2D_MAP_SHARED, fd, 0), -N2D_EINVAL);
+    EQ(sys_mmap(0, 4096, RW, N2D_MAP_SHARED, fd, 12288), -N2D_EINVAL);
+    EQ(sys_mmap(0, 4096, RW, N2D_MAP_PRIVATE, fd, 0), -N2D_ENODEV);
+    EQ(sys_read(fd, (void *)a, 1), -N2D_EINVAL);
+    pid = sys_fork();                       /* shared with a child, and outlives the descriptor */
+    if (pid == 0) {
+        sys_close(fd);
+        a[1] = 5;
+        sys_exit(0);
+    }
+    EQ(sys_wait4(pid, &st, 0), pid);
+    EQ(st, 0);
+    EQ(a[1], 5);
+    sys_close(fd);
+    a[8192] = 9;
+    EQ(sys_munmap((u32)a + 4096, 4096), 0);
+    EQ(a[8192], 9);
+    EQ(b[0], 77);
+    EQ(sys_munmap((u32)a, 12288), 0);
+    EQ(b[0], 77);
+    EQ(sys_munmap((u32)b, 4096), 0);
+
+    EQ(sys_shm(0), -N2D_EINVAL);
+    EQ(sys_shm(0xffffffff), -N2D_EINVAL);
+    before = kstat("pages_free");
+    fd = sys_shm(4 << 20);
+    CHECK(fd >= 0);
+    CHECK(kstat("pages_free") + 1024 <= before);
+    sys_close(fd);
+    CHECK(kstat("pages_free") + 2 >= before);
+    for (st = 0; (pid = sys_shm(16 << 20)) >= 0; st++) {}     /* until there is no more */
+    EQ(pid, -N2D_ENOMEM);
+    CHECK(st > 1);
+}
+
+static int local_to(const char *name, int op)
+{
+    struct n2d_sockaddr_un a;
+    int fd = SC3(SYS_socket, N2D_AF_LOCAL, N2D_SOCK_STREAM, 0), r;
+    CHECK(fd >= 0);
+    memset(&a, 0, sizeof a);
+    a.sun_family = N2D_AF_LOCAL;
+    memcpy(a.sun_path, name, str_len(name));
+    r = SC3(op, fd, &a, sizeof a);
+    if (r < 0) {
+        sys_close(fd);
+        return r;
+    }
+    return fd;
+}
+
+static u32 ready(int fd)
+{
+    struct n2d_pollfd p;
+    p.fd = fd;
+    p.events = N2D_POLLIN | N2D_POLLOUT;
+    CHECK(sys_poll(&p, 1, 0) >= 0);
+    return (u32)p.revents;
+}
+
+static void t_local(void)
+{
+    static u8 b[40000];
+    int l, c, s, n, i, p[2], pid, st;
+
+    EQ(local_to("test", SYS_connect), -N2D_ECONNREFUSED);
+    l = local_to("test", SYS_bind);
+    EQ(SC2(SYS_listen, l, 1), 0);
+    EQ(ready(l), 0);
+    n = local_to("test", SYS_bind);
+    EQ(SC2(SYS_listen, n, 1), -N2D_EADDRINUSE);
+    sys_close(n);
+    c = local_to("test", SYS_connect);
+    CHECK(c >= 0);
+    EQ(local_to("test", SYS_connect), -N2D_ECONNREFUSED);     /* backlog of one */
+    EQ(ready(l), N2D_POLLIN);
+    EQ(sys_write(c, "early", 5), 5);
+    s = SC3(SYS_accept, l, 0, 0);
+    CHECK(s >= 0);
+    EQ(ready(s), N2D_POLLIN | N2D_POLLOUT);
+    EQ(SC6(SYS_recvfrom, s, b, sizeof b, 0, 0, 0), 5);
+    CHECK(!memcmp(b, "early", 5));
+    EQ(ready(s), N2D_POLLOUT);
+    sys_fcntl(s, N2D_F_SETFL, N2D_O_NONBLOCK);
+    EQ(sys_read(s, b, 1), -N2D_EAGAIN);
+    for (n = 0; (i = sys_write(s, b, 1000)) > 0;) n += i;
+    EQ(i, -N2D_EAGAIN);
+    EQ(n, 16384);
+    CHECK(!(ready(s) & N2D_POLLOUT));
+    while (n > 0) {
+        i = sys_read(c, b, sizeof b);
+        CHECK(i > 0);
+        n -= i;
+    }
+    sys_fcntl(s, N2D_F_SETFL, 0);
+
+    /* more than the buffer holds, both ends blocking */
+    pid = sys_fork();
+    if (pid == 0) {
+        fill(b, sizeof b, 3);
+        EQ(sys_write(c, b, sizeof b), sizeof b);
+        sys_exit(0);
+    }
+    for (n = 0; n < (int)sizeof b; n += i) {
+        i = sys_read(s, b + n, sizeof b - (u32)n);
+        CHECK(i > 0);
+    }
+    CHECK(same(b, sizeof b, 3));
+    EQ(sys_wait4(pid, &st, 0), pid);
+    EQ(st, 0);
+
+    /* descriptors */
+    EQ(sys_ioctl(s, N2D_IOC_RECVFD, 0), -N2D_EAGAIN);
+    EQ(sys_ioctl(c, N2D_IOC_SENDFD, 99), -N2D_EBADF);
+    EQ(sys_ioctl(c, N2D_IOC_SENDFD, (u32)l), -N2D_EINVAL);
+    EQ(sys_pipe2(p, 0), 0);
+    EQ(sys_ioctl(c, N2D_IOC_SENDFD, (u32)p[1]), 0);
+    sys_close(p[1]);
+    n = sys_ioctl(s, N2D_IOC_RECVFD, 0);
+    CHECK(n >= 0);
+    EQ(sys_write(n, "x", 1), 1);
+    sys_close(n);
+    EQ(sys_read(p[0], b, 9), 1);
+    EQ(sys_read(p[0], b, 9), 0);            /* the last writer is gone */
+    n = sys_open("/dev/null", 0);
+    for (i = 0; sys_ioctl(c, N2D_IOC_SENDFD, (u32)n) == 0; i++) {}
+    EQ(i, 8);                               /* never received: must not leak */
+
+    EQ(sys_write(c, "bye", 3), 3);
+    sys_close(c);
+    EQ(ready(s), N2D_POLLIN | N2D_POLLHUP);
+    EQ(sys_read(s, b, 9), 3);
+    EQ(sys_read(s, b, 9), 0);
+    on_signal(N2D_SIGPIPE, count_sig, 0);
+    EQ(sys_write(s, b, 1), -N2D_EPIPE);
+    c = local_to("test", SYS_connect);      /* closed before anybody accepts */
+    CHECK(c >= 0);
+    sys_close(l);
+    EQ(sys_read(c, b, 1), 0);
+    EQ(local_to("test", SYS_connect), -N2D_ECONNREFUSED);
+}
+
+static void t_pty(void)
+{
+    static const u32 size[2] = { 100, 30 }, other[2] = { 40, 10 };
+    char b[64];
+    u32 got[2], mode = N2D_TTY_RAW | N2D_TTY_NOECHO;
+    int p[2], pid, st, n, sync[2];
+
+    EQ(sys_openpty(p, size), 0);
+    EQ(sys_write(p[0], "ab\177c\n", 5), 5);
+    EQ(sys_read(p[1], b, sizeof b), 3);
+    CHECK(!memcmp(b, "ac\n", 3));
+    n = sys_read(p[0], b, sizeof b);        /* the echo */
+    EQ(n, 8);
+    CHECK(!memcmp(b, "ab\b \bc\r\n", 8));
+    EQ(sys_write(p[1], "one\ntwo", 7), 7);
+    EQ(sys_read(p[0], b, sizeof b), 8);
+    CHECK(!memcmp(b, "one\r\ntwo", 8));
+    EQ(sys_ioctl(p[1], N2D_IOC_TTY_GETSIZE, (u32)got), 0);
+    CHECK(got[0] == 100 && got[1] == 30);
+
+    /* ^C and a new size reach the processes of this terminal only */
+    hits = 0;
+    on_signal(N2D_SIGINT, count_sig, 0);
+    on_signal(N2D_SIGWINCH, count_sig, 0);
+    EQ(sys_pipe2(sync, 0), 0);
+    pid = sys_fork();
+    if (pid == 0) {
+        int fd;
+        EQ(sys_ioctl(p[1], N2D_IOC_TTY_CONTROL, 1), 0);
+        fd = sys_open("/dev/tty", N2D_O_RDWR);
+        CHECK(fd >= 0);
+        sys_close(p[0]);
+        EQ(sys_write(fd, "hi", 2), 2);
+        EQ(sys_read(fd, b, 1), -N2D_EINTR);
+        EQ(hits, 1);
+        EQ(sys_write(sync[1], "1", 1), 1);
+        EQ(sys_read(fd, b, 1), -N2D_EINTR);
+        EQ(hits, 2);
+        EQ(sys_ioctl(fd, N2D_IOC_TTY_GETSIZE, (u32)got), 0);
+        EQ(got[0], 40);
+        on_signal(N2D_SIGHUP, count_sig, 0);
+        EQ(sys_write(sync[1], "2", 1), 1);
+        n = sys_read(fd, b, 1);             /* the master goes away */
+        CHECK(n == -N2D_EINTR || n == 0);
+        EQ(hits, 3);
+        EQ(sys_read(fd, b, 1), 0);
+        EQ(sys_write(fd, "x", 1), -N2D_EIO);
+        EQ(sys_ioctl(fd, N2D_IOC_TTY_CONTROL, 1), -N2D_EIO);
+        EQ(sys_open("/dev/tty", N2D_O_RDWR), -N2D_ENXIO);
+        sys_exit(0);
+    }
+    sys_close(p[1]);
+    EQ(sys_read(p[0], b, 2), 2);
+    msleep(20);
+    EQ(sys_write(p[0], "\003", 1), 1);
+    EQ(sys_read(sync[0], b, 1), 1);
+    msleep(20);
+    EQ(sys_ioctl(p[0], N2D_IOC_TTY_SETSIZE, (u32)other), 0);
+    EQ(sys_read(sync[0], b, 1), 1);
+    EQ(hits, 0);
+    msleep(20);
+    sys_close(p[0]);
+    EQ(sys_wait4(pid, &st, 0), pid);
+    EQ(st, 0);
+
+    /* the terminal side goes away: what it wrote, then end of file */
+    EQ(sys_openpty(p, NULL), 0);
+    EQ(sys_ioctl(p[1], N2D_IOC_TTY_SETMODE, (u32)&mode), 0);
+    EQ(sys_write(p[0], "\003\r", 2), 2);
+    EQ(sys_read(p[1], b, sizeof b), 2);
+    CHECK(b[0] == 3 && b[1] == '\r');
+    EQ(ready(p[0]), N2D_POLLOUT);
+    EQ(sys_write(p[1], "end", 3), 3);
+    sys_close(p[1]);
+    CHECK(ready(p[0]) & N2D_POLLHUP);
+    EQ(sys_read(p[0], b, sizeof b), 3);
+    EQ(sys_read(p[0], b, sizeof b), 0);
+    sys_close(p[0]);
+
+    /* flow control in both directions */
+    EQ(sys_openpty(p, NULL), 0);
+    sys_ioctl(p[1], N2D_IOC_TTY_SETMODE, (u32)&mode);
+    sys_fcntl(p[0], N2D_F_SETFL, N2D_O_NONBLOCK);
+    sys_fcntl(p[1], N2D_F_SETFL, N2D_O_NONBLOCK);
+    memset(b, 'z', sizeof b);
+    for (st = 0; (n = sys_write(p[0], b, sizeof b)) > 0;) st += n;
+    EQ(n, -N2D_EAGAIN);
+    CHECK(st > 2000 && !(ready(p[0]) & N2D_POLLOUT));
+    while (st > 0) {
+        n = sys_read(p[1], b, sizeof b);
+        CHECK(n > 0);
+        st -= n;
+    }
+    for (st = 0; (n = sys_write(p[1], b, sizeof b)) > 0;) st += n;
+    EQ(n, -N2D_EAGAIN);
+    while (st > 0) {
+        n = sys_read(p[0], b, sizeof b);
+        CHECK(n > 0);
+        st -= n;
+    }
+    EQ(sys_read(p[0], b, 1), -N2D_EAGAIN);
+}
+
 /* ---- runner ---- */
 
 struct test { const char *name; void (*fn)(void); };
@@ -2120,6 +2386,7 @@ static const struct test tests[] = {
     T(disk), T(fb), T(audio), T(mnt),
     T(pipe), T(pipe_big), T(pipe_atomic), T(nonblock), T(poll),
     T(signal), T(signal_mask), T(signal_stack), T(kill_child), T(eintr), T(signal_regs), T(signal_fault), T(stop_cont), T(sigchld),
+    T(shm), T(local), T(pty),
     T(time), T(sleep_order), T(preempt),
     T(bad_pointers), T(partial_pointers), T(fuzz), T(mix)
 };

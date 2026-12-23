@@ -43,6 +43,15 @@ int sys_setsockopt_k(u32 fd, int level, int name, u32 uval, u32 len);
 int sys_getsockopt_k(u32 fd, int level, int name, u32 uval, u32 ulen);
 int sys_shutdown_k(u32 fd, int how);
 
+/* AF_LOCAL (local.c); the callers in socket.c have checked is_local */
+struct file;
+int is_local(const struct file *f);
+int local_socket(u32 type);
+int local_bind(struct file *f, u32 uaddr, u32 len);
+int local_listen(struct file *f, int backlog);
+int local_accept(struct file *f);
+int local_connect(struct file *f, u32 uaddr, u32 len);
+
 /* Ethernet driver (netdev.c) for the stack's use */
 struct netdev_ops {
     void (*rx)(const void *frame, u32 len);             /* interrupt context: must not sleep */

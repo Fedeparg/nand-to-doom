@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
-"""Random programs for lock-step comparison: gen.py FIRST_SEED COUNT OUT_DIR writes OUT_DIR/tSEED.S.
+"""Random programs for lock-step comparison: gen.py FIRST_SEED COUNT OUT_DIR writes OUT_DIR/tSEED.S
+and the external events OUT_DIR/tSEED.events.
 
 Each program is a set of blocks of random instructions, run in random privilege modes under random page
-permissions, delegation and interrupt settings (handler.S). It checks nothing by itself.
+permissions, delegation and interrupt settings (handler.S), with devices raising interrupts at random times.
+Part of the memory accesses go through page tables full of malformed entries, which change while the program
+runs. It checks nothing by itself.
 """
 import os
 import random
@@ -25,6 +28,10 @@ WRITE_CSRS = [
 ODD = [0, 1, 2, 3, 0x7FFFFFFF, 0x80000000, 0xFFFFFFFF, 0xFFFFFFFE, 0x55555555, 0xFFFF, 0x10000]
 
 
+ABUSE_VA, ABUSE_LEAF, ABUSE_EXEC, ABUSE_DATA = 0xD0000000, 0x80300000, 0x80310000, 0x80320000    # handler.S
+NOWHERE = [0x0B000000, 0x1_0B00_0000, 0x3_8030_0000, 0x2_0000_0000]    # no memory; three are beyond 4 GiB
+
+
 class Gen:
     def __init__(self, seed):
         self.r = random.Random(seed)
@@ -39,6 +46,92 @@ class Gen:
 
     def emit(self, s):
         self.out.append("    " + s)
+
+    # ---- page tables: V=1 R=2 W=4 X=8 U=0x10 G=0x20 A=0x40 D=0x80
+
+    def leaf_flags(self):
+        r = self.r
+        f = r.choice((0xCF, 0xCF, 0xC7, 0xC3, 0xC9, 0xCB)) | r.choice((0, 0x10)) | r.choice((0, 0, 0x20)) | r.getrandbits(2) << 8
+        if r.random() < 0.35:
+            f ^= 1 << r.randrange(8)
+        return f if f & 0xA or not f & 1 else f | 2
+
+    def pointer_flags(self):
+        f = 1 | self.r.choice((0, 0, 0x20, 0x300))
+        return f | self.r.choice((0x10, 0x40, 0x80, 0xD0)) if self.r.random() < 0.3 else f
+
+    def root_value(self):
+        r = self.r
+        k = r.random()
+        if k < 0.6:
+            return ABUSE_LEAF >> 2 | self.pointer_flags()
+        if k < 0.7:                     # a table where there is no memory: access fault
+            return r.choice(NOWHERE + [0x10010000]) >> 2 | self.pointer_flags()
+        if k < 0.95:                    # superpages, some misaligned, some beyond the end of memory
+            base = r.choice((0x80400000, 0x80800000, 0x50000000, 0x0B000000, 0x1_8040_0000))
+            low = r.choice((1, 0x200, 0x3FF)) if r.random() < 0.25 else 0
+            return base >> 2 | low << 10 | self.leaf_flags()
+        return r.choice((0, ABUSE_LEAF >> 2, 0x80400000 >> 2 | 0xCE, 0x80400000 >> 2 | 0xC5, 0x80400000 >> 2 | 0xCD))
+
+    def leaf_value(self):
+        r = self.r
+        k = r.random()
+        if k < 0.55:
+            pa = ABUSE_DATA + r.randrange(8) * 0x1000
+        elif k < 0.75:
+            pa = ABUSE_EXEC + r.randrange(2) * 0x1000
+        elif k < 0.83:                  # a pointer at the last level
+            return ABUSE_LEAF >> 2 | self.pointer_flags()
+        elif k < 0.90:
+            pa = r.choice(NOWHERE)
+        elif k < 0.97:                  # ROM, SYSINFO, INPUT
+            pa = r.choice((0x1000, 0x10010000, 0x10014000))
+        else:
+            return ABUSE_DATA >> 2 | r.choice((0, 0xCE, 0xC5, 0xD5, 0xCD))
+        return pa >> 2 | self.leaf_flags()
+
+    def permission(self):
+        """MPRV, MPP, SUM and MXR in all combinations, then an access that depends on them."""
+        r = self.r
+        bits = r.choice((1 << 18, 1 << 19, 3 << 18))
+        csr = "sstatus"
+        if r.random() < 0.6:
+            csr = "mstatus"
+            bits = r.choice((bits, 1 << 17, bits | 1 << 17))
+            self.emit(f"li x5, {r.choice((1, 2, 3)) << 11:#x}")
+            self.emit("csrc mstatus, x5")
+            if r.random() < 0.6:
+                bits |= 1 << 11
+        self.emit(f"li x5, {bits:#x}")
+        self.emit(f"{r.choice(('csrs', 'csrs', 'csrc'))} {csr}, x5")
+        for _ in range(r.randrange(1, 4)):
+            if r.random() < 0.5:
+                self.emit(f"lw x{self.dst()}, {self.address(4)}")
+            elif r.random() < 0.6:
+                self.emit(f"sw x{self.src()}, {self.address(4)}")
+            else:
+                self.atomic()
+
+    def call(self):
+        """A fetch through the abused tables: a page of returns, or a fault."""
+        va = ABUSE_VA | self.r.randrange(16) << 22 | self.r.randrange(16) << 12 | self.r.randrange(1024) << 2
+        self.emit(f"li x5, {va:#x}")
+        self.emit("jalr x1, 0(x5)")
+
+    def events(self):
+        r = self.r
+        out = []
+        for _ in range(120):
+            t = r.randrange(2000, 200000)
+            k = r.random()
+            if k < 0.4:
+                e = "text " + "".join(r.choice("abcxyz") for _ in range(r.randrange(1, 5)))
+            elif k < 0.7:
+                e = f"input {r.randrange(1, 6) << 24 | r.getrandbits(24):#x}"
+            else:
+                e = "net " + r.randbytes(r.choice((14, 15, 60, r.randrange(14, 200)))).hex()
+            out.append((t, e))
+        return "".join(f"{t} {e}\n" for t, e in sorted(out))
 
     def address(self, align):
         """A base register and offset inside the data area, mostly aligned."""
@@ -91,17 +184,17 @@ class Gen:
             self.emit("nop")
         elif k < 0.95:
             self.csr()
-        elif k < 0.955:
-            # M-mode accesses through another mode's eyes
-            self.emit(f"li x5, {0x20000 | r.randrange(4) << 11:#x}")
-            self.emit("csrs mstatus, x5")
-        elif k < 0.96:
+        elif k < 0.957:
+            self.permission()
+        elif k < 0.962:
+            self.call()
+        elif k < 0.966:
             self.emit("li x5, 0x2000000")
             self.emit("li x6, 1")
             self.emit("sw x6, 0(x5)")
         else:
             self.emit(r.choice((
-                "ecall", "ebreak", "fence", "fence.i", "fence.i", "sfence.vma", "sfence.vma x8, x0", "mret", "sret",
+                "ecall", "ebreak", "ebreak", "ebreak", "wfi", "wfi", "fence", "fence.i", "fence.i", "sfence.vma", "sfence.vma x8, x0", "mret", "sret",
                 "wfi", "sret", f".word {r.getrandbits(32):#x}", f".word {r.getrandbits(25) << 7 | 0x33:#x}",
                 ".word 0", ".word 0xffffffff")))
 
@@ -160,6 +253,8 @@ class Gen:
             "INIT_SEED": hex(r.randrange(1, 1 << 32)),
             "MAX_EXCEPTIONS": 1000,
             "N_BLOCKS": n,
+            "ROOT_VALUES": ".word " + ", ".join(hex(self.root_value()) for _ in range(64)),
+            "LEAF_VALUES": ".word " + ", ".join(hex(self.leaf_value()) for _ in range(64)),
             "PTE_FLAGS": ".byte " + ", ".join(
                 hex(r.getrandbits(8) if r.random() < 0.4 else r.choice((0xC7, 0xD7, 0xCF, 0xDF))) for _ in range(64)),
         }
@@ -175,7 +270,10 @@ def main():
     os.makedirs(out, exist_ok=True)
     for seed in range(first, first + count):
         with open(f"{out}/t{seed}.S", "w") as f:
-            f.write(Gen(seed).program())
+            g = Gen(seed)
+            f.write(g.program())
+        with open(f"{out}/t{seed}.events", "w") as f:
+            f.write(g.events())
 
 
 main()

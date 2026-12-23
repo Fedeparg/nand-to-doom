@@ -147,6 +147,7 @@
 #define N2D_SIGCONT 18
 #define N2D_SIGSTOP 19
 #define N2D_SIGTSTP 20
+#define N2D_SIGWINCH 28
 #define N2D_NSIG 32
 #define N2D_SIG_DFL 0
 #define N2D_SIG_IGN 1
@@ -155,6 +156,7 @@
 #define N2D_SIG_SETMASK 2
 
 /* sockets */
+#define N2D_AF_LOCAL 1
 #define N2D_AF_INET 2
 #define N2D_SOCK_STREAM 1
 #define N2D_SOCK_DGRAM 2
@@ -248,6 +250,11 @@ struct n2d_sockaddr_in {    /* 16 bytes */
     unsigned short sin_port;  /* network byte order */
     struct n2d_in_addr sin_addr;
     unsigned char sin_zero[8];
+};
+
+struct n2d_sockaddr_un {    /* 32 bytes; names are not files */
+    unsigned short sun_family;
+    char sun_path[30];        /* NUL-terminated, not empty */
 };
 
 #endif /* __ASSEMBLER__ */

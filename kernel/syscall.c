@@ -55,6 +55,7 @@ static int sys_uname(u32 ubuf)
 static int sys_mmap(u32 addr, u32 len, u32 prot, u32 flags, u32 fd, u32 off)
 {
     u32 type = flags & (N2D_MAP_SHARED | N2D_MAP_PRIVATE), aflags = 0, phys = 0;
+    const u32 *pages = NULL;
     struct file *f = NULL;
     int r;
 
@@ -70,9 +71,10 @@ static int sys_mmap(u32 addr, u32 len, u32 prot, u32 flags, u32 fd, u32 off)
         if (!f) return -N2D_EBADF;
         if ((f->flags & N2D_O_ACCMODE) == N2D_O_WRONLY) return -N2D_EACCES;
         if (type == N2D_MAP_SHARED) {
-            if (!f->ops->mmap) return -N2D_ENODEV;
+            if (!f->ops->mmap && !f->ops->pages) return -N2D_ENODEV;
             if ((prot & N2D_PROT_WRITE) && (f->flags & N2D_O_ACCMODE) == N2D_O_RDONLY) return -N2D_EACCES;
-            r = f->ops->mmap(f, off, len, &phys);
+            if (f->ops->pages) r = f->ops->pages(f, off >> PAGE_SHIFT, len >> PAGE_SHIFT, &pages);
+            else r = f->ops->mmap(f, off, len, &phys);
             if (r < 0) return r;
             aflags = AREA_SHARED | AREA_DEVICE;
         } else if (!f->inode || (f->inode->mode & N2D_S_IFMT) != N2D_S_IFREG) {
@@ -91,7 +93,8 @@ static int sys_mmap(u32 addr, u32 len, u32 prot, u32 flags, u32 fd, u32 off)
         addr = vm_find_gap(cur->vm, len);
         if (!addr) return -N2D_ENOMEM;
     }
-    r = vm_map(cur->vm, addr, len, prot, aflags, phys);
+    if (pages) r = vm_map_pages(cur->vm, addr, pages, len >> PAGE_SHIFT, prot);
+    else r = vm_map(cur->vm, addr, len, prot, aflags, phys);
     if (r < 0) return r;
     if (f && type == N2D_MAP_PRIVATE) {
         /* Private file mappings are read in full here; the rest of the last page is zero. */
@@ -204,6 +207,8 @@ void syscall_dispatch(struct trapframe *tf)
     case SYS_fork: r = proc_fork(); break;
     case SYS_poll: r = sys_poll_k(a, b, (int)c); break;
     case SYS_reboot: r = sys_reboot(a); break;
+    case SYS_shm_create: r = sys_shm_create_k(a); break;
+    case SYS_openpty: r = sys_openpty_k(a, b); break;
     default: r = -N2D_ENOSYS; break;
     }
     if (cur->in_sigreturn) cur->in_sigreturn = 0;   /* a0 was restored too */
