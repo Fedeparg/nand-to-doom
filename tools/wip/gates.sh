@@ -1,5 +1,5 @@
 cd /home/fede/dev/nand-to-doom/.claude/worktrees/agent-ac0ce87a3dd511d63
-L=$PWD/build/logs4
+L=$PWD/build/logs5
 mkdir -p $L
 unset TOOLCHAIN
 s() { n=$1; shift; t=$SECONDS; "$@" > $L/$n.log 2>&1; echo "$n exit $? in $((SECONDS-t)) s" | tee -a $L/SUMMARY; }
@@ -16,6 +16,6 @@ c) s gfs0 make -s TOOLCHAIN=gnu -C fs target; s compare tests/toolchains/run; s 
 d) s fscheck make -s -C fs check; s netcheck make -s -C net check
    export TOOLCHAIN=gnu; s gkernel make -s -C kernel check; s glibc make -s -C libc user-test kernel-test
    s guser make -s -C user test; s grt make -s -C libc/rt check; s gfs make -s -C fs target-test;;
-e) s doom1 tests/doom/run --demos 1;;
+e) s doomfull make -s -C ports/doom test;;
 f) s check make -s check;;
 esac
