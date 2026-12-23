@@ -74,30 +74,65 @@ struct editor {
 
 static void out(const char *s, size_t n) { write_all(1, s, n); }
 
+/* ---- UTF-8: a character may be several bytes, and takes one column ---- */
+
+static int inner(char c) { return ((unsigned char)c & 0xc0) == 0x80; }  /* any byte but the first */
+
+static size_t columns(const char *s, size_t n)
+{
+    size_t i, c = 0;
+    for (i = 0; i < n; i++)
+        c += !inner(s[i]);
+    return c;
+}
+
+static size_t before(const struct editor *e, size_t at)
+{
+    if (at)
+        do at--; while (at && inner(e->line.p[at]));
+    return at;
+}
+
+static size_t after(const struct editor *e, size_t at)
+{
+    if (at < e->line.n)
+        do at++; while (at < e->line.n && inner(e->line.p[at]));
+    return at;
+}
+
 /* Redraws the line. Long lines scroll sideways, so they never wrap. */
 static void refresh(struct editor *e)
 {
     struct buf o = { NULL, 0, 0 };
-    size_t room = e->cols > e->plen + 8 ? e->cols - e->plen - 1 : 8;
-    size_t from = e->pos > room ? e->pos - room : 0;
-    size_t len = e->line.n - from, i;
+    size_t width = columns(e->prompt, e->plen), room = e->cols > width + 8 ? e->cols - width - 1 : 8;
+    size_t from = 0, end, i, skip = columns(e->line.p, e->pos);
     char seq[32];
 
-    if (len > room)
-        len = room;
+    for (; skip > room; skip--)
+        from = after(e, from);
+    for (end = from, i = 0; i < room && end < e->line.n; i++)
+        end = after(e, end);
     buf_addc(&o, '\r');
     buf_add(&o, e->prompt, e->plen);
-    for (i = from; i < from + len; i++) {
+    for (i = from; i < end; i++) {
         unsigned char c = (unsigned char)e->line.p[i];
         buf_addc(&o, c < 32 || c == 127 ? '?' : c);
     }
     buf_puts(&o, "\033[K");
-    if (from + len > e->pos) {
-        sprintf(seq, "\033[%luD", (unsigned long)(from + len - e->pos));
+    if (end > e->pos) {
+        sprintf(seq, "\033[%luD", (unsigned long)columns(e->line.p + e->pos, end - e->pos));
         buf_puts(&o, seq);
     }
     out(o.p, o.n);
     buf_free(&o);
+}
+
+/* Is the character left of the cursor complete? What is not UTF-8 counts as complete. */
+static int whole(const struct editor *e)
+{
+    size_t at = before(e, e->pos);
+    unsigned char c = (unsigned char)e->line.p[at];
+    return e->pos - at >= (c >= 0xf0 ? 4u : c >= 0xe0 ? 3u : c >= 0xc0 ? 2u : 1u);
 }
 
 static void set_line(struct editor *e, const char *s)
@@ -211,8 +246,8 @@ static void list_matches(const struct vec *m, size_t cols)
     size_t width = 0, per, i;
 
     for (i = 0; i < (size_t)m->n; i++)
-        if (strlen(path_base(m->v[i])) > width)
-            width = strlen(path_base(m->v[i]));
+        if (columns(path_base(m->v[i]), strlen(path_base(m->v[i]))) > width)
+            width = columns(path_base(m->v[i]), strlen(path_base(m->v[i])));
     width += 2;
     per = cols / width ? cols / width : 1;
     out("\n", 1);
@@ -223,7 +258,7 @@ static void list_matches(const struct vec *m, size_t cols)
         if (i + 1 == (size_t)m->n || (i + 1) % per == 0)
             out("\n", 1);
         else
-            for (k = strlen(name); k < width; k++)
+            for (k = columns(name, strlen(name)); k < width; k++)
                 out(" ", 1);
     }
 }
@@ -274,6 +309,8 @@ static void complete(struct editor *e, int again)
                 common = k;
                 break;
             }
+    while (common && inner(m.v[0][common]))
+        common--;                               /* only whole characters */
     plen = strlen(word);
     if (common > plen) {
         for (k = plen; k < common; k++) {
@@ -392,8 +429,8 @@ char *edit_line(const char *prompt, int *interrupted)
         switch (c) {
         case 1: case K_HOME: e.pos = 0; break;
         case 5: case K_END: e.pos = e.line.n; break;
-        case 2: case K_LEFT: if (e.pos) e.pos--; break;
-        case 6: case K_RIGHT: if (e.pos < e.line.n) e.pos++; break;
+        case 2: case K_LEFT: e.pos = before(&e, e.pos); break;
+        case 6: case K_RIGHT: e.pos = after(&e, e.pos); break;
         case 3:
             out("^C", 2);
             *interrupted = 1;
@@ -408,11 +445,11 @@ char *edit_line(const char *prompt, int *interrupted)
             /* fall through */
         case K_DEL:
             if (e.pos < e.line.n)
-                erase(&e, e.pos, e.pos + 1);
+                erase(&e, e.pos, after(&e, e.pos));
             break;
         case 8: case 127:
             if (e.pos)
-                erase(&e, e.pos - 1, e.pos);
+                erase(&e, before(&e, e.pos), e.pos);
             break;
         case 11: erase(&e, e.pos, e.line.n); break;            /* ^K */
         case 21: erase(&e, 0, e.pos); break;                   /* ^U */
@@ -451,6 +488,8 @@ char *edit_line(const char *prompt, int *interrupted)
                 insert(&e, &ch, 1);
                 if (plain_append)
                     out(&ch, 1);
+                else
+                    plain_append = !whole(&e);          /* draw when the rest has come */
             }
             break;
         }

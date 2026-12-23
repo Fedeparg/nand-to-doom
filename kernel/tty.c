@@ -29,10 +29,13 @@ static void commit_line(struct tty *t)
 
 static int echo_on(struct tty *t) { return !(t->mode & N2D_TTY_NOECHO); }
 
-static void erase_one(struct tty *t)
+static void erase_one(struct tty *t)            /* a character: in UTF-8, up to four bytes */
 {
+    u32 n = 1;
     if (t->line_len == 0) return;
-    t->line_len--;
+    while (n < 4 && n < t->line_len && ((u8)t->line[t->line_len - n] & 0xc0) == 0x80) n++;
+    if (((u8)t->line[t->line_len - n] & 0xc0) != 0xc0) n = 1;     /* not UTF-8 */
+    t->line_len -= n;
     if (echo_on(t)) t->out(t, "\b \b", 3);
 }
 
