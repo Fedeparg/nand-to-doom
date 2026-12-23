@@ -72,6 +72,8 @@ struct fileops {
     int (*ioctl)(struct file *f, u32 cmd, u32 arg);
     u32 (*poll)(struct file *f);                /* ready N2D_POLL* bits; NULL = always ready */
     int (*mmap)(struct file *f, u32 off, u32 len, u32 *phys);
+    /* Shared mapping of ordinary pages (instead of mmap): the array of n pages at off, each with its own count. */
+    int (*pages)(struct file *f, u32 off, u32 n, const u32 **pages);
     void (*release)(struct file *f);
     int seekable;
 };
@@ -141,6 +143,8 @@ int sys_ioctl_k(u32 fd, u32 cmd, u32 arg);
 int sys_pipe2_k(u32 ufds, u32 flags);
 int sys_poll_k(u32 ufds, u32 nfds, int timeout);
 int sys_fsync_k(u32 fd);
+int sys_shm_create_k(u32 bytes);                        /* shm.c */
+int sys_openpty_k(u32 ufds, u32 usize);                 /* pty.c */
 
 /* concrete file systems */
 struct super *ramfs_create(void);

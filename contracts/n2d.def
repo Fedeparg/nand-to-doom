@@ -171,6 +171,8 @@ SYS_fork       = 1024
 SYS_poll       = 1025
 SYS_sync       = 1026
 SYS_reboot     = 1027
+SYS_shm_create = 1028   # (bytes) -> descriptor of a zeroed shared memory object, for mmap(MAP_SHARED)
+SYS_openpty    = 1029   # (int fds[2] {master, terminal}, unsigned size[2] {cols,rows} or NULL)
 
 # ---- ioctls ----
 N2D_IOC_FB_GETMODE = 0x4601   # arg: unsigned[2] {width,height}
@@ -181,3 +183,7 @@ N2D_IOC_AUDIO_LEVEL   = 0x4102 # returns frames queued
 N2D_IOC_TTY_GETMODE = 0x5401   # returns flags
 N2D_IOC_TTY_SETMODE = 0x5402   # arg: flags (bit0 raw, bit1 no echo)
 N2D_IOC_TTY_GETSIZE = 0x5403   # arg: unsigned[2] {cols,rows}
+N2D_IOC_TTY_SETSIZE = 0x5404   # arg: unsigned[2] {cols,rows}; SIGWINCH to the terminal's processes
+N2D_IOC_TTY_CONTROL = 0x5405   # arg (the value): 1 = become the caller's controlling terminal, 0 = have none
+N2D_IOC_SENDFD = 0x4c01       # AF_LOCAL socket; arg: descriptor to pass
+N2D_IOC_RECVFD = 0x4c02       # AF_LOCAL socket; returns the oldest descriptor passed

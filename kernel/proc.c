@@ -242,7 +242,7 @@ int proc_fork(void)
     p->tf->x[R_A0] = 0;
     memcpy(p->sig, cur->sig, sizeof p->sig);
     p->sig_blocked = cur->sig_blocked;
-    p->has_tty = cur->has_tty;
+    p->tty = cur->tty;
     p->parent = cur;
     p->cwd = inode_ref(cur->cwd);
     str_copy(p->name, cur->name, sizeof p->name);

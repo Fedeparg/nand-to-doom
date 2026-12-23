@@ -59,9 +59,10 @@ Object files are standard ELF32 little-endian `EM_RISCV` with standard relocatio
   - `sigaction`/`sigprocmask`/`kill`/`sigreturn` with the simplified structures in `abi.h`; signals 1–31, Linux numbering.
   - `getdents64` returns `struct n2d_dirent` records.
   - Sockets: `AF_INET` with `SOCK_STREAM`/`SOCK_DGRAM`, `struct sockaddr_in` in network byte order.
+  - `shm_create(bytes)`, `openpty(fds, size)` and `AF_LOCAL` sockets (with descriptor passing) serve the window system; see `kernel/docs/VFS.md`.
   - `reboot(how)`: 0 = power off (test finisher OK), 1 = reset.
 - **Device files**: `/dev/console` (tty; `N2D_IOC_TTY_*`), `/dev/null`, `/dev/zero`, `/dev/random`, `/dev/fb0` (`mmap` + `N2D_IOC_FB_*`), `/dev/input` (`read` returns whole 4-byte event words as in MACHINE.md; honours `O_NONBLOCK` and `poll`), `/dev/audio` (`write` of s16 stereo frames, blocks when the FIFO is full; `N2D_IOC_AUDIO_*`), `/dev/disk0` (raw), `/dev/net` (network configuration and `wait`/`ping`/`resolve`/`static` commands; see `net/docs/N2NET.md`).
-- ioctl argument layouts, the `/dev/kstat` test hook, `getcwd`'s return value (length including the NUL) and signal/`EINTR` behaviour are specified in `kernel/docs/VFS.md`; libc and ports follow that document. There are no process groups in v1: `^C` signals every console process except pid 1.
+- ioctl argument layouts, the `/dev/kstat` test hook, `getcwd`'s return value (length including the NUL) and signal/`EINTR` behaviour are specified in `kernel/docs/VFS.md`; libc and ports follow that document. There are no process groups in v1: `^C` signals every process whose controlling terminal it was typed on, except pid 1 (`/dev/tty` opens that terminal).
 - The initrd archive is linked into the kernel image (the boot header has no initrd field).
 - New calls or ioctls (for instance what the window system needs for shared memory) are added by proposing a change to `contracts/n2d.def` + `abi.h`.
 

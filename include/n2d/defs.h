@@ -148,6 +148,8 @@
 #define SYS_poll 1025
 #define SYS_sync 1026
 #define SYS_reboot 1027
+#define SYS_shm_create 1028
+#define SYS_openpty 1029
 #define N2D_IOC_FB_GETMODE 0x4601
 #define N2D_IOC_FB_SETMODE 0x4602
 #define N2D_IOC_FB_PRESENT 0x4603
@@ -156,4 +158,8 @@
 #define N2D_IOC_TTY_GETMODE 0x5401
 #define N2D_IOC_TTY_SETMODE 0x5402
 #define N2D_IOC_TTY_GETSIZE 0x5403
+#define N2D_IOC_TTY_SETSIZE 0x5404
+#define N2D_IOC_TTY_CONTROL 0x5405
+#define N2D_IOC_SENDFD 0x4c01
+#define N2D_IOC_RECVFD 0x4c02
 #endif

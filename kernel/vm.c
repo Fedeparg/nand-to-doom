@@ -314,6 +314,37 @@ int vm_map(struct vm *vm, u32 start, u32 len, u32 prot, u32 flags, u32 phys)
     return 0;
 }
 
+int vm_map_pages(struct vm *vm, u32 start, const u32 *pages, u32 n, u32 prot)
+{
+    /* An empty shared area first; vm_map would fill it with fresh pages. */
+    struct area *a, **pp = &vm->areas;
+    u32 end = start + n * PAGE_SIZE, i;
+
+    KASSERT(!(start & PAGE_MASK) && n);
+    if (start < USER_BASE || end <= start || end > USER_TOP) return -N2D_EINVAL;
+    if (!vm_range_free(vm, start, end)) return -N2D_EEXIST;
+    a = kzalloc(sizeof *a);
+    if (!a) return -N2D_ENOMEM;
+    a->start = start;
+    a->end = end;
+    a->prot = (u16)prot;
+    a->flags = AREA_SHARED;
+    while (*pp && (*pp)->start < start) pp = &(*pp)->next;
+    a->next = *pp;
+    *pp = a;
+    for (i = 0; i < n; i++) {
+        u32 *pte = walk(vm, start + i * PAGE_SIZE, 1);
+        if (!pte) {
+            vm_unmap(vm, start, n * PAGE_SIZE);
+            return -N2D_ENOMEM;
+        }
+        page_ref(pages[i]);
+        *pte = PA_PTE(pages[i]) | leaf_flags(prot);
+    }
+    tlb_flush_all();
+    return 0;
+}
+
 int vm_unmap(struct vm *vm, u32 start, u32 len)
 {
     u32 end = start + len;

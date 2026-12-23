@@ -6,7 +6,7 @@ void sleep_interrupt(struct proc *p);
 
 #define UNBLOCKABLE (SIGBIT(N2D_SIGKILL) | SIGBIT(N2D_SIGSTOP))
 #define STOPSIGS (SIGBIT(N2D_SIGSTOP) | SIGBIT(N2D_SIGTSTP))
-#define DEFAULT_IGNORE (SIGBIT(N2D_SIGCHLD) | SIGBIT(N2D_SIGCONT))
+#define DEFAULT_IGNORE (SIGBIT(N2D_SIGCHLD) | SIGBIT(N2D_SIGCONT) | SIGBIT(N2D_SIGWINCH))
 
 /* What the handler finds on the user stack; restored by sigreturn. */
 struct sigframe {
@@ -68,11 +68,11 @@ int sig_kill(int pid, int sig)
     return found ? 0 : -N2D_ESRCH;
 }
 
-void sig_tty(int sig)
+void sig_tty(struct tty *t, int sig)
 {
     u32 i;
     for (i = 0; i < NPROC; i++)
-        if (procs[i].state != P_FREE && procs[i].has_tty && procs[i].pid != 1) sig_send(&procs[i], sig);
+        if (procs[i].state != P_FREE && procs[i].tty == t && procs[i].pid != 1) sig_send(&procs[i], sig);
 }
 
 /* A fault cannot be ignored or postponed: fall back to the default action. */
