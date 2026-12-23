@@ -471,6 +471,89 @@ static void t_commit_files(void)
     EQ(st, 0);
 }
 
+/* The same for what needs no new file: more names for an old one, and the
+ * table of a file's pages, which is large when one byte is written far out. */
+static u8 *take_everything(u32 *len)
+{
+    u8 *p;
+    *len = kstat("pages_available") * 4096;
+    while (IS_ERR(p = (u8 *)sys_mmap(0, *len, RW, ANON, -1, 0))) *len -= 4096;
+    return p;
+}
+
+static void commit_links(void)
+{
+    char file[128], name[128];
+    u32 len, i, before;
+    u8 *p = take_everything(&len);
+    int d, k;
+    before = kstat("pages_free");
+    for (d = 0; d < 100; d++) {
+        snprint(file, sizeof file, CM_NAME, d, 0);
+        for (k = 1; k < 100; k++) {
+            snprint(name, sizeof name, CM_NAME, d, k);
+            if (SC6(SYS_linkat, N2D_AT_FDCWD, file, N2D_AT_FDCWD, name, 0, 0) < 0) break;
+        }
+    }
+    CHECK((int)(before - kstat("pages_free")) < 16);    /* nothing was to be had */
+    for (i = 0; i < len; i += 4096) p[i] = 1;
+}
+
+static void t_commit_links(void)
+{
+    char name[128];
+    int d, i, st;
+    for (d = 0; d < 100; d++) {
+        snprint(name, sizeof name, "/tmp/cm%d", d);
+        EQ(sys_mkdir(name), 0);
+        snprint(name, sizeof name, CM_NAME, d, 0);
+        i = sys_open(name, N2D_O_CREAT);
+        CHECK(i >= 0);
+        sys_close(i);
+    }
+    st = in_child(commit_links);
+    for (d = 0; d < 100; d++) {
+        for (i = 0; i < 100; i++) {
+            snprint(name, sizeof name, CM_NAME, d, i);
+            if (sys_unlink(name) < 0) break;
+        }
+        snprint(name, sizeof name, "/tmp/cm%d", d);
+        sys_rmdir(name);
+    }
+    EQ(st, 0);
+}
+
+#define CM_FAR "/tmp/cm-far%d"
+static void commit_far(void)
+{
+    char name[32];
+    int fd[4], k;
+    u32 len, i;
+    u8 *p;
+    for (k = 0; k < 4; k++) {
+        snprint(name, sizeof name, CM_FAR, k);
+        fd[k] = sys_open(name, N2D_O_CREAT | N2D_O_RDWR);
+        CHECK(fd[k] >= 0);
+    }
+    p = take_everything(&len);
+    for (k = 0; k < 4; k++) {
+        sys_lseek(fd[k], 0x7ff00000, 0);
+        sys_write(fd[k], "x", 1);
+    }
+    for (i = 0; i < len; i += 4096) p[i] = 1;
+}
+
+static void t_commit_far(void)
+{
+    char name[32];
+    int st = in_child(commit_far), k;
+    for (k = 0; k < 4; k++) {
+        snprint(name, sizeof name, CM_FAR, k);
+        sys_unlink(name);
+    }
+    EQ(st, 0);
+}
+
 /* Page tables are memory too: one page in each of many 4 MiB regions. */
 static void t_commit_tables(void)
 {
@@ -2397,6 +2480,131 @@ static void t_pty(void)
     EQ(sys_read(p[0], b, 1), -N2D_EAGAIN);
 }
 
+/* Writers waiting for room must sleep. With two of them on one buffer, or one in
+ * each direction of a connection, each used to wake the other before sleeping
+ * again: for ever, inside the kernel, where no interrupt gets in. */
+static u32 state_of(int pid, u64 *cpu)
+{
+    struct n2d_procinfo p;
+    int i;
+    for (i = 0; SC2(SYS_procinfo, i, &p) == 0; i++)
+        if (p.pid == pid) {
+            *cpu = p.ticks;
+            return p.state;
+        }
+    fail(__LINE__, "no such process", pid);
+    return 0;
+}
+
+static void wait_asleep(int pid)
+{
+    u32 t = now_ms();
+    u64 cpu;
+    while (state_of(pid, &cpu) != N2D_PS_SLEEPING) {
+        CHECK(now_ms() - t < 3000);
+        msleep(1);
+    }
+}
+
+static void both_asleep(int a, int b)
+{
+    u32 t = now_ms(), hz = kstat("hz");
+    u64 a0, b0, a1, b1;
+    while (state_of(a, &a0) != N2D_PS_SLEEPING || state_of(b, &b0) != N2D_PS_SLEEPING) {
+        CHECK(now_ms() - t < 3000);
+        msleep(1);
+    }
+    msleep(50);
+    EQ(state_of(a, &a1), N2D_PS_SLEEPING);
+    EQ(state_of(b, &b1), N2D_PS_SLEEPING);
+    CHECK((a1 - a0) + (b1 - b0) < hz / 200);    /* 5 ms of the 50 would be far too much */
+}
+
+static void drain(int fd, u32 n)
+{
+    static u8 b[4096];
+    while (n) {
+        int r = sys_read(fd, b, min_u32(n, sizeof b));
+        CHECK(r > 0);
+        n -= (u32)r;
+    }
+}
+
+static void both_done(int a, int b)
+{
+    int st = -1;
+    EQ(sys_wait4(a, &st, 0), a);
+    EQ(st, 0);
+    EQ(sys_wait4(b, &st, 0), b);
+    EQ(st, 0);
+}
+
+static void t_writers_sleep(void)
+{
+    static u8 b[40000];
+    int p[2], a, c, l, s, w;
+
+    /* a pipe: the second writer finds room, and the first one waiting for it */
+    EQ(sys_pipe2(p, 0), 0);
+    a = sys_fork();
+    if (a == 0) {
+        EQ(sys_write(p[1], b, 20000), 20000);
+        sys_exit(0);
+    }
+    wait_asleep(a);
+    w = sys_fork();
+    if (w == 0) {
+        EQ(sys_read(p[0], b, 8000), 8000);
+        EQ(sys_write(p[1], b, 20000), 20000);
+        sys_exit(0);
+    }
+    both_asleep(a, w);
+    drain(p[0], 32000);
+    both_done(a, w);
+    sys_close(p[0]);
+    sys_close(p[1]);
+
+    /* a local connection: both sides write more than the other side's buffer holds */
+    l = local_to("writers", SYS_bind);
+    EQ(SC2(SYS_listen, l, 1), 0);
+    c = local_to("writers", SYS_connect);
+    s = SC3(SYS_accept, l, 0, 0);
+    CHECK(c >= 0 && s >= 0);
+    a = sys_fork();
+    if (a == 0) {
+        EQ(sys_write(c, b, sizeof b), sizeof b);
+        sys_exit(0);
+    }
+    w = sys_fork();
+    if (w == 0) {
+        EQ(sys_write(s, b, sizeof b), sizeof b);
+        sys_exit(0);
+    }
+    both_asleep(a, w);
+    drain(s, sizeof b);
+    drain(c, sizeof b);
+    both_done(a, w);
+    sys_close(l);
+    sys_close(c);
+    sys_close(s);
+
+    /* a terminal that nobody shows: two programs print to it */
+    EQ(sys_openpty(p, NULL), 0);
+    a = sys_fork();
+    if (a == 0) {
+        EQ(sys_write(p[1], b, 9000), 9000);
+        sys_exit(0);
+    }
+    w = sys_fork();
+    if (w == 0) {
+        EQ(sys_write(p[1], b, 9000), 9000);
+        sys_exit(0);
+    }
+    both_asleep(a, w);
+    drain(p[0], 18000);
+    both_done(a, w);
+}
+
 /* ---- runner ---- */
 
 struct test { const char *name; void (*fn)(void); };
@@ -2405,14 +2613,14 @@ static const struct test tests[] = {
     T(ids), T(uname), T(unknown_syscall), T(sockets_absent), T(syscall_regs),
     T(bss_data), T(brk), T(faults), T(misaligned), T(mmap), T(mmap_file), T(mmap_shared),
     T(stack_growth), T(cow), T(cow_parent_first), T(cow_kernel_write), T(overcommit),
-    T(commit_readonly), T(commit_pipes), T(commit_files), T(commit_datagrams), T(commit_tables), T(prot_none), T(stop_blocked), T(long_calls),
+    T(commit_readonly), T(commit_pipes), T(commit_files), T(commit_links), T(commit_far), T(commit_datagrams), T(commit_tables), T(prot_none), T(stop_blocked), T(long_calls),
     T(exit_status), T(wait), T(orphan), T(fork_storm), T(fork_exit_loop),
     T(exec_args), T(exec_errors), T(exec_mutated), T(shebang), T(exec_fds), T(exec_storm),
     T(file_io), T(big_file), T(open_errors), T(dirs), T(getdents), T(unlink_open), T(rename), T(link), T(attr), T(statfs), T(procinfo), T(fds), T(dev),
     T(disk), T(fb), T(audio), T(mnt), T(hostile),
     T(pipe), T(pipe_big), T(pipe_atomic), T(nonblock), T(poll),
     T(signal), T(signal_mask), T(signal_stack), T(kill_child), T(eintr), T(signal_regs), T(signal_fault), T(stop_cont), T(sigchld),
-    T(shm), T(local), T(pty),
+    T(shm), T(local), T(pty), T(writers_sleep),
     T(time), T(sleep_order), T(preempt),
     T(bad_pointers), T(partial_pointers), T(fuzz), T(mix)
 };

@@ -216,7 +216,9 @@ static int grow_table(struct rnode *f, u32 need)
     u8 **t;
     if (need <= f->npage) return 0;
     while (cap < need) cap *= 2;
-    t = kzalloc(cap * (u32)sizeof *t);
+    /* Megabytes for a byte written far out: like the pages themselves, never
+     * from memory that processes were promised. */
+    t = vm_available() > cap * (u32)sizeof *t / PAGE_SIZE ? kzalloc(cap * (u32)sizeof *t) : NULL;
     if (!t) return -N2D_ENOSPC;
     if (f->npage) memcpy(t, f->page, f->npage * (u32)sizeof *t);
     kfree(f->page);
@@ -269,7 +271,8 @@ static int ram_truncate(struct inode *ip, u32 size)
 static int ram_link(struct inode *dir, const char *name, u32 len, struct inode *target)
 {
     struct rnode *n = target->priv;
-    int r = add_entry(dir->priv, name, len, n);
+    /* A name is memory, as in ram_create. */
+    int r = vm_available() ? add_entry(dir->priv, name, len, n) : -N2D_ENOSPC;
     if (r < 0) return r;
     n->nlink++;
     sync_inode(target);
