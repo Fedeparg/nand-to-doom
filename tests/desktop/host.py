@@ -1016,6 +1016,32 @@ os.rename(sys.argv[1] + "~", sys.argv[1])
 
 
 @desktop()
+def paste_stays_a_paste(d, tmp):
+    """Text of the clipboard cannot end the marks around it and go on as if it were typed."""
+    open(tmp + "/log.py", "w").write("""
+import os, sys, tty
+tty.setraw(0)
+os.write(1, b"\\033[?2004hready")
+got = b""
+while not got.endswith(b"q"):
+    got += os.read(0, 1000)
+open(sys.argv[1] + "~", "wb").write(got)
+os.rename(sys.argv[1] + "~", sys.argv[1])
+""")
+    c = Client(d)
+    c.send(c.CLIP_SET, payload=b"one\n\033[201~evil\n")
+    d.dump()
+    d.ctl("run", "terminal", "python3", tmp + "/log.py", tmp + "/got")
+    d.see("line", "ready")
+    d.key("ctrl+shift+v")
+    d.dump()
+    d.type("q")
+    wait_for(lambda: os.path.exists(tmp + "/got"), "what was pasted")
+    got = open(tmp + "/got", "rb").read()
+    equal(got, b"\033[200~one\r[201~evil\r\033[201~q", "what the program got")
+
+
+@desktop()
 def nonsense_windows(d, tmp):
     """Sizes and places that no window has; the sanitizer watches the sums"""
     big = 2 ** 31 - 1

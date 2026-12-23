@@ -240,7 +240,10 @@ static void paste(struct widget *w, const char *s, int len)
     int i;
     (void)w;
     if (vt->paste_marks) text_add(&out, "\033[200~", 6);
-    for (i = 0; i < len; i++) text_add(&out, s[i] == '\n' ? "\r" : &s[i], 1);
+    for (i = 0; i < len; i++) {
+        if (vt->paste_marks && s[i] == '\033') continue;    /* it could be the mark of the end */
+        text_add(&out, s[i] == '\n' ? "\r" : &s[i], 1);
+    }
     if (vt->paste_marks) text_add(&out, "\033[201~", 6);
     flush_out();
 }
