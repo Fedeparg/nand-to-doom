@@ -2,8 +2,11 @@ import "../defs.nhdl";
 
 // Privileged state: CSRs, the current mode, trap entry and return, interrupt selection.
 //
-// At most one of `commit`, `trap`, `mret` and `sret` is 1 in a cycle. `retire` is 1 in the single cycle in
-// which an instruction retires (together with `commit`, `mret` and `sret`, never with `trap`).
+// At most one of `commit`, `trap`, `mret`, `sret` and `idle` is 1 in a cycle. With `commit`, `mret` and `sret` an
+// instruction retires, and mtime advances.
+//
+// mcycle and minstret both count retired instructions, that is mtime without the ticks spent idle. So they are
+// not counters here: each is kept as its distance from mtime, which changes only while idle and when written.
 
 const SSI: nat = 1;
 const MSI: nat = 3;
@@ -37,7 +40,7 @@ module CsrFile(
   out trap_pc: bits<32>, out trap_priv: bits<2>,
   in mret: bit, in sret: bit, out mepc_out: bits<32>, out sepc_out: bits<32>,
 
-  in retire: bit, in mtime: bits<64>,
+  in idle: bit, in mtime: bits<64>,
   in msip: bit, in mtip: bit, in meip: bit, in seip: bit,
   out wake: bit,                                   // mip & mie != 0
   out irq: bit, out irq_cause: bits<32>,           // interrupt to take before the next instruction
@@ -69,8 +72,8 @@ module CsrFile(
   reg satp_mode: bit = 0;
   reg satp_ppn: bits<22> = 0;
   reg stimecmp: bits<64> = 0;
-  reg mcycle: bits<64> = 0;
-  reg minstret: bits<64> = 0;
+  reg cycle_behind: bits<64> = 0;
+  reg instret_behind: bits<64> = 0;
 
   // ---- interrupts ----
   let stip = if stce { mtime >= stimecmp } else { sw_stip };
@@ -89,6 +92,12 @@ module CsrFile(
     else if set[SEI] { 0x8000_0009 }
     else if set[SSI] { 0x8000_0001 }
     else { 0x8000_0005 };
+
+  // ---- counters ----
+  let minstret = mtime - instret_behind;           // for observers
+  let counter = if addr[11:10] == 0b11 || addr[11:8] == 0xb { mtime } else { 0u64 };
+  let cycles = counter - cycle_behind;
+  let instructions = counter - instret_behind;
 
   // ---- reads and legality ----
   wire exists: bit;
@@ -124,12 +133,12 @@ module CsrFile(
       0x342 => { rdata = mcause; }
       0x343 => { rdata = mtval; }
       0x344 => { rdata = mip; }
-      0xb00 => { rdata = mcycle[31:0]; }
-      0xb80 => { rdata = mcycle[63:32]; }
-      0xb02 => { rdata = minstret[31:0]; }
-      0xb82 => { rdata = minstret[63:32]; }
+      0xb00 => { rdata = cycles[31:0]; }
+      0xb80 => { rdata = cycles[63:32]; }
+      0xb02 => { rdata = instructions[31:0]; }
+      0xb82 => { rdata = instructions[63:32]; }
       0xc00 | 0xc01 | 0xc02 | 0xc80 | 0xc81 | 0xc82 => {
-        let v = match addr[1:0] { 0 => mcycle, 1 => mtime, _ => minstret };
+        let v = match addr[1:0] { 0 => cycles, 1 => counter, _ => instructions };
         rdata = if addr[7] { v[63:32] } else { v[31:0] };
         permitted = (prv == PRV_M || mcounteren[addr[1:0]]) && (prv != PRV_U || scounteren[addr[1:0]]);
       }
@@ -156,7 +165,7 @@ module CsrFile(
 
   // ---- writes ----
   logic {
-    if retire { mcycle <- mcycle + 1; minstret <- minstret + 1; }
+    if idle { cycle_behind <- cycle_behind + 1; instret_behind <- instret_behind + 1; }
 
     if trap {
       prv <- trap_priv;
@@ -232,10 +241,10 @@ module CsrFile(
           if !stce { sw_stip <- wdata[STI]; }
         }
         // A counter write replaces the increment of the writing instruction.
-        0xb00 => { mcycle <- mcycle[63:32] ++ wdata; }
-        0xb80 => { mcycle <- wdata ++ mcycle[31:0]; }
-        0xb02 => { minstret <- minstret[63:32] ++ wdata; }
-        0xb82 => { minstret <- wdata ++ minstret[31:0]; }
+        0xb00 => { cycle_behind <- counter + 1 - (cycles[63:32] ++ wdata); }
+        0xb80 => { cycle_behind <- counter + 1 - (wdata ++ cycles[31:0]); }
+        0xb02 => { instret_behind <- counter + 1 - (instructions[63:32] ++ wdata); }
+        0xb82 => { instret_behind <- counter + 1 - (wdata ++ instructions[31:0]); }
         _ => {}                                    // hardwired
       }
     }
