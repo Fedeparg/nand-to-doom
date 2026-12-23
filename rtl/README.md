@@ -10,6 +10,7 @@ core/decode alu muldiv csr mmu
 soc/                  memory (RAM, ROM, caches) clint plic uart sysregs (finisher, SYSINFO) blk fbctl audio input net fifo
 tests/                bare-metal programs; tests/torture: random programs for lock-step comparison;
                       tests/long: kernel suite and Doom, in several bounded runs
+design/               prototypes and the cycle model behind docs/design/chip-write-buffer.md; not part of the chip
 ```
 
 ## Core

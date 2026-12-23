@@ -27,7 +27,7 @@ Each number below is marked with its source.
 
 - **[chip]** measured with `n2d-chip --stats`, runs of a few seconds. The machine was busy: speeds vary by ±10 %, cycle counts do not.
 - **[model]** a trace-driven model: the emulator runs the real system, and a C program adds up the cost of every retired
-  instruction from the tables below, with the chip's own TLBs and caches simulated. It is a scratch tool and is not in the repository.
+  instruction from the tables below, with the chip's own TLBs and caches simulated: `rtl/design/cpi-model.c`.
   It agrees with the circuit:
 
   | first instructions of the demo image's boot | circuit | model |
@@ -35,7 +35,7 @@ Each number below is marked with its source.
   | latency 0, 4,697,037 instructions | 6,665,798 cycles without idle time | 6,665,635 |
   | latency 10, 2,815,695 instructions | 6,000,000 cycles | 6,000,759 (305 instructions more) |
 
-- **[scratch]** measured on modified copies of `rtl/` outside the repository, selected with `N2D_RTL`.
+- **[scratch]** measured on modified copies of `rtl/`: the patches in `rtl/design`, whose README says how to use them.
 - **[RTL]** read from the state machines.
 
 Two windows are used. *Boot*: ROM, disk, kernel and shell prompt, 4.70 M instructions. *Doom*: 12 M instructions of
