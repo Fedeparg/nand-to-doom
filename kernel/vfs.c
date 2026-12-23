@@ -74,11 +74,16 @@ static int is_dev(const struct inode *ip)
 struct inode *vfs_root(void) { return root ? inode_ref(root) : NULL; }
 
 /* Remember where a directory was found, so ".." and getcwd need no help from
- * the file system. */
+ * the file system. A damaged one may show a directory below itself: refused,
+ * because walks up the parents must end. */
 static int dir_attach(struct inode *ip, struct inode *dir, const char *name, u32 len)
 {
     char *n;
+    struct inode *a;
     if (ip->parent == dir && str_len(ip->name) == len && !memcmp(ip->name, name, len)) return 0;
+    if (ip->parent != dir)
+        for (a = dir; a; a = a->parent)
+            if (a == ip) return -N2D_EIO;
     n = kmalloc(len + 1);
     if (!n) return -N2D_ENOMEM;
     memcpy(n, name, len);

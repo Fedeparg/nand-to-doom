@@ -128,7 +128,6 @@ fn run<S: Sim>(sim: S, o: &Options, image: &str, profile: impl Fn(&S) -> String)
         g.load(rom.as_deref(), bytes.as_deref(), disk.clone()).unwrap_or_else(|e| die(e));
         g
     };
-    let script = if o.lockstep { fresh().settle(script) } else { script };
     if o.lockstep {
         let mut g = fresh();
         g.schedule(&script);
