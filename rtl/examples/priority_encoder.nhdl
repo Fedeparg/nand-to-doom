@@ -1,0 +1,12 @@
+// Lowest set bit of a request vector.
+
+module PriorityEncoder<N: nat = 8>(in req: bits<N>, out index: bits<clog2(N)>, out found: bit) {
+  logic {
+    var idx: bits<clog2(N)> = 0;
+    for i in 0..N {
+      if req[N - 1 - i] { idx = N - 1 - i; }     // lowest set bit wins: it is assigned last
+    }
+    index = idx;
+    found = any(req);
+  }
+}

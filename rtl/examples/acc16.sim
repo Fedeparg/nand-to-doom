@@ -1,0 +1,5 @@
+# Runs the demo program on one core. Usage: nhdl bench|sim|equiv acc16.nhdl --top Acc16 --script acc16.sim
+load ram.words acc16_demo.hex
+reset
+step 1000
+expect halted 0

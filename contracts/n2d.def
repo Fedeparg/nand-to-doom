@@ -180,4 +180,4 @@ N2D_IOC_AUDIO_SETRATE = 0x4101 # arg: unsigned rate
 N2D_IOC_AUDIO_LEVEL   = 0x4102 # returns frames queued
 N2D_IOC_TTY_GETMODE = 0x5401   # returns flags
 N2D_IOC_TTY_SETMODE = 0x5402   # arg: flags (bit0 raw, bit1 no echo)
-N2D_IOC_TTY_GETSIZE = 0x5403   # arg: unsigned short[2] {rows,cols}
+N2D_IOC_TTY_GETSIZE = 0x5403   # arg: unsigned[2] {cols,rows}
