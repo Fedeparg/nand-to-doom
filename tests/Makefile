@@ -20,6 +20,7 @@ e2e:
 
 test: check e2e
 	$(if $(wildcard $(ROOT)/tests/riscv-tests/run),$(ROOT)/tests/riscv-tests/run)
+	$(MAKE) -C $(ROOT)/tests/emu-diff test
 ifeq ($(KERNEL_DONE),)
 	$(if $(wildcard $(ROOT)/tests/kernel/run.py),$(MAKE) -C $(ROOT)/kernel check EMU=$(EMU))
 endif
