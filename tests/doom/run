@@ -25,7 +25,8 @@ REF = f"{ROOT}/build/host/ports/doom/doom-ref"
 DOOM = f"{T}/ports/doom/doom"
 EMU = os.environ.get("N2D_EMU") or f"{ROOT}/target/release/n2d-emu"
 WADNAME = "usr/share/doom/freedoom1.wad"
-HZ = 50_000_000
+with open(f"{ROOT}/contracts/n2d.def") as f:
+    HZ = int(re.search(r"^N2D_TIMEBASE_HZ_DEFAULT\s*=\s*(\d+)", f.read(), re.M)[1])
 failures = []
 
 

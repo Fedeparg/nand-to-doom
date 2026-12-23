@@ -3,7 +3,7 @@ import "audio.nhdl";
 
 // Framebuffer control. `present` pulses when a frame is complete. A vblank becomes pending whenever mtime
 // reaches a multiple of TIMEBASE_HZ / 60.
-module FbCtl<TIMEBASE_HZ: nat = 50000000>(
+module FbCtl<TIMEBASE_HZ: nat = 100000000>(
   port regs: flip RegPort<12>, in tick: bit, out irq: bit,
   out reg present: bit = 0, out cols: bits<32>, out rows: bits<32>,
 ) {
