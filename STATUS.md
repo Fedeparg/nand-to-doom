@@ -35,7 +35,7 @@ Updated by the orchestrator at every merge. A new session must be able to contin
 ## In progress
 As of 2026-12-23 ~11:15, after the VM reboot (10 cores; three heavy slots). Agents work on branches `worktree-agent-<id>` (pushed at the stop); resume with SendMessage to the id.
 - **integration** `ac0ce87a3dd511d63` (Opus medium): gates at ncc -O2 on the merged tree, convert desktop, flip default to `TOOLCHAIN=n2d`, desktop into the image (console boot stays default).
-- **optimiser follow-up** `a537c816eb4c95750` (Opus high): re-validating compile-time work (-O2 ncc1 self-compile 15.6 → 9.7 s at 100 MIPS), inlining limit, long-branch fix. Do not merge before its suites pass.
+- optimiser follow-up `a537c816eb4c95750`: merged (ncc1 compiles itself at -O2 in 9.7 s at 100 MIPS; c-torture 1593/0 and Csmith 0 failures per level, team-reported, partly from before the two review fixes with an assembly diff as the bridge).
 - chip follow-up `a533f54befb2ec7e1`: done and merged. Left: repeat `rtl/tests/long kernel 1200` (about 5 runs, delete `build/rtl/long` first) with the current kernel/ROM — the 62/62 lock-step run (4.2 G records) covers the kernel from before the kernel review; write buffer for CPI.
 - **suites table + CI** `a093b5bcaa792e32b` (Sonnet): merged once; completing runs (fs-long, libc-math, kernel, doom, e2e, emu-web, chip-kernel, desktop), kernel `tty` ^C timeout at -O0.
 - **self-hosting** `a28fe67c36b07297f` (Opus high), branch `selfhost` (worktree `.claude/worktrees/selfhost`); step 1 done at `614d331` (system built entirely by ncc compiles and runs programs inside itself: `tests/selfhost/run gen0 hello`); fixed point reached at `91db8bf` (team-reported: gen0 == gen1 == gen2, 160 files, 7,657,152 bytes, 42.3 G instructions per generation at -O2); re-running on merged main before the final report: `mk/world.mk`, toolchain in the image, generations and fixed point (`tests/selfhost`, `docs/SELFHOST.md`).
@@ -58,6 +58,7 @@ The 5-hour usage window was exhausted at ~02:00 on 2026-12-23 with 12 agents in 
 - GNU gcc/as/ld (Docker) build the kernel, ROM, `user/mini` and librt. `kernel/compat/std{int,def}.h` until libc headers land.
 
 ## Known problems
+- **Kernel fuzz hangs** (open): `fuzz 1 10` and `fuzz 100 10` hang in QEMU, also with a GCC-built kernel, so `make -C kernel check` can time out; seen by three agents; suspected in the new shm/pty/AF_LOCAL code, unproven. Assigned to the kernel isolation reviewer.
 - fs/net/shell review (in progress): rm/cp/mv data-loss bugs and a hostile-image rename hang are fixed on main. Proven but not yet fixed on main: TCP ACK war and blind ACK acceptance, SYN backlog exhaustion; sh `a=1 b=$a`, quotes in `${x+...}`, EXIT trap in subshell; make `FORCE:` targets and `-e`; fsck calls an image with an impossible journal block clean.
 - Compiler review (in progress) found two silent miscompiles at -O1/-O2 that c-torture and Csmith missed (fixed on main, `cc/tests/regress/rv-escape-phi.c`, `rv-param-narrow.c`); anything built with ncc -O1/-O2 before that must be rebuilt, and more may exist until the review ends.
 - Doom in a real (headed) browser untested: first Esc probably releases pointer lock before reaching the game; nobody has listened to the audio/music.
