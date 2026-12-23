@@ -375,8 +375,8 @@ static void layout_member(struct type *t, struct member *m, uint64_t *bits, int 
     uint32_t align = type_align(m->type), size = type_size(m->type);
     uint64_t pos;
 
-    if (packed)
-        align = 1;
+    if (packed && !(pack && m->is_bf))  /* GCC: under #pragma pack a packed bit-field still gives */
+        align = 1;                      /* the record the alignment of its type, up to the pragma's */
     if (pack && align > pack)
         align = pack;
     if (pack && align_attr > pack)
@@ -418,7 +418,7 @@ static void layout_member(struct type *t, struct member *m, uint64_t *bits, int 
         }
         m->bitoff = (uint8_t)(pos - (uint64_t)m->off * 8);
         pos += w;
-        if (align > r->align)
+        if (m->name && align > r->align)        /* one without a name only takes space */
             r->align = align;
     } else {
         pos = t->kind == TY_UNION ? 0 : round_up64(*bits, 8);
