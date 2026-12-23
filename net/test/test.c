@@ -2790,7 +2790,7 @@ static void bench(unsigned seeds)
 static void random_mode(uint64_t seed, unsigned count)
 {
     struct sim r;
-    unsigned i;
+    unsigned i, no_memory;
     test_name = "random";
     sim_init(&r, seed, NULL);
     for (i = 0; i < count; i++) {
@@ -2815,7 +2815,10 @@ static void random_mode(uint64_t seed, unsigned count)
         c.tcp_delack_ms = rnd(&r) % 200;
         ab = rnd(&r) % 300000;
         ba = rnd(&r) % 300000;
-        if (!transfer(sub, &l, &c, ab, ba, rnd(&r) % 4 ? 0 : 20, NULL)) {
+        no_memory = rnd(&r) % 4 ? 0 : 20;
+        /* a segment in 31 pieces needs 33 blocks: at 2 % for each, half of them would be lost for that alone */
+        if (l.mtu == 68 && no_memory) no_memory = 1;
+        if (!transfer(sub, &l, &c, ab, ba, no_memory, NULL)) {
             /* seven SYNs in a row, or thirteen copies of a segment, can get lost: not at these rates twice */
             printf("not ok random: case %u of seed %lu (loss %u reorder %u kbps %u mtu %u)\n", i, (unsigned long)seed,
                    l.loss, l.reorder, l.kbps, l.mtu);
