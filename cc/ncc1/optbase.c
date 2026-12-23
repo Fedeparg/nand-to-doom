@@ -307,7 +307,7 @@ void pass_bases(struct ir_func *f)
 
     fn = f;
     make_preheaders(f);
-    pass_frequencies(f);
+    estimate_frequencies();
     find_defs(f, &du);
     access_off = ir_access_offsets(f, &tmpmem);
     by_hash = NEWN(&tmpmem, struct base *, 64);

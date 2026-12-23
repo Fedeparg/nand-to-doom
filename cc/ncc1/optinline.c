@@ -208,6 +208,12 @@ int inline_calls(struct ir_func *f)
 
     if (f->calls_setjmp)
         return 0;
+    for (b = f->blocks; b && n == 0; b = b->next)       /* is there anything to do? */
+        for (i = b->first; i; i = i->next)
+            n += i->op == IR_CALL && i->sym && i->sym->fn && i->sym->fn != f && i->sym->optimised;
+    if (n == 0)
+        return 0;
+    n = 0;
     pass_frequencies(f);
     for (b = f->blocks; b; b = next) {
         next = b->next;

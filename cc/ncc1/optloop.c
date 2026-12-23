@@ -254,7 +254,7 @@ void pass_licm(struct ir_func *f)
         opt_did |= DID_LOOPS;
     if (!cfg.loops || cfg.irreducible)
         return;
-    pass_frequencies(f);
+    estimate_frequencies();
     find_defs(f, &du);
     mem_analyse(f, &du);
     seen = NEWN(&tmpmem, int, f->nvregs + 1);
@@ -759,7 +759,7 @@ void pass_ivs(struct ir_func *f)
     cfg_analyse(f);
     if (!cfg.loops || cfg.irreducible)
         return;
-    pass_frequencies(f);
+    estimate_frequencies();
     find_defs(f, &du);
     mem_analyse(f, &du);
     seen = NEWN(&tmpmem, int, f->nvregs + 1);

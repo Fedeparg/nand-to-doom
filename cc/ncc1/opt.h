@@ -40,6 +40,7 @@ void retarget(struct block *b, struct block *from, struct block *to);
 int phi_index(const struct ins *phi, const struct block *pred);
 void phi_add(struct ins *phi, struct block *pred, int v);
 void pass_frequencies(struct ir_func *f);
+void estimate_frequencies(void);         /* the same, right after cfg_analyse() */
 void pass_cfg(struct ir_func *f);
 void pass_rotate(struct ir_func *f);
 
