@@ -430,7 +430,8 @@ int n2_checkpoint(struct n2fs *fs)
     return 0;
 }
 
-/* Try to accept the transaction at log_head. 1 = accepted, 0 = end of log. */
+/* Try to accept the transaction at log_head. 1 = accepted, 0 = end of log. An
+ * intact descriptor with impossible contents is damage, not a power cut: -EIO. */
 static int scan_one(struct n2fs *fs)
 {
     uint32_t head = fs->log_head, room = fs->log_cap - fs->log_head;
@@ -452,7 +453,7 @@ static int scan_one(struct n2fs *fs)
         else if (di == 0) {
             n = get32(p + 4);
             if (n == 0 || n >= room || n + descriptors(n) > room)
-                return 0;
+                return -N2D_EIO;
             d = descriptors(n);
         } else if (get32(p + 4) != n) {
             ok = 0;
@@ -460,10 +461,8 @@ static int scan_one(struct n2fs *fs)
         for (k = 0; ok && k < DESC_ENTRIES && di * DESC_ENTRIES + k < n; k++) {
             i = di * DESC_ENTRIES + k;
             blk = get32(p + 32 + 8 * k);
-            if (blk < fs->g.bbm_start || blk >= fs->g.total - 1) {
-                ok = 0;
-                break;
-            }
+            if (blk < fs->g.bbm_start || blk >= fs->g.total - 1)
+                return -N2D_EIO;
             r = n2_dev_read(fs, fs->g.j_start + 1 + head + d + i, fs->scratch);
             if (r)
                 return r;

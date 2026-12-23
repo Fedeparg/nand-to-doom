@@ -4,7 +4,7 @@
  * reference model is cloned after every atomic step. Then, for EVERY prefix of
  * the write log, and for random subsets of the writes issued after the last
  * flush (dropped, reordered and torn writes; a block is 8 independent sectors):
- *   1. fsck must find nothing wrong;
+ *   1. fsck must find nothing wrong, nor must icheck, which was written apart from it;
  *   2. mount must succeed, and the recovered metadata must be exactly the
  *      model state after some step k, last sync <= k <= step in progress;
  *   3. every byte of every file must come from that same file, from version k
@@ -15,6 +15,7 @@
  * test_crash [-s seed] [-r runs] [-n ops] [-p profile] [-t seconds] [-v variants per cut] */
 #include <time.h>
 #include "driver.h"
+#include "icheck.h"
 
 static const struct profile profiles[] = {
     /* name    sectors inodes jrnl cache nodes write offset   sync fill */
@@ -226,11 +227,14 @@ static void verify(struct ramdev *d, int lo, int hi, int deep, struct rng *g)
     const char *err;
     size_t mark = d->nundo, i, j;
     int64_t stamp;
+    char why[200];
     int k, r;
 
     r = check_image(d, 0, &res);
     if (r)
         DIE("fsck reports %d problems after the cut", r);
+    if (icheck(d->mem, d->sectors, why, sizeof why))
+        DIE("icheck after the cut: %s", why);
     ram_port(d, &port);
     d->nlog = 0;
     d->recording = deep;
@@ -258,6 +262,8 @@ static void verify(struct ramdev *d, int lo, int hi, int deep, struct rng *g)
         r = check_image(d, 0, &res);
         if (r || res.journal_txns || res.orphans)
             DIE("after recovery: %d problems, %u transactions, %u orphans", r, res.journal_txns, res.orphans);
+        if (icheck(d->mem, d->sectors, why, sizeof why))
+            DIE("icheck after recovery: %s", why);
     }
     ram_undo(d, mark);
     if (deep) {

@@ -1,13 +1,15 @@
 /* Corrupted images: check, mount and use them. Built with ASan + UBSan.
  * Requirements: no crash, no endless loop (alarm), no access outside the
  * device (the RAM device aborts); and if fsck calls a mutated image clean, then
- * using it must never report an I/O error and must leave it clean.
+ * using it must never report an I/O error and must leave it clean. fsck must find
+ * something wrong wherever icheck, written apart from it, does.
  * test_fuzz [-s seed] [-n images] [-t seconds] */
 #define _POSIX_C_SOURCE 200809L
 #include <time.h>
 #include <unistd.h>
 #include "../n2fs_int.h"
 #include "driver.h"
+#include "icheck.h"
 
 static const struct profile profiles[] = {
     { "a", 3000, 64,  68, 0, 30, 60000, 6000000, 3, 0 },
@@ -220,6 +222,7 @@ int main(int argc, char **argv)
     struct n2fs_mount_opts mo;
     struct n2fs *fs;
     const struct profile *p;
+    char why[200];
     int r, a;
 
     for (a = 1; a + 1 < argc; a += 2) {
@@ -264,6 +267,8 @@ int main(int argc, char **argv)
         else
             ncheck_clean++;
         CHECK_EQ(w.dev.allocs, 0);
+        if (!r && icheck(w.dev.mem, port.sectors, why, sizeof why))
+            DIE("fsck calls it clean, icheck does not: %s", why);
         a = port.sectors == w.dev.sectors;
         ram_port(&w.dev, &port);
         if (a) {
