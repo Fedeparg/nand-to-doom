@@ -102,7 +102,8 @@ fn main() {
         }
     }
     let Some(image) = o.image.clone() else { die(USAGE) };
-    o.config.trace = o.lockstep || o.trace.is_some();
+    // With --equiv the retirement port is compared too, and checkpoints of lock-step runs fit.
+    o.config.trace = o.lockstep || o.trace.is_some() || o.equiv;
     let design = compile_machine(o.config).unwrap_or_else(|e| die(e));
     let code = if o.equiv {
         equivalent(design, &o, &image)
