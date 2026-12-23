@@ -1,11 +1,28 @@
-# Review of `fs/`, `net/`, `user/` (WIP)
+# Review of `fs/`, `net/`, `user/` (interim)
 
-STATUS: reading only, at `a19c255`. **Nothing below has been run or proven yet**; no test written, no code changed.
-Read: all of `fs/*.c`, `fs/tests/{test_crash,test_fuzz,testlib}.c`, the glue files, `kernel/vfs.c`, all of `net/*.c`,
-`net/test/fuzz.c`, `user/sh` (not `edit.c`), `user/lib/{util,fsutil,glob}.c`, `rm`, `cp`, `mv`.
-Not read: `user/make/make.c`, the other utilities, `regex.c`, `edit.c`, `net/test/{sim,test,tap}.c`.
+## Fixed on this branch, each with a test that failed before
+| Sev. | Finding | Test |
+|---|---|---|
+| HIGH, data loss | `rm -r ../`, `./`, `dir/../` removed the contents (11 below); `//` was refused only as `/` | tools/rm-dots; target rm-root (only run after the fix) |
+| HIGH | `cp -r . sub` copied its own output until the path was too long (12) | tools/cp-into-itself |
+| MEDIUM | `cp -r d f` with a file `f` reported success and copied nothing | tools/cp-dir-onto-file |
+| MEDIUM | `cp -r a/b/ t`, `mv a/b/ t` failed, `cp -r .. t` went to `t/..` (13) | tools/trailing-slashes |
+| HIGH, hostile image | directory entry pointing to an ancestor: a rename below it never returned (1) | kernel n2d-fs-hostile |
 
-## Suspected findings (each needs a failing test first)
+## Proven, fix written and tried but not on this branch yet
+- net 7, 8 and 9: each has a failing simulator test that passes with the fix.
+- sh 14; `"${@}"` and `~` after `:` of 15; and, found by comparing with dash: `a=1 b=$a` leaves `b` empty (all assignments are
+  expanded before any is made), quotes inside `${x+"$x" c}` and `"${y:-"in"}"` end in the wrong place.
+- make, found by comparing with GNU make: a target with neither prerequisites nor recipe (`FORCE:`, `header.h:`) is "No rule to
+  make target"; `-e` has no effect.
+
+## Open, small
+- An intact journal transaction that names a block outside the file system: fsck calls the image clean, and mount drops it and all
+  that follow without a word. Found by an independent checker (written from FS.md, not on this branch yet); only a crafted image does this.
+- Not implemented: `umask`, `getopts`, `readonly` in sh; `.DELETE_ON_ERROR` and several `::` rules for one target in make (only the
+  last recipe runs, silently).
+
+## Findings from reading (unproven unless listed above)
 
 ### fs / VFS
 1. HIGH, hostile image: a directory entry that points to an ancestor makes `dir_attach` (`kernel/vfs.c`) build a cycle of
