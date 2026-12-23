@@ -41,6 +41,7 @@ test: check
 	./run-selfhost
 	NCC_TOOLCHAIN=n2d ./run-selfhost
 	NCC1_FLAGS=-O2 NCC_TOOLCHAIN=n2d ./run-selfhost
+	./run-gen --validate 60
 
 clean:
 	rm -rf $(TOP)/build/cctest $(FPTEST)

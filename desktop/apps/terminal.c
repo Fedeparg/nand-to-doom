@@ -19,6 +19,7 @@
 #define CH 16
 #define PAD 4
 #define HISTORY 2000
+#define OUT_MAX 65536                   /* answers to a program that does not read them */
 
 #define BG RGB(0x16, 0x1b, 0x21)
 #define FG RGB(0xdc, 0xdf, 0xe2)
@@ -203,7 +204,7 @@ static void master_ready(int fd, int revents, void *data)
         total += (int)n;
     }
     if (vt->reply.len) {
-        text_add(&out, vt->reply.s, vt->reply.len);
+        if (out.len < OUT_MAX) text_add(&out, vt->reply.s, vt->reply.len);
         vt->reply.len = 0;
         flush_out();
     }
@@ -239,7 +240,10 @@ static void paste(struct widget *w, const char *s, int len)
     int i;
     (void)w;
     if (vt->paste_marks) text_add(&out, "\033[200~", 6);
-    for (i = 0; i < len; i++) text_add(&out, s[i] == '\n' ? "\r" : &s[i], 1);
+    for (i = 0; i < len; i++) {
+        if (vt->paste_marks && s[i] == '\033') continue;    /* it could be the mark of the end */
+        text_add(&out, s[i] == '\n' ? "\r" : &s[i], 1);
+    }
     if (vt->paste_marks) text_add(&out, "\033[201~", 6);
     flush_out();
 }

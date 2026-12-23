@@ -865,7 +865,16 @@ static int gen_compare(struct node *n)
     }
 }
 
+static void gen_cond1(struct node *n, struct block *t, struct block *f);
+
 static void gen_cond(struct node *n, struct block *t, struct block *f)
+{
+    nest_in(n->loc);
+    gen_cond1(n, t, f);
+    nest_out();
+}
+
+static void gen_cond1(struct node *n, struct block *t, struct block *f)
 {
     struct block *mid;
 
@@ -1011,6 +1020,7 @@ static int gen_expr(struct node *n)
     loc_t save = cur_loc;
 
     cur_loc = n->loc;
+    nest_in(cur_loc);
     switch (n->op) {
     case N_NUM:
         v = gen_const(itype(n->type), n->val);
@@ -1107,6 +1117,7 @@ static int gen_expr(struct node *n)
         v = -1;
         break;
     }
+    nest_out();
     cur_loc = save;
     return v;
 }

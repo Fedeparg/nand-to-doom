@@ -25,7 +25,8 @@ does not read its messages loses the connection once too much is waiting, one th
 A window's buffer is `shm_create` memory of width x height 32-bit pixels, 0x00RRGGBB, without gaps.
 The program sends the descriptor on the socket (`sendfd`) before the message that names it:
 
-1. `C_CREATE` with a size, flags and the title; the window appears.
+1. `C_CREATE` with a size, flags and the title; the window appears. No window is larger than 4096 pixels
+   either way: a program that asks for more loses the connection.
 2. The program draws and sends `C_DAMAGE` with the rectangle. Nothing else is copied or painted.
 3. When the user has pulled the frame, `S_RESIZE` has the size wanted. The program makes a buffer of
    that size, draws, sends the descriptor and `C_BUFFER`. Meanwhile the old picture stays.

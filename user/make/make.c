@@ -786,6 +786,7 @@ struct pattern {
     struct vec deps, order;
     struct recipe *recipe;
     int builtin;
+    int busy;                   /* being tried further up in the chain */
 };
 
 static struct target *targets[256];
@@ -1469,6 +1470,15 @@ static int read_makefile(const char *path, int optional)
         exit(2);
     }
     close(fd);
+    {                           /* every makefile read so far, the current one last */
+        struct var *v = lookup("MAKEFILE_LIST");
+        struct buf list = { NULL, 0, 0 };
+        buf_puts(&list, v ? v->value : "");
+        buf_addc(&list, ' ');
+        buf_puts(&list, path);
+        define_var("MAKEFILE_LIST", buf_str(&list), 1, O_FILE);
+        buf_free(&list);
+    }
     parse_text(buf_str(&b), xstrdup(path));
     buf_free(&b);
     return 0;
@@ -1496,7 +1506,8 @@ static int file_time(const char *name, long long *t)
 static int can_make(const char *name, int depth);
 
 /* The implicit rule for a target: the one with the shortest stem whose
- * prerequisites exist or can be made. */
+ * prerequisites exist or can be made. No rule appears twice in a chain: with
+ * "%: %.c" a file that nothing makes would be looked for as x.c.c.c.c... */
 static struct pattern *find_pattern(const char *name, struct buf *stem, int depth)
 {
     struct pattern *p, *best = NULL;
@@ -1515,11 +1526,12 @@ static struct pattern *find_pattern(const char *name, struct buf *stem, int dept
             word = slash + 1;
             dirlen = (size_t)(word - name);
         }
-        if (!match_percent(p->target, word, &s, &len) || !len ||
+        if (p->busy || !match_percent(p->target, word, &s, &len) || !len ||
             !p->recipe || !p->recipe->lines.n)
             continue;
         if (best && len + dirlen >= best_len)
             continue;
+        p->busy = 1;
         for (i = 0; i < p->deps.n && ok; i++) {
             struct buf d = { NULL, 0, 0 };
             if (dirlen && strchr(p->deps.v[i], '%'))
@@ -1528,6 +1540,7 @@ static struct pattern *find_pattern(const char *name, struct buf *stem, int dept
             ok = can_make(buf_str(&d), depth + 1);
             buf_free(&d);
         }
+        p->busy = 0;
         if (ok) {
             best = p;
             best_len = len + dirlen;

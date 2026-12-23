@@ -44,7 +44,7 @@ from the interrupt handler.
 | `/dev/input` | whole events; the kernel queues 1024 |
 | `/dev/audio` | `SETRATE`: the rate itself is the argument; `LEVEL` returns the queued frames; `write` wants multiples of 4 bytes |
 | `/dev/disk0` | block device, any offset and length; `close` after writing flushes |
-| `/dev/kstat` | extension: kernel counters, one `name value` per line |
+| `/dev/kstat` | extension: kernel counters, one `name value` per line. Writing gives `EINVAL`, except in the crash-test kernel (MEMORY.md) |
 
 Without the device, `open` gives `ENODEV`.
 

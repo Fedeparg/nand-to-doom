@@ -27,7 +27,13 @@ int dev_open(int w, int h)
     return 0;
 }
 
-void dev_retake(void) {}
+
+void dev_retake(void)
+{
+    unsigned ev[64];
+    while (dev_read_input(ev, 64) > 0) {}
+}
+
 void dev_close(void) {}
 void dev_present(void) {}
 int dev_input_fd(void) { return input; }

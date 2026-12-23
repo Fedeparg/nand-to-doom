@@ -63,7 +63,8 @@ static int64_t port_now(void *ctx)
 /* ---- write-back ----
  * Changes are committed a few seconds after the first one, besides fsync and
  * sync. The timer runs in interrupt context, which is safe: interrupts are
- * only taken in user mode or in the idle loop, never inside the library. */
+ * only taken in user mode or where a process sleeps, yields or ends, and the
+ * library does none of that. */
 
 #define WRITEBACK_MS 5000u
 static struct ktimer writeback;
