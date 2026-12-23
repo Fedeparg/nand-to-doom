@@ -1,33 +1,39 @@
 #!/usr/bin/env python3
 """Differential runs of self-contained C programs (each prints a transcript).
-usage: run-diff [--ref] [--keep] file.c...
+usage: run-diff [--ref] [--host] file.c...
 Every program is compiled by ncc1 with each flag set below; all transcripts must be
-equal and the exit status 0. --ref also compiles with the reference GCC (container) and
-compares with it. Used by the review generators in cc/tests/gen/."""
+equal and the exit status 0 (a program that fails the same way everywhere fails too). --ref also compiles with the reference GCC (container) and
+compares with it; --host compares with the transcript in file.c.hostout where there is one
+(what the program printed on the host, for programs that do not depend on the data
+model: run-gen --validate writes it). Used by the review generators in cc/tests/gen/."""
 import os
 import sys
 
 import harness
 
-FLAGSETS = ["-O0", "-O1", "-O2", "-O2 -regs=2", "-O1 -regs=3"]
+FLAGSETS = os.environ.get("DIFF_FLAGS", "-O0;-O1;-O2;-O2 -regs=2;-O1 -regs=3").split(";")
 args = sys.argv[1:]
 ref = "--ref" in args
+host = "--host" in args
 files = [a for a in args if not a.startswith("-")]
 tests = [{"name": os.path.basename(f)[:-2], "srcs": [os.path.abspath(f)], "timeout": 20} for f in files]
 outs = {}
 for k, fl in enumerate(FLAGSETS):
     harness.CFLAGS = fl.split()
-    outs[fl] = harness.run_tests("diff", tests, reference=ref and k == 0)
+    outs[fl] = harness.run_tests(os.environ.get("DIFF_SUITE", "diff"), tests, reference=ref and k == 0)
 bad = 0
 for t in tests:
     n = t["name"]
     base = outs[FLAGSETS[0]][n]
     want = base["ref"] if "ref" in base else base
     wname = "gcc" if "ref" in base else FLAGSETS[0]
-    if want["stage"] != "run" or want["rc"]:
-        print(f"SKIP {n}: {wname}: {harness.describe(want)}")
-        if wname == "gcc":
-            continue
+    if host and os.path.exists(t["srcs"][0] + ".hostout"):
+        want = {"stage": "run", "rc": 0, "out": open(t["srcs"][0] + ".hostout", encoding="latin-1").read()}
+        wname = "host"
+    if want["stage"] != "run" or want["rc"]:        # nothing to compare with: not a pass
+        bad += 1
+        print(f"FAIL {n}: no transcript to compare with: {wname}: {harness.describe(want)}")
+        continue
     for fl in FLAGSETS:
         r = outs[fl][n]
         if r["stage"] != "run" or r["rc"] != want["rc"] or r["out"] != want["out"]:

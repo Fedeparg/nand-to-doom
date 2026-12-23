@@ -222,7 +222,16 @@ static void fill(struct type *t, uint32_t off, int braced)
     inferred_len = max;
 }
 
-static void init_object(struct type *t, uint32_t off, struct member *bf)
+static void init_object1(struct type *t, uint32_t off, struct member *bf);
+
+static void init_object(struct type *t, uint32_t off, struct member *bf)        /* as deep as the braces */
+{
+    nest_in(tok.loc);
+    init_object1(t, off, bf);
+    nest_out();
+}
+
+static void init_object1(struct type *t, uint32_t off, struct member *bf)
 {
     struct node *e;
 
