@@ -806,6 +806,62 @@ def rude_programs(d, tmp):
     assert "layout es" in d.ctl("dump")
 
 
+class Client:
+    """A program that speaks the protocol of the server by hand (desktop/lib/wmproto.h)"""
+    CREATE, BUFFER, DAMAGE, TITLE, DESTROY, CLIP_SET, CLIP_GET, TAKEOVER, DESCRIBE, COMMAND = range(1, 11)
+
+    def __init__(self, d):
+        self.d, self.sent = d, 0
+        self.s = socket.socket(socket.AF_UNIX)
+        self.s.connect(d.dir + "/wm")
+        self.s.settimeout(10)
+
+    def send(self, type, win=0, a=0, b=0, c=0, d=0, e=0, payload=b""):
+        self.s.sendall(struct.pack("<8i", type, win, a, b, c, d, e, len(payload)) + payload)
+
+    def buffer(self, size):
+        """Passes a shared memory object, as tests/desktop/host/compat.c does"""
+        with open(f"{self.d.dir}/wm.fds/{os.getpid()}-{self.sent:06}", "wb") as f:
+            f.truncate(size)
+        self.sent += 1
+
+    def window(self, win, w, h, title, **more):
+        self.buffer(w * h * 4)
+        self.send(self.CREATE, win, w, h, payload=title.encode(), **more)
+        return self.d.see("window", title)
+
+    def read(self):
+        def exactly(n):
+            data = b""
+            while len(data) < n:
+                more = self.s.recv(n - len(data))
+                if not more:
+                    raise Failure("the server has closed the connection")
+                data += more
+            return data
+        m = struct.unpack("<8i", exactly(32))
+        return m, exactly(m[7])
+
+
+@desktop()
+def greedy_client(d, tmp):
+    """A program asks for the clipboard a thousand times and never reads: it is cut off, not served."""
+    def memory():
+        return int(re.search(r"VmHWM:\s*(\d+)", open(f"/proc/{d.server.pid}/status").read()).group(1)) // 1024
+    c = Client(d)
+    c.send(c.CLIP_SET, payload=b"x" * (1 << 20))
+    d.dump()
+    before = memory()
+    try:
+        c.s.sendall(struct.pack("<8i", c.CLIP_GET, *[0] * 7) * 1000)
+        d.dump()
+    except (BrokenPipeError, ConnectionResetError):
+        pass
+    d.dump()
+    if memory() - before > 100:
+        raise Failure(f"the server took {memory() - before} MiB")
+
+
 def main():
     names, failed = sys.argv[2:], 0
     chosen = [t for t in TESTS if not names or t.__name__ in names]

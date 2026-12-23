@@ -742,7 +742,7 @@ int main(int argc, char **argv)
             if (p[i].revents & POLLOUT) conn_flush(&cl->c);
             if (!(p[i].revents & ~POLLOUT)) continue;
             conn_fill(&cl->c);
-            while (conn_next(&cl->c, &m, &payload)) message(cl, &m, payload);
+            while (!cl->c.dead && cl->c.out_len <= QUEUE_MAX && conn_next(&cl->c, &m, &payload)) message(cl, &m, payload);
         }
         for (i = 0; i < MAX_CLIENTS; i++)
             if (clients[i] && (clients[i]->c.dead || clients[i]->c.out_len > QUEUE_MAX)) {
