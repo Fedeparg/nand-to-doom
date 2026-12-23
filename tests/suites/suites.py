@@ -299,8 +299,8 @@ suite("libc-host", L_CC, "libc host differential tests (SCALE=20) under ASan/UBS
 suite("libc-qemu", L_CC, "libc programs on rv32", "recorded output, QEMU user mode", ["libc"],
       [("qemu", "make -C libc qemu-test", 600,
         totals(r"^(?:qemu|user mode): (?P<passed>\d+) passed, (?P<failed>\d+) failed", names=r"^FAIL (.*)$"))], unit="programs")
-suite("libc-kernel", L_CC, "POSIX layer on our kernel", "QEMU system mode", ["libc", "kernel", "fs", "net"],
-      [("kernel", "make -C libc kernel-test", 600, lines(r"^kernel: posix test passed", r"^kernel: FAIL(.*)$"))],
+suite("libc-kernel", L_CC, "POSIX layer on our kernel", "own test, on n2d-emu", ["libc", "kernel", "fs", "net", "cc", "crates", "mk"],
+      [("kernel", BUILD_EMU + "make -C libc kernel-test", 600, lines(r"^kernel: posix test passed", r"^kernel: FAIL(.*)$"))],
       unit="programs")
 suite("libc-rt", L_CC, "runtime library: soft float and 64-bit arithmetic, 71 functions", "host FPU", ["libc/rt"],
       [("test", "make -C libc/rt test", 1200, rt_log)], unit="operations")
