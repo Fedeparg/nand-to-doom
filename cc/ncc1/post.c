@@ -263,6 +263,18 @@ static void unreachable(void)
 
 /* ---- tail calls ------------------------------------------------------- */
 
+/* Is a caller-saved register kept in memory during this call? Then something is read
+ * after it, like a result that is already where the return wants it. */
+static int saved_around(int call)
+{
+    int k;
+
+    for (k = 0; k < m->nsaves; k++)
+        if (m->saves[k].call == call)
+            return 1;
+    return 0;
+}
+
 static void tail_calls(void)
 {
     struct ir_func *f = m->ir;
@@ -273,7 +285,7 @@ static void tail_calls(void)
             ok = 0;
     for (b = 0; b < m->nblocks; b++) {
         struct mins *p, *c = last_real(&m->blocks[b], &p);
-        if (ok && c && p && c->op == M_RET && p->op == M_CALL) {
+        if (ok && c && p && c->op == M_RET && p->op == M_CALL && !saved_around((int)(p - m->code))) {
             p->op = M_TAIL;
             c->op = M_NOP;
         }

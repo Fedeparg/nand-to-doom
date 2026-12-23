@@ -30,6 +30,9 @@ Buddy allocator (`page.c`, blocks of 2^0 – 2^11 pages) with a reference count 
   what the kernel allocates on behalf of a process (pipe buffers, ramfs contents and names, network buffers) comes only from
   memory that is not promised. `mmap`, `brk` and `fork` fail with
   `ENOMEM` (brk: unchanged break) instead of a process dying later. The stack is charged as it grows.
+  Unmapping the middle of an area needs a record for the second half: a charged area pays for it with what it gives
+  back, so that works when memory is short; in an area without a promise (no access, shared, device) it then fails
+  with `ENOMEM`.
 - `MAP_SHARED|MAP_ANONYMOUS` works between a process and its descendants (pages are allocated at once).
 - All leaf PTEs are created with A set, and D set when writable, as MACHINE.md requires.
 
@@ -52,5 +55,5 @@ path: `vm_pin` resolves the user page and the file system copies straight to its
 
 `init` exiting with status *n* ≠ 0: *n* (killed by signal *s*: 64+*s*) · 101 kernel panic · 102 trap to M mode ·
 103 kernel stack overflow. `echo panic|fault|overflow > /dev/kstat` provokes the kernel ones on purpose, but only in
-`kernel-crash.elf`, the kernel built for the tests of these paths (`crash.c`); in every other kernel the write gives
+`kernel-crash.elf`, the kernel built for the tests of these paths (`crash/crash.c`); in every other kernel the write gives
 `EINVAL` (`crash_none.c`).

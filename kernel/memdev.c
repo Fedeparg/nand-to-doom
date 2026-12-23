@@ -62,7 +62,7 @@ static int kstat_read(struct file *f, u32 ubuf, u32 n)
 }
 
 /* A word written here asks the kernel to crash on purpose, for the tests of the
- * panic paths: only the kernel built for them listens (crash.c); in every other
+ * panic paths: only the kernel built for them listens (crash/crash.c); in every other
  * one crash_none.c answers -EINVAL, whoever asks. */
 int crash_request(const char *how);
 
