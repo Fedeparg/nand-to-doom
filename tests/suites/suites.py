@@ -290,7 +290,8 @@ suite("cc-kernel", L_CC, "kernel built only with our toolchain, its tests on QEM
       CC + ["kernel", "fs", "net", "tests/kernel"], [("O0", "cc/tests/run-kernel", 900, _ktests)])
 suite("cc-cpp", L_CC, "preprocessor differential (directed, corpus, random, fuzz)", "gcc -E", ["cc/cpp"],
       [("test", "make -C cc/cpp test", 600, cpp)])
-suite("cc-as", L_CC, "assembler: encoding corpus, round trips, fuzz, self-host", "GNU as/objdump", ["cc/as", "cc/ncc1", "cc/ld"],
+suite("cc-as", L_CC, "assembler: encoding corpus, round trips, fuzz, self-host", "GNU as/objdump",
+      ["cc/as", "cc/ncc1", "cc/ld", "cc/ar", "libc", "mk"],
       [("test", "make -C cc/as test", 1200, lines(r"^ok\b"))], unit="checks")
 suite("cc-ld", L_CC, "linker: recorded layout, interop matrix", "GNU ld/readelf, QEMU", CC + [],
       [("test", "make -C cc/ld test", 900, lines(r"^ok\b"))], unit="checks")

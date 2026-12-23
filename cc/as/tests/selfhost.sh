@@ -3,7 +3,9 @@
 #  1. nas must match GNU as on the tools' own sources and on Csmith programs;
 #  2. the tools built for rv32 (ILP32) and run under qemu-riscv32 must produce
 #     byte-identical outputs to the host build, so nothing depends on host sizes.
-# The rv32 build uses GCC, GNU ld and picolibc until ncc and our libc exist.
+# The rv32 build uses GCC and GNU ld, so that the only new thing is the size of the types,
+# and our libc, the one the tools have on the machine (also built by GCC, in build/target).
+# With our compiler, on our kernel: tests/selfhost.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 tmp=$(mktemp -d)
@@ -42,47 +44,22 @@ for seed in $(seq 1 ${SEEDS:-12}); do
 done
 echo "ok $count files in total identical, including ${SEEDS:-12} Csmith programs"
 
-cat > "$tmp/start.S" <<'EOS'
-    .section .init
-    .globl _start
-_start:
-    la tp, __tls_base
-    lw s0, 0(sp)
-    addi s1, sp, 4
-    call __libc_init_array
-    mv a0, s0
-    mv a1, s1
-    call main
-    call exit
-EOS
-# picolibc's heap would lie outside the loaded segments: serve it from .bss.
-cat > "$tmp/sbrk.c" <<'EOS'
-#include <stddef.h>
-void *sbrk(ptrdiff_t n);
-static long long heap[6 << 20];
-static size_t used;
-void *sbrk(ptrdiff_t n)
-{
-    char *p = (char *)heap + used;
-    if (n > 0 && (size_t)n > sizeof heap - used)
-        return (void *)-1;
-    used += (size_t)n;
-    return p;
-}
-EOS
+make -s -C ../libc TOOLCHAIN=gnu all > "$tmp/libc.log" 2>&1 || { cat "$tmp/libc.log"; exit 1; }
+t=../build/target
 build() { # tool sources...
     local tool=$1
     shift
-    $cc -O2 -Wall -Wextra -Werror -pedantic --oslib=semihost -nostartfiles \
-        -Wl,--defsym=__flash=0x10000000,--defsym=__flash_size=4M \
-        -Wl,--defsym=__ram=0x20000000,--defsym=__ram_size=64M \
-        -o "$tmp/$tool.rv32" "$tmp/start.S" "$tmp/sbrk.c" "$@"
+    riscv64-unknown-elf-gcc $arch -mno-relax -std=c99 -O2 -Wall -Wextra -Werror -pedantic \
+        -ffreestanding -nostdinc -isystem $t/include -nostdlib -static \
+        -o "$tmp/$tool.rv32" $t/lib/crt0.o "$@" $t/lib/libc.a $t/lib/librt.a $t/lib/libc.a
 }
 build nas as/nas.c as/expr.c as/insn.c as/obj.c as/isa.c
 build nld ld/nld.c ld/input.c ld/layout.c
 build nar ar/nar.c
 
-# Semihosting passes the command line through -append-like argv under qemu-user.
+# QEMU's user mode has Linux's system calls. Ours are the same where these tools need them, except
+# for fstatat, which Linux does not have on rv32: nld cannot look at its output there and leaves
+# the mode alone, so only the contents are compared (the mode: ld/tests/check.sh and tests/selfhost).
 rv32() { timeout 60 qemu-riscv32 "$tmp/$1.rv32" "${@:2}"; }
 rv32 nas -o "$tmp/corpus.rv32.o" as/tests/corpus.s
 "$tmp/host/nas" -o "$tmp/corpus.host.o" as/tests/corpus.s
@@ -92,7 +69,7 @@ for f in start other member_of_a_library_with_a_long_name unused; do
 done
 (cd "$tmp" &&
     host/nar rcs host.a unused.o member_of_a_library_with_a_long_name.o &&
-    timeout 60 qemu-riscv32 ./nar.rv32 rcs rv32.a unused.o member_of_a_library_with_a_long_name.o 2>/dev/null &&
+    timeout 60 qemu-riscv32 ./nar.rv32 rcs rv32.a unused.o member_of_a_library_with_a_long_name.o &&
     cmp host.a rv32.a &&
     host/nld -o host.elf start.o other.o host.a &&
     timeout 60 qemu-riscv32 ./nld.rv32 -o rv32.elf start.o other.o rv32.a &&
