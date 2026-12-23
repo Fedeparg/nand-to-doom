@@ -142,7 +142,7 @@ capture, pause, reset and the error panel, and leaves screenshots in `build/e2e/
 
 ## Honest limits
 
-- The page has no network: what the guest sends is dropped.
+- The page has no network: what the guest sends is dropped. The desktop's web browser opens the files of the disk there.
 - The chip and the HDL are not on this path: the demo runs on the emulator only.
 - The host gcc builds our compiler and the other tools that run on the host; GCC, binutils and QEMU judge ours in
   the tests.

@@ -177,7 +177,9 @@ files: | $(DIRS)
 	@cp user/etc/* $(ROOT)/etc/
 	@cp -r user/home/. $(ROOT)/home/
 	@chmod 755 $(ROOT)/home/*.sh
+	@mkdir -p $(ROOT)/usr/share/desktop
 	@cp desktop/etc/desktop.conf $(ROOT)/etc/
+	@cp desktop/etc/start.html $(ROOT)/usr/share/desktop/
 
 # ---- desktop ----
 DESKLIB   := $(O)/desktop/libdesk.a

@@ -261,6 +261,22 @@ def scenario(page, url, picture):
         time.sleep(0.2)
     step("a Spanish keyboard types the same characters in the terminal and in the editor")
 
+    hand.shell("wmctl run browser")
+    hand.see("words", re.compile("What this browser can open"))
+    began = time.monotonic()
+    hand.shell("wmctl run browser google.es")
+    hand.see("words", re.compile("has no network"), 40)
+    print(f"   told that there is no network after {time.monotonic() - began:.1f} s")
+    page.chrome.screenshot(os.path.join(OUT, "desktop-network.png"))
+    for title in (w.text for w in hand.dump().all("window") if w.text != "Terminal"):
+        hand.shell(f"wmctl close '{title}'")
+    end = time.monotonic() + 5
+    while len(hand.dump().all("window")) > 1:
+        if time.monotonic() > end:
+            raise Failure("the browser does not close")
+        time.sleep(0.2)
+    step("the web browser starts with a page of its own, and says that there is no network")
+
     window = hand.dump().find("window", "Terminal")
     hand.to(window.x + 100, window.y - 10)
     hand.button(1)
