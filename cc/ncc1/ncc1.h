@@ -254,6 +254,7 @@ struct symbol {
     uint8_t implicit;           /* implicitly declared function */
     uint8_t is_weak;
     uint8_t noreturn;
+    uint8_t noinline;
     uint8_t by_ref;             /* the slot holds the address of the object */
     int scope;                  /* depth */
     int slot;                   /* automatic objects: IR slot, -1 none yet */

@@ -21,7 +21,7 @@ enum storage { SC_NONE, SC_TYPEDEF, SC_EXTERN, SC_STATIC, SC_AUTO, SC_REGISTER }
 
 struct attrs {
     uint32_t align;
-    int packed, weak, noreturn;
+    int packed, weak, noreturn, noinline;
     int mode;                           /* 1 QI, 2 HI, 4 SI, 8 DI, 14 SF, 18 DF */
     const char *alias;
     const char *asmname;
@@ -238,6 +238,8 @@ static void one_attribute(void)
         attrs.noreturn = 1;
     } else if (attr_is(n, "weak")) {
         attrs.weak = 1;
+    } else if (attr_is(n, "noinline")) {
+        attrs.noinline = 1;
     } else if (attr_is(n, "aligned")) {
         attrs.align = 16;
         if (accept_tok('(')) {
@@ -309,6 +311,7 @@ static void take_attrs(struct attrs *a)         /* merge the pending ones into *
         a->align = attrs.align;
     a->packed |= attrs.packed;
     a->weak |= attrs.weak;
+    a->noinline |= attrs.noinline;
     a->noreturn |= attrs.noreturn;
     if (attrs.mode)
         a->mode = attrs.mode;
@@ -1219,6 +1222,8 @@ static void apply_symbol_attrs(struct symbol *s, struct attrs *a)
         s->is_weak = 1;
     if (a->noreturn)
         s->noreturn = 1;
+    if (a->noinline)
+        s->noinline = 1;
     if (a->alias)
         s->alias = a->alias;
     if (a->asmname)

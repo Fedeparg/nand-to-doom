@@ -17,7 +17,8 @@ static int body_size(struct symbol *s)
     struct ins *i;
     int k, n = 0;
 
-    if (!f || !f->ssa || f->variadic || f->has_alloca || f->calls_setjmp || s->is_weak || s->alias)
+    if (!f || !f->ssa || f->variadic || f->has_alloca || f->calls_setjmp || s->is_weak || s->alias
+        || s->noinline)
         return -1;
     for (k = 0; k < f->nslots; k++)
         if (f->slots[k].is_incoming || f->slots[k].is_volatile)
