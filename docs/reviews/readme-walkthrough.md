@@ -183,3 +183,27 @@ All timeouts in README were more than enough for these steps.
 - `tools/chrome-shot`, `tools/chrome-dump`, `tools/docker/smoke/run`, every other proving command of STATUS
 
 Not checked for that reason: 330 and 470 MIPS and all test counts not in section 5.
+
+## 7. Third pass: `make demo` from a clean clone
+
+2026-12-23, evening, `main` at `f42c01a`. `git clone` into an empty directory, with an empty `RUSTUP_HOME` and `CARGO_HOME`, and with `docker` and
+`google-chrome` hidden from the `PATH` until the browser tests. Section 6 left these commands open.
+
+| Command | Result | Time |
+|---|---|---|
+| `tools/third_party/fetch doomgeneric freedoom` | ok, 63 MB | 3 s |
+| `tools/setup` | **failed**, exit 127: without Docker it stopped before it added the wasm target | – |
+| `make image` | ok, "Doom: included"; `rustup` fetched 1.100.1 and the target by itself (700 MB on disk) | 42 s |
+| `make demo PORT=18473` | ok, listens on 127.0.0.1 | 4 s |
+| the scenario of `tests/e2e/doom` against that server | all steps: 47 frames per second in play, 99 % of real time | 40 s |
+| `tests/e2e/desktop --url` against that server | PASS, 11 checks | 15 s |
+| `tests/e2e/run` | PASS, 16 checks | 5 s |
+| `make demo-native` | ok; `llm -seed 1` prints the story of `docs/LLM.md` | – |
+| `make skeleton` | PASS, all five stages | – |
+| `make TOOLCHAIN=gnu image`, then `tests/e2e/run` (with Docker) | ok, PASS | – |
+
+What it changed: the demo needs neither Docker nor `tools/setup`, so README no longer asks for them first; `tools/setup` names what is missing and goes on; README
+says that it must be a git clone (`tools/demo/srclist` asks git for the sources) and that `flock` is needed. Also found: `tests/suites/report` in any other
+directory than the one the suites ran in called five of them stale, because the absolute path of the emulator was part of what identifies a run.
+
+Still not executed: the image build in `tools/setup`; a host that is not this one; any system but Linux on x86-64; `make -C tests test` as a whole.

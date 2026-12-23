@@ -26,6 +26,9 @@ tools/heavy timeout 600 docker build --memory 2g -t n2d-archtest:1 -f tools/dock
                                          # only for riscv-arch-test: adds the Sail reference model
 ```
 
+Only the tests need this: the demo builds without Docker, and `cargo` fetches the wasm target by itself. Without Docker or Chrome,
+`tools/setup` says which tests will not run.
+
 `tools/setup` does not rebuild an existing image. After editing
 `tools/docker/Dockerfile`, run `docker rmi n2d-toolchain:1` and run it again.
 
