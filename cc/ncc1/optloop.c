@@ -415,7 +415,8 @@ static int emit_const(uint32_t k)
  * returns the value t has when the loop ends as a vreg plus *add, or -1. */
 static int final_value(struct ins *cmp, int stays, int x0, uint32_t *add)
 {
-    int n, op = cmp->op, low;
+    int n, op = cmp->op, low, k;
+    struct block *h = cur_loop->header;
     struct block *p;
     struct ins *g = NULL;
     uint32_t a, b;
@@ -434,6 +435,11 @@ static int final_value(struct ins *cmp, int stays, int x0, uint32_t *add)
         return n;
     if (!stays || op == IR_EQ || op == IR_NE)
         return -1;
+    /* "Below the end" is "not at the end" only for a test that sees every value of t:
+     * an iteration that goes around it would let t pass the end. */
+    for (k = 0; k < h->npreds; k++)
+        if (in_loop(h->preds[k], cur_loop) && !dominates(du.blk[cmp->dst], h->preds[k]))
+            return -1;
     if (low && c_step > 1 && c_step < 0x10000u && constant(x0, &a) && constant(n, &b) && (op == IR_LTS || op == IR_LTU)
         && a < b && b < 0x70000000u) {
         *add = a + (b - a + c_step - 1) / c_step * c_step - b;  /* first value not below n */
