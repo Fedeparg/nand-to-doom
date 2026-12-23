@@ -5,6 +5,11 @@ Updated by the orchestrator at every merge. A new session must be able to contin
 
 ## Works (with the command that proves it)
 - Runtime library `libc/rt` (71 functions, 0 mismatches against the host FPU over 100M vectors per op): `tools/heavy timeout 300 make -C libc/rt check` (needs `tools/dk`, arriving with infra).
+- Fast emulator `n2d-emu` (native + wasm, user mode, web page): `tools/heavy timeout 400 cargo test --release -p n2d-emu -p n2d-cosim`; riscv-tests 140 pass / 0 fail / 4 excluded: `tools/heavy timeout 300 tests/riscv-tests/run`; page test: `tools/heavy timeout 300 make -C web test`. ~470 MIPS native, ~330 MIPS wasm.
+- Own preprocessor `ncpp`: 10,215 differential tests vs GCC, 0 failed: `tools/heavy timeout 170 make -C cc/cpp check`; full: `tools/heavy timeout 400 make -C cc/cpp test`.
+- Own libc (37 headers, stdio/printf/scanf, malloc, POSIX layer, crt0; libgcc no longer linked): `tools/heavy timeout 600 make -C libc check`; `make -C libc qemu-test`; `make -C libc kernel-test`.
+- Kernel boots on our emulator from ROM + disk image; suite 62/62, input events: `tools/heavy timeout 600 make -C kernel check EMU=$PWD/target/release/n2d-emu`.
+- Own binutils `nas`/`nld`/`nar`/`ndis`: `make -C cc/as check && make -C cc/ld check && make -C cc/ar check`; full interop matrix vs GNU: `tools/heavy timeout 900 make -C cc/as test`, `tools/heavy timeout 600 make -C cc/ld test`.
 - Kernel (S-mode, Sv32, processes, pipes, signals, tty, VFS, ramfs/initrd, drivers, boot ROM, `user/mini` shell): boot + 62-test suite + tty + shell pass on QEMU: `tools/heavy timeout 600 make -C kernel check` (emulator part SKIPs until `crates/emu` is merged; then pass `EMU=target/release/n2d-emu`).
 - Infra: image `n2d-toolchain:1` (GCC 14.2, QEMU 10.0), `tools/dk`, shared `third_party/`, Chrome helpers. `tools/heavy timeout 300 tools/dk tools/docker/smoke/run`. See `docs/INFRA.md`.
 - Contracts v1 fixed: `docs/contracts/{MACHINE,SOFTWARE,WASM,HDL}.md`, `contracts/n2d.def`, `include/n2d/abi.h`. `tools/gendefs --check`.
@@ -12,13 +17,14 @@ Updated by the orchestrator at every merge. A new session must be able to contin
 ## In progress
 Wave 1, launched 2026-12-23 ~00:30, one agent per team, each on its own worktree branch under `.claude/worktrees/` (branches `worktree-agent-*`); the orchestrator merges on completion:
 - HDL (Opus high): `crates/hdl`, `docs/hdl/LANGUAGE.md`.
-- emulator (Opus medium): `crates/emu`, `crates/cosim`, `web/`, `tests/riscv-tests`.
 - compiler core (Opus high): `cc/ncc1`, `cc/driver`, `cc/tests`.
-- binutils (Sonnet): `cc/as`, `cc/ld`, `cc/ar`.
-- preprocessor (Sonnet): `cc/cpp`.
-- libc (Sonnet): `libc/` except `libc/rt`, `libc/math`.
 - file system (Opus medium): `fs/`, `docs/contracts/FS.md`.
 - chip (Opus high): `rtl/`, `crates/chip-tb`.
+- net (Opus medium): `net/`, `kernel/n2net_glue.c`, `crates/emu/src/net/` gateway.
+- libm (Sonnet): `libc/math`.
+- Doom port (Opus medium): `ports/doom`, `tests/doom`.
+- userland (Sonnet): `user/` (shell, coreutils, make), `tests/user`.
+- demo integration (Sonnet): top-level `make demo`, kernel in the browser.
 
 ## Next
 - Chip team (RV32 core in NHDL) as soon as `docs/hdl/LANGUAGE.md` exists.
