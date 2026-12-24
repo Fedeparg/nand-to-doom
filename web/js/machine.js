@@ -19,6 +19,9 @@ export class Machine {
     }
     this.timebase = timebase;
     this.scratch = this.x.n2d_alloc(CHUNK) >>> 0;
+    // The other end of the network cable is inside the module too: an address by DHCP, names, and a
+    // small site at http://www.n2d. Nothing leaves the page.
+    this.x.n2d_net_gateway();
     this.setClock();
   }
 
@@ -95,10 +98,5 @@ export class Machine {
   audioRead() {
     const n = this.x.n2d_audio_read(this.scratch, CHUNK / 4);
     return n ? new Int16Array(this.x.memory.buffer, this.scratch, n * 2).slice() : null;
-  }
-
-  // There is no network behind the page: frames the guest sends are dropped.
-  dropFrames() {
-    while (this.x.n2d_net_tx_read(this.scratch, CHUNK)) { /* drop */ }
   }
 }

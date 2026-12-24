@@ -163,7 +163,6 @@ class Runner {
     const m = this.machine;
     for (let bytes; (bytes = m.uartRead()); ) serial.write(bytes);
     for (let samples; (samples = m.audioRead()); ) audio.push(samples, m.audioRate);
-    m.dropFrames();
     const seq = m.frameSeq;
     if (seq !== this.frameSeq) {
       if (this.frameSeq === 0) {
