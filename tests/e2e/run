@@ -2,8 +2,9 @@
 """run [SITEDIR]: boot the demo image (default build/demo) in headless Chrome and use it.
 
 Serves SITEDIR, waits for the shell prompt on the page's console, types commands with real key
-events, checks what comes back, then the framebuffer canvas, mouse capture, pause, reset and the
-error panel. Screenshots: build/e2e/shell.png and build/e2e/screen.png. Exit 0 only if all passed.
+events, checks what comes back, then the framebuffer canvas, mouse capture, pause, reset, the disk that is
+kept from one visit to the next and the error panel. Screenshots in build/e2e: shell.png, screen.png,
+factory.png, notice.png. Exit 0 only if all passed.
 
 Needs `make image` first. Heavy (Chrome): tools/heavy timeout 300 tests/e2e/run
 """
@@ -175,6 +176,102 @@ def introduction(page):
     step(f"the introduction: {len(lines)} lines with the prompt, names {', '.join(named)}")
 
 
+def again(page, how):
+    """The page loaded again by the JS or the function `how`, up to the prompt; what its notice says, or None."""
+    page.js("window.before_reload = 1")
+    page.js(how) if isinstance(how, str) else how()
+    page.expect("the reload", "window.before_reload === undefined && window.n2d !== undefined", 30)
+    boot(page)
+    return page.js('document.getElementById("notice").hidden ? null : document.getElementById("notice").textContent')
+
+
+def disk(page):
+    """What is written to the disk outlives the page, until the user or a new image does away with it."""
+    kept = lambda: page.command("cat /home/kept").split("\n")[1]
+    stored = page.js("n2d.saved.stored")
+    page.command("echo first > /home/kept; sync")
+    page.expect("the page to save the disk by itself", f"n2d.saved.stored > {stored} && !n2d.saved.unsaved.size", 10)
+    notice = again(page, "location.reload()")
+    if (kept(), notice) != ("first", None):
+        raise Failure(f"a file after a reload: {kept()!r}, notice {notice!r}")
+    for text in "second", "third":      # at once: only the page's going away can save it
+        page.command(f"echo {text} > /home/kept; sync")
+        again(page, "location.reload()")
+        if kept() != text:
+            raise Failure(f"a file written just before a reload: got {kept()!r}, wanted {text!r}")
+    step("a file written to the disk is there after a reload, also one written just before it")
+
+    dialog = 'document.getElementById("factory-dialog").open'
+    page.click_on("factory")
+    page.expect("the question", dialog, 5)
+    page.chrome.screenshot(os.path.join(OUT, "factory.png"))
+    page.key("Enter", "Enter", 13, "\r")     # the answer that is ready is Cancel
+    page.expect("the question to go", "!" + dialog, 5)
+    page.click_on("console")
+    if kept() != "third":
+        raise Failure("Cancel did not leave the disk alone")
+
+    def erase():
+        page.click_on("factory")
+        page.expect("the question", dialog, 5)
+        page.click_on("factory-erase")
+    notice = again(page, erase)
+    if "No such file" not in kept() or notice:
+        raise Failure(f"the factory disk still has the file: {kept()!r}, notice {notice!r}")
+    step("Factory disk asks first, and then the file is gone")
+
+    page.command("echo old > /home/kept; sync")
+    page.js("""n2d.saved.save().then(() => {
+        const tx = n2d.saved.db.transaction("disks", "readwrite");
+        tx.objectStore("disks").put({ image: "that of an older page", epoch: n2d.saved.epoch }, n2d.saved.name);
+        tx.oncomplete = () => { window.aged = 1; };
+    })""")
+    page.expect("the saved disk to look like an older page's", "window.aged", 5)
+    notice = again(page, "location.reload()")
+    if "No such file" not in kept() or "new disk" not in (notice or ""):
+        raise Failure(f"blocks saved over another image: {kept()!r}, notice {notice!r}")
+    step("what was saved over another image is not applied, and the page says so")
+
+    page.chrome.call("Page.enable")
+    script = page.chrome.call("Page.addScriptToEvaluateOnNewDocument", source="IDBFactory.prototype.open = "
+                              "() => { throw new DOMException('not allowed here', 'SecurityError'); }")["identifier"]
+    notice = again(page, "location.reload()")
+    page.command("echo lost > /home/kept; sync")
+    page.chrome.screenshot(os.path.join(OUT, "notice.png"))
+    page.chrome.call("Page.removeScriptToEvaluateOnNewDocument", identifier=script)
+    page.chrome.call("Page.disable")
+    if "forgotten on reload: the browser says: not allowed here" not in (notice or ""):
+        raise Failure(f"a browser without a database: notice {notice!r}")
+    notice = again(page, "location.reload()")
+    if "No such file" not in kept() or notice:
+        raise Failure(f"after a visit without a database: {kept()!r}, notice {notice!r}")
+    step("a browser that keeps nothing: the page says so and works as if new each time")
+
+
+def header(page):
+    """One line at 1280 pixels, whatever it says: a header that wraps moves the page under the mouse."""
+    heights = page.js("""(() => {
+        const before = [n2d.runner.readout, document.getElementById("speed").textContent];
+        const tall = () => document.querySelector("header").getBoundingClientRect().height;
+        const rows = [tall()];
+        n2d.runner.readout = () => {};
+        document.getElementById("speed").textContent = "100% of real time · 333 MIPS · host busy 100%";
+        for (const text of ["keyboard → serial console", "mouse captured (Esc releases)"]) {
+            document.getElementById("focus").textContent = text;
+            rows.push(tall());
+        }
+        document.getElementById("focus").textContent = "";
+        document.getElementById("speed").textContent = "";
+        rows.push(tall());
+        n2d.runner.readout = before[0];
+        return `${innerWidth}: ${rows.join(" ")}`;
+    })()""")
+    width, rows = heights.split(": ")
+    if int(width) > 1280 or len(set(rows.split())) != 1:
+        raise Failure(f"the header does not keep its height: {heights}")
+    step("the header is one line in a window of 1280 pixels")
+
+
 def scenario(page, url):
     page.chrome.open(url)
     boot(page)
@@ -283,6 +380,9 @@ def scenario(page, url):
     boot(page)
     step("Reset boots again")
 
+    header(page)
+    disk(page)
+
     # Nothing in the guest clears the screen yet, so feed the terminal the sequences directly.
     for clear in ("\\x1b[H\\x1b[2J", "\\x1bc"):
         page.js(f"n2d.serial.write(new TextEncoder().encode('junk\\r\\n{clear}after'))")
@@ -315,7 +415,7 @@ def main():
         if not os.path.isfile(os.path.join(site, name)):
             sys.exit(f"e2e: {site}/{name} is missing: run `make image` first")
     os.makedirs(OUT, exist_ok=True)
-    for name in ("shell.png", "screen.png", "failure.png"):
+    for name in ("shell.png", "screen.png", "factory.png", "notice.png", "failure.png"):
         if os.path.exists(os.path.join(OUT, name)):
             os.remove(os.path.join(OUT, name))
 
