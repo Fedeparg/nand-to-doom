@@ -133,7 +133,8 @@ class Desk(Input):
             f.write(conf)
         self.env = dict(os.environ, N2D_DISPLAY=self.dir + "/wm", N2D_FB=self.dir + "/fb", N2D_INPUT=self.dir + "/input",
                         N2D_FONTS=os.path.join(hdir, "fonts"), N2D_BIN=self.bin, PATH=self.bin + ":" + os.environ["PATH"],
-                        HOME=self.home, ASAN_OPTIONS="detect_leaks=0", **(env or {}))
+                        HOME=self.home, ASAN_OPTIONS="detect_leaks=0")
+        self.env.update(env or {})
         self.log = open(self.dir + "/log", "w+")
         self.server = subprocess.Popen([self.bin + "/desktop", self.dir + "/conf"], cwd=self.home, env=self.env,
                                        stdout=self.log, stderr=self.log, start_new_session=True)
