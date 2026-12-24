@@ -24,10 +24,10 @@ The rest of what is seen is the project's own. The sound of the game is not in t
 
 - **The page** (0:10 – 0:14 and 0:48 – 1:02) is the demo page in Chrome, filmed by `promo/record` one frame at a time, because a picture of
   the page takes longer than a thirtieth of a second. While it is filmed the page has a clock that advances exactly the time of the film, so
-  the machine is seen at its nominal speed, the one it has on a computer that keeps up with it. Nothing in the pictures is replaced or left out of what they show; the film enlarges parts of them and, in the scene of the compiler, dims the
+  the machine is seen at its nominal speed, the one it has on a computer that keeps up with it. Nothing in the pictures is replaced; the film enlarges parts of them and, in the scene of the compiler, dims the
   lines above the command, which stay readable.
 - **Doom** is played by a script that presses keys at fixed moments. It runs on the emulator, in the page. When it fills the film, the top of its picture is cut.
-- **The circuit drawing Doom** (0:00 – 0:10) is `docs/img/doom-circuit.gates.gif`: the netlist of NAND gates, simulated, drawing one frame, all of its pictures from the 26th on, in
+- **The circuit drawing Doom** (0:00 – 0:10) is `docs/img/doom-circuit.gates.gif`: the netlist of NAND gates, simulated, drawing one frame; the film shows its pictures from the 26th on, in
   order, faster where little changes. It was
   taken to that point of the game by the faster simulator of the same chip, `fast`, and went on from there ([how it was made](../rtl/README.md)).
 - **The chip and the emulator** (0:29 – 0:33): the instructions are the first ones of the boot ROM, from both ([`trace.txt`](trace.txt)). The run of over 4 billion
