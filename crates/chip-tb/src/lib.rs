@@ -3,6 +3,7 @@
 //! `Tb` drives either simulator through the `Sim` interface: it preloads RAM and ROM, backs the disk
 //! port with an image, feeds stamped external events, and collects UART output, frames, sound,
 //! network frames and the retirement trace.
+pub mod capture;
 pub mod checkpoint;
 pub mod elf;
 pub mod events;
