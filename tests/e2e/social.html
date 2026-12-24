@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<title>nand-to-doom: the social picture, 1200x630 (tests/e2e/social)</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { width: 1200px; height: 630px; overflow: hidden; position: relative; background: #14161a; color: #d8dce2; font: 28px/1.35 "Liberation Sans", "DejaVu Sans", Arial, sans-serif; }
+  #words { position: absolute; left: 48px; top: 0; bottom: 0; width: 430px; display: flex; flex-direction: column; justify-content: center; }
+  svg { width: 92px; height: 92px; margin: 0 0 14px -10px; fill: none; stroke: #e0a63a; stroke-width: 1.1; }
+  h1 { font: 700 54px/1.1 "DejaVu Sans Mono", "Liberation Mono", Menlo, Consolas, monospace; letter-spacing: -0.03em; white-space: nowrap; }
+  p { margin-top: 22px; color: #aab1bc; }
+  #page { position: absolute; left: 488px; top: 40px; width: 682px; border: 1px solid #3a3f49; border-radius: 10px; box-shadow: 0 18px 60px #000a; }
+</style>
+<div id="words">
+  <svg viewBox="0 0 16 16"><path d="M2 3.5h5.5a4.5 4.5 0 0 1 0 9H2z"/><circle cx="13.6" cy="8" r="1.4"/></svg>
+  <h1>nand-to-doom</h1>
+  <p>a whole computer from scratch,<br>from the logic gate to Doom</p>
+</div>
+<img id="page" alt="">
+<script>document.getElementById("page").src = location.search.slice(1);</script>
+</html>

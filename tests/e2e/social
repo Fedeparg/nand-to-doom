@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""social [--site DIR | --url URL] [--shot PNG] [OUT.png...]: the picture that a link to the project shows.
+
+Plays the first steps of Doom in the demo page (default build/demo) in headless Chrome, takes a screenshot of the
+page, puts it beside the name in tests/e2e/social.html, and takes a screenshot of that: 1200x630. The page is as it
+was, the bottom of it cut off. Default OUT: web/og.png and docs/img/social.png. --shot uses a screenshot
+taken before (this run leaves its own in build/e2e/social-page.png) instead of playing.
+
+Needs `make image` with Doom. Heavy (Chrome): tools/heavy timeout 120 tests/e2e/social
+"""
+import argparse
+import importlib.util
+import os
+import pathlib
+import shutil
+import sys
+import tempfile
+import time
+from importlib.machinery import SourceFileLoader
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.dont_write_bytecode = True
+loader = SourceFileLoader("e2e_tour", os.path.join(HERE, "tour"))
+tour = importlib.util.module_from_spec(importlib.util.spec_from_loader("e2e_tour", loader))
+loader.exec_module(tour)
+desktop, e2e, ROOT = tour.desktop, tour.e2e, tour.ROOT
+
+TOTAL = 100         # seconds for the whole run
+VIEW = 680, 640     # of the browser that plays: narrow, so that the game has the whole width
+
+
+def view(page, width, height):
+    page.chrome.call("Emulation.setDeviceMetricsOverride", width=width, height=height, deviceScaleFactor=1, mobile=False)
+    page.chrome.call("Emulation.setScrollbarsHidden", hidden=True)
+
+
+def play(page, url, shot):
+    page.chrome.open(url)
+    view(page, *VIEW)
+    e2e.boot(page)
+    page.type("doom\n")
+    desktop.size(page, "320x200", 30, "Doom's screen mode")
+    time.sleep(1)
+    page.capture()
+    tour.new_game(page)
+    for code, seconds in ("ArrowUp", 0.7), ("ControlLeft", 0.25):
+        tour.key(page, "rawKeyDown", code)
+        time.sleep(seconds)
+        if code == "ControlLeft":
+            page.chrome.screenshot(shot)
+        tour.key(page, "keyUp", code)
+
+
+def compose(page, shot, outs):
+    page.chrome.open(pathlib.Path(HERE, "social.html").as_uri() + "?" + pathlib.Path(shot).resolve().as_uri())
+    view(page, 1200, 630)
+    page.expect("the composition", 'document.getElementById("page")?.naturalWidth > 0', 10)
+    page.chrome.screenshot(outs[0])
+    for other in outs[1:]:
+        shutil.copy(outs[0], other)
+    print(f"ok {' and '.join(outs)}: {os.path.getsize(outs[0]) / 1000:.0f} KB")
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--site", default=os.path.join(ROOT, "build/demo"))
+    p.add_argument("--url", help="a page that is already being served, instead of --site")
+    p.add_argument("--shot", help="a screenshot of the page to use, instead of playing")
+    p.add_argument("out", nargs="*", default=[os.path.join(ROOT, "web/og.png"), os.path.join(ROOT, "docs/img/social.png")])
+    o = p.parse_args()
+    if not o.shot and not o.url and not os.path.isfile(os.path.join(o.site, "disk.img")):
+        sys.exit(f"social: no demo image in {o.site}: run `make image` first")
+    work = os.path.join(ROOT, "build/e2e")
+    os.makedirs(work, exist_ok=True)
+    server = chrome = None
+    with tempfile.TemporaryDirectory(dir=work, ignore_cleanup_errors=True) as profile:
+        try:
+            chrome = e2e.Chrome(profile, TOTAL)
+            page = e2e.Page(chrome)
+            shot = o.shot or os.path.join(work, "social-page.png")
+            if not o.shot:
+                url = o.url
+                if not url:
+                    server, url = e2e.serve(o.site)
+                play(page, url, shot)
+                chrome.session = None       # the next page gets a tab of its own
+            compose(page, shot, o.out)
+        except (e2e.Failure, TimeoutError, RuntimeError) as error:
+            print(f"FAIL {error}", flush=True)
+            return 1
+        finally:
+            if chrome:
+                chrome.close()
+            if server:
+                server.kill()
+                server.wait()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
