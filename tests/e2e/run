@@ -393,6 +393,13 @@ def scenario(page, url):
         raise Failure(f"echo: got {got!r}")
     step("echo hello-from-browser")
 
+    if "ncc hello.c -o hello && ./hello" not in page.js(CONSOLE):
+        raise Failure("the introduction does not offer to compile hello.c")
+    got = page.command("ncc hello.c -o hello && ./hello")
+    if "compiled inside this machine!\n20 + 22 = 42," not in got:
+        raise Failure(f"hello.c: {got!r}")
+    step("hello.c compiled by our compiler in the machine, and run")
+
     got = page.command("ls -l /bin")
     for name in ("cat", "echo", "init", "ls", "sh"):
         if not re.search(rf"^-rwxr-xr-x +\d+ +\d+ +\d+ +[1-9]\d* .* {name}$", got, re.M):

@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Loading test</title>
+<pre id="result">RUNNING</pre>
+<script type="module">
+// js/download.js and js/loading.js: what is said of a download, whatever the server tells about its length.
+// Also that the page is whole: what index.html names is next to it.
+import { download } from "./js/download.js";
+import { Loading } from "./js/loading.js";
+
+const BYTES = Uint8Array.from({ length: 3 << 20 }, (_, i) => i * 7);
+const PIECE = 1 << 20;
+
+// Three pieces of 1 MiB, with these headers. Returns what the page would have said after each, and at the end.
+async function said(headers, type) {
+  const own = window.fetch;
+  window.fetch = async () => {
+    let at = 0;
+    const response = new Response(new ReadableStream({
+      pull(controller) {
+        if (at === BYTES.length) return controller.close();
+        controller.enqueue(BYTES.slice(at, (at += PIECE)));
+      },
+    }), { headers });
+    if (type) Object.defineProperty(response, "type", { value: type });
+    return response;
+  };
+  const list = document.createElement("ol");
+  list.innerHTML = "<li data-layer=disk><span></span></li>";
+  const [row, words] = [list.firstChild, list.querySelector("span")];
+  const loading = new Loading(list);
+  const seen = [];
+  try {
+    const got = await download("x", "x", (size, total) => {
+      loading.progress("disk", size, total);
+      seen.push(`${words.textContent}, ${Number(row.style.getPropertyValue("--part")).toFixed(2)}`);
+    });
+    if (got.length !== BYTES.length || got.some((b, i) => b !== BYTES[i])) seen.push("other bytes");
+  } finally {
+    window.fetch = own;
+  }
+  return seen.join("; ");
+}
+
+const whole = "1.0 of 3.0 MiB, 0.33; 2.0 of 3.0 MiB, 0.67; 3.0 MiB, 1.00";
+const unknown = "1.0 MiB, 0.00; 2.0 MiB, 0.00; 3.0 MiB, 0.00";
+const cases = [
+  ["the length is known", whole, { "Content-Length": BYTES.length }],
+  ["the server does not tell it", unknown, {}],
+  ["compressed on the way: the length is of something else", unknown, { "Content-Length": 2.5 * PIECE, "Content-Encoding": "gzip" }],
+  ["from another site, which may have compressed it", unknown, { "Content-Length": 2.5 * PIECE }, "cors"],
+  ["a length that proves too short", "1.0 of 1.5 MiB, 0.67; 2.0 MiB, 0.00; 3.0 MiB, 0.00", { "Content-Length": 1.5 * PIECE }],
+];
+const lines = [];
+const check = (name, got, want) => lines.push(got === want ? `ok ${name}` : `not ok ${name}: ${got}, wanted ${want}`);
+for (const [name, want, headers, type] of cases) check(name, await said(headers, type), want);
+
+const page = new DOMParser().parseFromString(await (await fetch("index.html")).text(), "text/html");
+const named = [...page.querySelectorAll("footer a, link[rel=stylesheet], meta[property='og:image'], meta[name='twitter:image']")]
+  .map((e) => e.getAttribute(e.content ? "content" : "href"));
+for (const file of named) check(`${file} is there`, (await fetch(file)).status, 200);
+check("it names", named.join(" "), "style.css og.png og.png about.html");
+
+const failed = lines.filter((line) => line.startsWith("not")).length;
+lines.push(failed ? `FAIL ${failed} of ${lines.length}` : `PASS ${lines.length}`);
+document.getElementById("result").textContent = lines.join("\n");
+</script>

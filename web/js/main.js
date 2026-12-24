@@ -7,6 +7,7 @@
 import { AudioOut } from "./audio.js";
 import { SerialConsole } from "./console.js";
 import { reason, SavedDisk } from "./disk.js";
+import { download } from "./download.js";
 import { EscapeRule, SETTLE } from "./escape.js";
 import { buttonEvent, hidUsage, keyEvent, moveEvents, NO_KEY, textEvent, typesText, wheelEvent } from "./keys.js";
 import { Loading } from "./loading.js";
@@ -76,30 +77,6 @@ function fitScreen() {
   screen.classList.toggle("smooth", smooth);
 }
 addEventListener("resize", fitScreen);
-
-async function download(url, what, progress) {
-  setStatus("loading", `Loading ${what}`);
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`${what} ${url}: HTTP ${response.status}`);
-  // Of a compressed answer the length is that of the compressed bytes, which are not the ones counted here.
-  const total = response.headers.get("Content-Encoding") ? 0 : Number(response.headers.get("Content-Length"));
-  const parts = [];
-  let size = 0;
-  for (const reader = response.body.getReader(); ;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    parts.push(value);
-    size += value.length;
-    progress(size, total);
-  }
-  const data = new Uint8Array(size);
-  let at = 0;
-  for (const p of parts) {
-    data.set(p, at);
-    at += p.length;
-  }
-  return data;
-}
 
 class Runner {
   constructor(machine) {
@@ -427,6 +404,7 @@ async function main() {
   const number = (name, fallback) => Number(query.get(name)) || fallback;
   const get = (layer, url, what) => {
     loading.begin(layer);
+    setStatus("loading", `Loading ${what}`);
     return download(url, what, (size, total) => loading.progress(layer, size, total));
   };
   const emulator = await Machine.compile(await get("emulator", new URL("../n2d_emu.wasm", import.meta.url), "emulator"));
