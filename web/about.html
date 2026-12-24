@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How it is made · nand-to-doom</title>
+<meta name="description" content="A whole computer from scratch, layer by layer: from the NAND gate to Doom.">
+<link rel="stylesheet" href="about.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%230b0c0e'/%3E%3Cpath d='M3 4h5a4 4 0 0 1 0 8H3z' fill='none' stroke='%23e0a63a' stroke-width='1.5'/%3E%3Ccircle cx='13.2' cy='8' r='1.3' fill='none' stroke='%23e0a63a' stroke-width='1.2'/%3E%3C/svg%3E">
+</head>
+<body>
+<svg class="defs" aria-hidden="true"><defs>
+  <g id="nand"><path d="M0 0h14a12 12 0 0 1 0 24H0z"/><circle cx="29" cy="12" r="3"/></g>
+  <marker id="to" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z"/></marker>
+</defs></svg>
+<header>
+  <a class="home" href="index.html"><svg class="mark" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3.5h5.5a4.5 4.5 0 0 1 0 9H2z"/><circle cx="13.6" cy="8" r="1.4"/></svg>nand-to-doom</a>
+  <nav><a href="index.html">The demo</a> <a href="https://github.com/Fedeparg/nand-to-doom">The repository</a></nav>
+</header>
+<main>
+<h1>How it is made</h1>
+<p class="lead">A whole computer from scratch. Every layer of it is our own, down to the logic gate; Doom, at the top, is the guest. This is the way up.
+Next to each layer, the command in the repository that shows it, and where to read more.</p>
+<ol>
+  <li id="gate">
+    <div class="words">
+      <h2>The gate</h2>
+      <p>A NAND gate gives 0 only when both of its inputs are 1. Any other logic can be made of it: these four are an exclusive or, the heart of an adder.</p>
+      <p>The whole chip comes down to this gate, a flip-flop that remembers one bit, and blocks of memory. There is no other primitive.</p>
+    </div>
+    <figure><svg viewBox="0 0 400 150" role="img" aria-label="Four NAND gates wired as an exclusive or">
+      <path class="w" d="M34 29H210M70 29V69H110M34 121H210M70 121V81H110M142 75H175M175 41V109M175 41H210M175 109H210M242 35H280V69H310M242 115H280V81H310M342 75H366"/>
+      <g class="gate"><use href="#nand" x="110" y="63"/><use href="#nand" x="210" y="23"/><use href="#nand" x="210" y="103"/><use href="#nand" x="310" y="63"/></g>
+      <g class="dot"><circle cx="70" cy="29" r="2.5"/><circle cx="70" cy="121" r="2.5"/><circle cx="175" cy="75" r="2.5"/></g>
+      <text x="24" y="33">a</text><text x="24" y="125">b</text><text x="381" y="79">a^b</text>
+    </svg></figure>
+    <dl><div><dt>1</dt><dd>kind of logic gate in the whole chip</dd></div></dl>
+    <p class="proof"><code>make -C rtl stats</code> <a href="https://github.com/Fedeparg/nand-to-doom/blob/main/docs/hdl/TOOLS.md">how operations become gates</a></p>
+  </li>
+  <li id="hdl">
+    <div class="words">
+      <h2>The hardware language</h2>
+      <p>Nobody draws a hundred thousand gates. NHDL is our language for describing circuits; its compiler turns a description into NAND gates, or into a fast program that behaves like them.</p>
+      <p>Are the two the same? A SAT solver proves it, module by module, for every state and every input. A review found that our first check, at random, missed 10 of 56 planted faults; the proof catches all of them.</p>
+    </div>
+    <figure><pre><code><b>module</b> FullAdder(<b>in</b> a: bit, <b>in</b> b: bit, <b>in</b> c: bit,
+                 <b>out</b> s: bit, <b>out</b> co: bit) {
+  s  = a ^ b ^ c;
+  co = (a &amp; b) | (c &amp; (a ^ b));
+}</code></pre></figure>
+    <dl><div><dt>27</dt><dd>modules proven equal</dd></div><div><dt>56 / 56</dt><dd>planted faults caught</dd></div></dl>
+    <p class="proof"><code>make -C rtl equiv</code> <a href="https://github.com/Fedeparg/nand-to-doom/blob/main/docs/hdl/LANGUAGE.md">the language</a> · <a href="https://github.com/Fedeparg/nand-to-doom/blob/main/docs/reviews/hdl.md">the review</a></p>
+  </li>
+  <li id="chip">
+    <div class="words">
+      <h2>The chip</h2>
+      <p>A 32-bit RISC-V processor (RV32IMA) with everything an operating system needs: three privilege levels, virtual memory, interrupts, and devices for disk, screen, sound, input and network.</p>
+      <p>It is a circuit that we <strong>simulate</strong>. It has never been synthesised or put on an FPGA: its longest path crosses over 700 gates.</p>
+    </div>
+    <figure><svg viewBox="0 0 400 214" role="img" aria-label="The chip: a core and the devices, on one bus">
+      <rect class="hot" x="4" y="4" width="392" height="86" rx="6"/><text class="l" x="14" y="21">core: RV32IMA, M/S/U modes, Sv32</text>
+      <rect x="14" y="32" width="62" height="48" rx="4"/><text x="45" y="60">decode</text>
+      <rect x="82" y="32" width="62" height="48" rx="4"/><text x="113" y="60">ALU</text>
+      <rect x="150" y="32" width="72" height="48" rx="4"/><text x="186" y="60">mul / div</text>
+      <rect x="228" y="32" width="62" height="48" rx="4"/><text x="259" y="54">CSRs</text><text class="s" x="259" y="69">traps</text>
+      <rect x="296" y="32" width="90" height="48" rx="4"/><text x="341" y="54">TLB 64+64</text><text class="s" x="341" y="69">page walker</text>
+      <path class="bus" d="M4 107H396"/><path class="w" d="M200 90V107"/>
+      <rect x="4" y="124" width="72" height="36" rx="4"/><text x="40" y="146">RAM</text>
+      <rect x="84" y="124" width="72" height="36" rx="4"/><text x="120" y="146">boot ROM</text>
+      <rect x="164" y="124" width="72" height="36" rx="4"/><text x="200" y="146">timers</text>
+      <rect x="244" y="124" width="72" height="36" rx="4"/><text x="280" y="146">interrupts</text>
+      <rect x="324" y="124" width="72" height="36" rx="4"/><text x="360" y="146">serial</text>
+      <rect x="4" y="170" width="72" height="36" rx="4"/><text x="40" y="192">disk</text>
+      <rect x="84" y="170" width="72" height="36" rx="4"/><text x="120" y="192">screen</text>
+      <rect x="164" y="170" width="72" height="36" rx="4"/><text x="200" y="192">sound</text>
+      <rect x="244" y="170" width="72" height="36" rx="4"/><text x="280" y="192">input</text>
+      <rect x="324" y="170" width="72" height="36" rx="4"/><text x="360" y="192">network</text>
+    </svg></figure>
+    <dl><div><dt>103,564</dt><dd>NAND gates</dd></div><div><dt>6,132</dt><dd>flip-flops</dd></div><div><dt>64 + 64</dt><dd>TLB entries</dd></div></dl>
+    <p class="proof"><code>make -C rtl stats</code> <a href="https://github.com/Fedeparg/nand-to-doom/blob/main/rtl/README.md">the chip</a></p>
+  </li>
+  <li id="emulator">
+    <div class="words">
+      <h2>The emulator</h2>
+      <p>Simulating the circuit gives about 1 MHz, far too slow to play. So the same machine exists twice: the emulator, compiled to WebAssembly, is what runs in the page.</p>
+      <p>The two are kept honest in lock-step: programs run on both, and every instruction retired must be the same. The longest run compared 4,494,456,172 records while our kernel ran its tests on the circuit.</p>
+    </div>
+    <figure><svg viewBox="0 0 400 170" role="img" aria-label="The same program runs on the chip and on the emulator; every instruction is compared">
+      <rect x="2" y="62" width="92" height="46" rx="4"/><text x="48" y="89">one program</text>
+      <path class="w" marker-end="url(#to)" d="M94 76L132 40"/>
+      <path class="w" marker-end="url(#to)" d="M94 94L132 130"/>
+      <rect class="hot" x="136" y="12" width="120" height="50" rx="4"/><text x="196" y="35">the chip</text><text class="s" x="196" y="50">circuit, simulated</text>
+      <rect class="hot" x="136" y="108" width="120" height="50" rx="4"/><text x="196" y="131">the emulator</text><text class="s" x="196" y="146">what you play on</text>
+      <path class="w" marker-end="url(#to)" d="M256 40L292 72"/>
+      <path class="w" marker-end="url(#to)" d="M256 130L292 98"/>
+      <rect x="296" y="58" width="102" height="54" rx="4"/><text x="347" y="83">equal?</text><text class="s" x="347" y="98">each instruction</text>
+    </svg></figure>
+    <dl><div><dt>100 M</dt><dd>instructions per second, the machine's speed</dd></div><div><dt>401 / 401</dt><dd>programs behave as on QEMU, 400 of them random</dd></div></dl>
+    <p class="proof"><code>make -C rtl check</code> <code>rtl/tests/long kernel 800</code> <code>tests/emu-diff/run 1 400</code> <a href="https://github.com/Fedeparg/nand-to-doom/blob/main/docs/contracts/MACHINE.md">the machine, specified</a> · <a href="https://github.com/Fedeparg/nand-to-doom/blob/main/STATUS.md">the long run</a></p>
+  </li>
+  <li id="compiler">
+    <div class="words">
+      <h2>The compiler</h2>
+      <p><code>ncc</code> is a C99 compiler with its own preprocessor, optimiser, assembler and linker, and our own C library under it. It builds everything that runs on the machine.</p>
+      <p>It is inside the image too. In the demo, type <code>ncc hello.c -o hello &amp;&amp; ./hello</code>: the program is compiled in your tab.</p>
+    </div>
+    <figure><svg viewBox="0 0 400 86" role="img" aria-label="hello.c goes through ncpp, ncc1, nas and nld and becomes hello">
+      <rect x="2" y="18" width="52" height="34" rx="4"/><text x="28" y="39">hello.c</text><text class="s" x="28" y="70">your text</text><path class="w" marker-end="url(#to)" d="M54 35L68 35"/>
+      <rect class="hot" x="71" y="18" width="52" height="34" rx="4"/><text x="97" y="39">ncpp</text><text class="s" x="97" y="70">preprocessor</text><path class="w" marker-end="url(#to)" d="M123 35L137 35"/>
+      <rect class="hot" x="140" y="18" width="52" height="34" rx="4"/><text x="166" y="39">ncc1</text><text class="s" x="166" y="70">compiler</text><path class="w" marker-end="url(#to)" d="M192 35L206 35"/>
+      <rect class="hot" x="209" y="18" width="52" height="34" rx="4"/><text x="235" y="39">nas</text><text class="s" x="235" y="70">assembler</text><path class="w" marker-end="url(#to)" d="M261 35L275 35"/>
+      <rect class="hot" x="278" y="18" width="52" height="34" rx="4"/><text x="304" y="39">nld</text><text class="s" x="304" y="70">linker</text><path class="w" marker-end="url(#to)" d="M330 35L344 35"/>
+      <rect x="347" y="18" width="52" height="34" rx="4"/><text x="373" y="39">hello</text><text class="s" x="373" y="70">program</text>
+    </svg></figure>
+    <dl><div><dt>1,593</dt><dd>GCC torture tests passed, 0 failed, 131 excluded with reasons</dd></div><div><dt>1.03×</dt><dd>the instructions that GCC -O2 needs, mean of 9 programs</dd></div></dl>
+    <p class="proof"><code>tests/suites/run cc-c-torture</code> <a href="https://github.com/Fedeparg/nand-to-doom/blob/main/docs/SUITES.md">results and exclusions</a> · <a href="https://github.com/Fedeparg/nand-to-doom/blob/main/cc/docs/PERF.md">speed against GCC</a></p>
+  </li>
+  <li id="system">
+    <div class="words">
+      <h2>The operating system</h2>
+      <p>A kernel with processes, virtual memory, signals and sockets; a file system with a journal, tested by cutting the power in the middle of writes; a TCP/IP stack that talks to Linux.</p>
+      <p>On top, a shell, <code>make</code> and over fifty utilities.</p>
+    </div>
+    <figure><svg viewBox="0 0 400 176" role="img" aria-label="Programs above, kernel below, and system calls between them">
+      <rect x="4" y="6" width="72" height="36" rx="4"/><text x="40" y="28">sh</text>
+      <rect x="84" y="6" width="72" height="36" rx="4"/><text x="120" y="28">make</text>
+      <rect x="164" y="6" width="72" height="36" rx="4"/><text x="200" y="28">ncc</text>
+      <rect x="244" y="6" width="72" height="36" rx="4"/><text x="280" y="28">desktop</text>
+      <rect x="324" y="6" width="72" height="36" rx="4"/><text x="360" y="28">doom</text>
+      <path class="bus" d="M4 62H396"/><text class="s" x="200" y="57">system calls</text>
+      <rect class="hot" x="4" y="76" width="392" height="62" rx="6"/>
+      <rect x="12" y="88" width="72" height="38" rx="4"/><text x="48" y="105">processes</text><text class="s" x="48" y="120">signals</text>
+      <rect x="88" y="88" width="72" height="38" rx="4"/><text x="124" y="105">memory</text><text class="s" x="124" y="120">Sv32 pages</text>
+      <rect x="164" y="88" width="72" height="38" rx="4"/><text x="200" y="105">n2fs</text><text class="s" x="200" y="120">journal</text>
+      <rect x="240" y="88" width="72" height="38" rx="4"/><text x="276" y="105">n2net</text><text class="s" x="276" y="120">TCP/IP</text>
+      <rect x="316" y="88" width="72" height="38" rx="4"/><text x="352" y="105">devices</text><text class="s" x="352" y="120">terminal</text>
+      <text class="s" x="200" y="164">the machine</text>
+      <path class="w" d="M200 138V150"/>
+    </svg></figure>
+    <dl><div><dt>5,392,311</dt><dd>checks of the network stack, against Linux too</dd></div><div><dt>369</dt><dd>cases of shell and utilities</dd></div></dl>
+    <p class="proof"><code>tests/suites/run net</code> <code>tests/suites/run user</code> <a href="https://github.com/Fedeparg/nand-to-doom/blob/main/docs/contracts/SOFTWARE.md">system calls</a> · <a href="https://github.com/Fedeparg/nand-to-doom/blob/main/docs/contracts/FS.md">the file system</a></p>
+  </li>
+  <li id="desktop">
+    <div class="words">
+      <h2>The desktop</h2>
+      <p>A window server, a terminal, an editor, a file manager and a small web browser, with fonts of our own. In the demo, type <code>desktop &amp;</code>.</p>
+      <p>The tests use it as a person would, with mouse and keyboard, and compare what is on the screen with pictures kept from before.</p>
+    </div>
+    <figure><img src="about-desktop.png" width="1024" height="768" loading="lazy" alt="The desktop, with a terminal, a file manager and an editor"></figure>
+    <dl><div><dt>48</dt><dd>tests and steps</dd></div></dl>
+    <p class="proof"><code>tests/suites/run desktop</code> <a href="https://github.com/Fedeparg/nand-to-doom/blob/main/docs/reviews/desktop.md">its review</a></p>
+  </li>
+  <li id="itself">
+    <div class="words">
+      <h2>It rebuilds itself</h2>
+      <p>Inside the running machine, <code>make world</code> compiles the whole system from its own source: compiler, libraries, kernel, programs, desktop. The result is installed, booted, and does it again.</p>
+      <p>Nothing changes from one generation to the next. That does not prove the compiler right (the tests are for that), but it shows that the system can stand on its own.</p>
+    </div>
+    <figure><svg viewBox="0 0 400 158" role="img" aria-label="Generation 0 builds generation 1, which builds generation 2; the three are equal">
+      <rect x="4" y="8" width="112" height="52" rx="4"/><text x="60" y="32">generation 0</text><text class="s" x="60" y="47">by the host</text>
+      <path class="w" marker-end="url(#to)" d="M116 34L140 34"/>
+      <rect class="hot" x="144" y="8" width="112" height="52" rx="4"/><text x="200" y="32">generation 1</text><text class="s" x="200" y="47">by the machine</text>
+      <path class="w" marker-end="url(#to)" d="M256 34L280 34"/>
+      <rect class="hot" x="284" y="8" width="112" height="52" rx="4"/><text x="340" y="32">generation 2</text><text class="s" x="340" y="47">by generation 1</text>
+      <path class="w" d="M60 60V92M200 60V92M340 60V92"/>
+      <path class="bus" d="M60 92H340"/>
+      <text x="200" y="120">161 files, byte for byte the same</text>
+      <text class="s" x="200" y="138">0 differ</text>
+    </svg></figure>
+    <dl><div><dt>161</dt><dd>files identical in generations 0, 1 and 2</dd></div><div><dt>7,606,554</dt><dd>bytes, and not one differs</dd></div></dl>
+    <p class="proof"><code>tests/selfhost/run</code> <a href="https://github.com/Fedeparg/nand-to-doom/blob/main/docs/SELFHOST.md">how, and its limits</a></p>
+  </li>
+  <li id="model" class="plain">
+    <div class="words">
+      <h2>A small language model</h2>
+      <p><code>llm</code> writes children's stories, grammatical and not always coherent. The tokenizer and the inference are ours, in integer arithmetic, since the chip has no floating point. We trained the model on a GPU, with PyTorch as a tool.</p>
+    </div>
+    <dl><div><dt>2.28 M</dt><dd>parameters</dd></div><div><dt>9.6</dt><dd>tokens per second at 100 MIPS</dd></div></dl>
+    <p class="proof"><code>make -C user/llm test</code> <a href="https://github.com/Fedeparg/nand-to-doom/blob/main/docs/LLM.md">the model</a></p>
+  </li>
+  <li id="doom">
+    <div class="words">
+      <h2>Doom</h2>
+      <p>The guest. <strong>Doom is not ours</strong>: the game is <a href="https://github.com/ozkl/doomgeneric">doomgeneric</a> (GPL) and its data <a href="https://freedoom.github.io">Freedoom</a> (BSD). Ours are the compiler that builds it, the system that runs it, and the layer between them, with a synthesizer for the music.</p>
+      <p>Four recorded games are compared at every step with the same game built for a PC: the picture, the palette and the state must match.</p>
+    </div>
+    <figure><img class="pixels" src="about-doom.png" width="320" height="200" loading="lazy" alt="Doom, played in the demo page"></figure>
+    <dl><div><dt>43 – 56</dt><dd>frames per second in the four demos; the game needs 35</dd></div></dl>
+    <p class="proof"><code>make -C ports/doom test</code> <a href="https://github.com/Fedeparg/nand-to-doom/blob/main/ports/doom/README.md">the port, its speed and licences</a></p>
+  </li>
+</ol>
+<section id="limits">
+  <h2>What it is not</h2>
+  <ul>
+    <li>The chip has only been simulated, never built. The page runs the emulator, not the circuit. The desktop and the self-hosting have never run on the circuit.</li>
+    <li>One core, one instruction at a time; no floating-point unit.</li>
+    <li>The first compiler had to be compiled by something: the host's GCC. The emulator and the hardware tools are written in Rust, and do not run inside the machine. Nor is <code>llm</code> part of what rebuilds itself.</li>
+    <li>Three reviews of the compiler found programs compiled wrongly that thousands of tests had missed. They are fixed; there may be more.</li>
+    <li>The page is tested in headless Chrome, and a person has used it in one ordinary browser. Firefox and Safari have not been tried.</li>
+    <li>The reviews in the repository were made by AI agents, other than the ones that wrote the code, not by people.</li>
+  </ul>
+  <p>The whole list is in the <a href="https://github.com/Fedeparg/nand-to-doom/blob/main/README.md#honest-limits">README</a>. What was tested, by whom it was judged, and every test left out and why: <a href="https://github.com/Fedeparg/nand-to-doom/blob/main/docs/SUITES.md">the table of results</a>.</p>
+</section>
+</main>
+<footer><p><a href="index.html">Back to the demo</a> · <a href="https://github.com/Fedeparg/nand-to-doom">Source and documents</a></p></footer>
+</body>
+</html>

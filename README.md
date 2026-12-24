@@ -4,7 +4,9 @@ A whole computer from scratch, from the logic gate to Doom, running in a browser
 description language, RISC-V chip, emulator, C compiler, assembler, linker, C library, operating system and
 desktop, and on top of them the game.
 
-![Doom in the page](docs/img/doom-browser.png)
+![A tour of the demo page: the introduction, a C program compiled and run, the desktop, Doom](docs/img/tour.gif)
+
+*Fifteen seconds of the demo page, at its real speed; what is cut is the time between scenes (`tests/e2e/tour`).*
 
 Doom (third party, like its data) is compiled by our compiler, linked with our C library, and runs on our kernel.
 The page runs it on our emulator; the chip is a circuit that we simulate, far too slowly to play on. Programs
@@ -35,14 +37,15 @@ development machine, that download included, and left about 200 MB in `build/` a
 | `doom` | click the screen to give it keyboard and mouse; Esc releases the mouse and opens the game's menu ([keys](ports/doom/README.md)) |
 | `desktop &` | windows: terminal, editor, file manager, web browser, Doom from the menu; `wmctl quit` ends it |
 | `llm` | a small language model: type how a story begins; Ctrl-D ends it |
+| `ncc hello.c -o hello && ./hello` | compiles a small C program with our compiler, there in the tab, and runs it |
 | `ls /bin`, `help` | all the programs; the introduction again |
 
 The characters are those of your own keyboard layout, on the console and on the desktop: `ñ`, `ç`, accents typed with
 two keys, the symbols behind AltGr. Games go by the position of the keys. The canvas grows with the window, in whole
 multiples of the machine's pixels where that wastes little room.
 
-`build/demo/` is self-contained: any static server that sends `.wasm` as `application/wasm` will do. `make serve` serves
-it again without building. A disk image with Doom contains GPL code: read [`ports/doom/README.md`](ports/doom/README.md) before giving it to others.
+`make serve` serves it again without building. Next to the demo, at `about.html`, is **How it is made**: the way up from the NAND gate
+to Doom, a layer at a time, with diagrams ([`web/about.html`](web/about.html)).
 
 | | |
 |---|---|
@@ -51,9 +54,21 @@ it again without building. A disk image with Doom contains GPL code: read [`port
 | ![The web browser of the desktop](docs/img/browser-page.png) | ![The language model](docs/img/llm.png) |
 | The desktop's web browser, which has no network in the page | `/bin/llm`, a model of 2.28 M parameters |
 
-All are screenshots of the demo page in headless Chrome: `tests/e2e/pictures`, and `tests/e2e/doom --picture OUT.png`.
-Also: [Doom drawn by the simulated circuit](docs/img/doom-circuit.png), and the browser
-[with a network](docs/img/browser.png), in the native emulator (both from earlier builds).
+All are screenshots of the demo page in headless Chrome: `tests/e2e/pictures`. Those of `web/` come from `tests/e2e/social`, and
+[Doom in the page](docs/img/doom-browser.png) from `tests/e2e/doom --picture OUT.png`. Also:
+[Doom drawn by the simulated circuit](docs/img/doom-circuit.png), and the browser [with a network](docs/img/browser.png), in the
+native emulator (both from earlier builds).
+
+### Putting it on a web site
+
+```sh
+make site       # the same as `make image`: leaves in build/demo/ all that has to be uploaded; it uploads nothing
+```
+
+`build/demo/` is self-contained (99 MB, nearly all of it `disk.img`): the page, the emulator, the ROM, the disk, `about.html`, and
+`og.png`, the picture for links. Any static server that sends `.wasm` as `application/wasm` and uses HTTPS will do. A disk image with
+Doom contains GPL code: read the `README.txt` that comes in the directory and [`ports/doom/README.md`](ports/doom/README.md) before
+giving it to others.
 
 ## Architecture
 
