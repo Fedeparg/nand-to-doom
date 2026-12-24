@@ -48,9 +48,14 @@ Updated by the orchestrator at every merge. A new session must be able to contin
 - Contracts v1 fixed: `docs/contracts/{MACHINE,SOFTWARE,WASM,HDL}.md`, `contracts/n2d.def`, `include/n2d/abi.h`. `tools/gendefs --check`.
 
 ## In progress
-As of 2026-12-23, night. Everything approved is merged and pushed; the commission of `docs/BRIEF.md` is complete as far as it was approved.
-- Closing pass merged: README with honest limits, five new screenshots (`tests/e2e/pictures`), `tools/setup` goes on without Docker, the suites table no longer depends on the directory. On main after it: `make check` rc 0, `tests/suites/report --check` rc 0. Team-reported: from a clean clone with no Docker, `make image` 42 s and `make demo` on 127.0.0.1, Doom scenario of `tests/e2e/doom` passed at 47 fps, `tests/e2e/desktop` passed; wasm emulator 268-277 MIPS on a busy host (330 in an earlier run).
-- No other agent is running. No port is open; the demo is served only when Fede asks for it.
+As of 2026-12-24. Decision 28: presentation batch before publishing. Four agents in their own worktrees, one heavy slot each:
+- **page** (Opus high): network in the page through the built-in gateway, persistent disk with factory reset, full screen, loading view, Open Graph tags. Owns `web/`, wasm glue in `crates/emu`, `tests/e2e/`.
+- **presentation** (Opus high): `hello.c` in the intro, animated tour for the README, `web/og.png`, `web/about.html`, `make site`, README pass. Owns `README.md`, `docs/img/`, `tools/demo/`, root `Makefile`.
+- **chip picture** (Opus high): animation of the simulated circuit drawing a Doom frame, `docs/img/doom-circuit.*`.
+- **audit** (Sonnet medium, read-only): secrets, personal data, third-party material and internal notes in the tree and history, before the repository is made public.
+- Then, by the orchestrator: draft of the presentation article; suites table; merge each branch after its gates (decision 25 applies).
+- Done on 24 Dec: page polish (header, footer with the layers, favicon), screenshots retaken, Doom speed table at 100 MHz with ncc, `test_crash` sequence repeated 520 times with no difference.
+- Environment: `/tmp` is a 5.9 GB tmpfs shared with the sister project and hit its quota once (`make check` failed with "Disk quota exceeded", passed when repeated).
 
 ## Next
 - For Fede: the boot text (and `docs/img/shell.png`) links to the GitHub repository, which is private; the speed table in `ports/doom/README.md` is still the one for 50 MHz and GCC; the README says that the reviews were made by AI agents.
