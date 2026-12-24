@@ -55,9 +55,14 @@ to Doom, a layer at a time, with diagrams ([`web/about.html`](web/about.html)).
 | The desktop's web browser; in the page it reaches only the machine's own small site | `/bin/llm`, a model of 2.28 M parameters |
 
 All are screenshots of the demo page in headless Chrome: `tests/e2e/pictures`. Those of `web/` come from `tests/e2e/social`, and
-[Doom in the page](docs/img/doom-browser.png) from `tests/e2e/doom --picture OUT.png`. Also:
-[Doom drawn by the simulated circuit](docs/img/doom-circuit.png), and the browser [with a network](docs/img/browser.png), in the
-native emulator (both from earlier builds).
+[Doom in the page](docs/img/doom-browser.png) from `tests/e2e/doom --picture OUT.png`. Also the browser [with a network](docs/img/browser.png) in the native emulator, from an earlier build.
+
+![The simulated chip, all 103,564 NAND gates, drawing a frame of Doom in its RAM](docs/img/doom-circuit.gates.gif)
+
+The chip itself, as a netlist of NAND gates simulated at about 8,000 cycles per second, drawing the first frame of the game over the title
+picture: what is shown is Doom's own drawing buffer in the circuit's RAM, sampled every 40,000 cycles. The boot up to there ran on the fast
+simulator of the same netlist. The same on the [framebuffer, on the fast simulator](docs/img/doom-circuit.gif), and a
+[still](docs/img/doom-circuit.png); how they are made: [`rtl/README.md`](rtl/README.md).
 
 ### Putting it on a web site
 
