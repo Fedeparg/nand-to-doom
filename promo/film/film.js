@@ -3,7 +3,7 @@
 //
 // Everything moves in one of two ways, by one curve: what is new comes out of an edge (`reveal`, the layers) or is drawn
 // along its line (wires, gates), and what a scene ends with turns into what the next one starts with (`between`). A text
-// does not move once it is there.
+// does not move while it is there to be read, and leaves as it came.
 //
 // To look at it by hand: promo/render --serve, then index.html#SECONDS.
 
@@ -31,7 +31,9 @@ function ease(x) {
   return 3 * (1 - low) * low * low + low ** 3;
 }
 const soft = (t, from, long) => ease(ramp(t, from, long));
-const RISE = 0.45, STEP = 0.09, CARRY = 0.7, LEAVE = 0.25; // seconds: a line's arrival, from one line to the next, from a shape to another, the texts' end
+const RISE = 0.45, STEP = 0.09, CARRY = 0.7, LEAVE = 0.25; // seconds: a line's arrival, from one line to the next, from a shape to another, the end of the labels of a diagram
+const GO = 0.2, AFTER = 0.04;                      // a line's end, and from one line to the next
+const going = (s, i) => s.long - 0.28 + i * AFTER; // when line i of a scene's text leaves
 const leaving = (t, s) => 1 - ramp(t, s.long - LEAVE, LEAVE);
 
 // ---- drawing ----
@@ -56,46 +58,42 @@ function text(string, x, y, style = {}) {
 }
 const TITLE = { size: 72, weight: 500, spacing: -1 };
 
-// A line of text that rises out of its own base line.
-function reveal(t, at, string, x, y, style = {}) {
-  const come = soft(t, at, RISE), size = style.size ?? 44;
-  if (come <= 0) return;
-  alpha(come, () => {
-    if (come < 1) { c.beginPath(); c.rect(0, y - size * 1.1, W, size * 1.42); c.clip(); }
-    text(string, x, y + (1 - come) * size * 0.9, style);
+// A line of text that rises out of its own base line and, from `out` on, goes on up out of its own height.
+function reveal(t, at, string, x, y, style = {}, out = Infinity) {
+  const come = soft(t, at, RISE), gone = 1 - ease(1 - ramp(t, out, GO)), size = style.size ?? 44;
+  if (come <= 0 || gone >= 1) return;
+  alpha(come * (1 - gone), () => {
+    if (come < 1 || gone > 0) { c.beginPath(); c.rect(0, y - size * 1.1, W, size * 1.42); c.clip(); }
+    text(string, x, y + (1 - come - gone) * size * 0.9, style);
   });
 }
 // The same with a number in the place of {…}, with all the digits of its last value, so that the rest stays where it is.
-function counting(t, at, string, value, last, x, y, style) {
+function counting(t, at, string, value, last, x, y, style, out) {
   const digits = thousands(10 ** String(last).length + Math.round(value)).replace(/^1,?/, "");
   const zeros = Math.min(digits.length - 1, digits.match(/^[0,]*/)[0].length);
   const parts = [[digits.slice(0, zeros), "#3a3f49"], [digits.slice(zeros) + string.replace(/\{\w+\}/, ""), style.color]];
   for (const [part, color] of parts) {
-    reveal(t, at, part, x, y, { ...style, color });
+    reveal(t, at, part, x, y, { ...style, color }, out);
     type(style);
     x += c.measureText(part).width;
   }
 }
 
 // A title and at most one line under it, in the column at the left.
-function column(t, s, { at = 0, count } = {}) {
-  const { title, line } = s.text;
+function column(t, s, count) {
+  const { title, line } = s.text, at = 0.05;
   let y = 540 - (title.length * 84 + (line ? 76 : 0)) / 2 + 62;
-  alpha(leaving(t, s), () => {
-    title.forEach((string, i) => {
-      if (string.includes("{")) counting(t, at + i * STEP, string, count, GATES, LEFT, y, TITLE);
-      else reveal(t, at + i * STEP, string, LEFT, y, TITLE);
-      y += 84;
-    });
-    if (line) reveal(t, at + 0.3, line, LEFT, y + 4, { color: SOFT });
+  title.forEach((string, i) => {
+    if (string.includes("{")) counting(t, at + i * STEP, string, count, GATES, LEFT, y, TITLE, going(s, i));
+    else reveal(t, at + i * STEP, string, LEFT, y, TITLE, going(s, i));
+    y += 84;
   });
+  if (line) reveal(t, at + 0.3, line, LEFT, y + 4, { color: SOFT }, going(s, title.length));
 }
-// The same above a frame.
-function heading(t, s, x, { size = 60, at = 0.1, y = s.text.line ? 95 : 125, below = 55 } = {}) {
-  alpha(leaving(t, s), () => {
-    reveal(t, at, s.text.title, x, y, { size, weight: 500, spacing: -0.8 });
-    if (s.text.line) reveal(t, at + 0.2, s.text.line, x, y + below, { size: 36, color: SOFT });
-  });
+// The same above a frame. `end`: when it leaves, if not with the scene.
+function heading(t, s, x, { y = s.text.line ? 88 : 125, at = 0.05, end = s.long } = {}) {
+  reveal(t, at, s.text.title, x, y, TITLE, end - 0.28);
+  if (s.text.line) reveal(t, at + 0.2, s.text.line, x, y + 64, { color: SOFT }, end - 0.28 + AFTER);
 }
 
 // A line drawn from its first point on, as far as `part`.
@@ -154,39 +152,59 @@ const toward = (a, b, p) => { // the size changes by a constant factor, and the 
 };
 const CAMERA = {
   page: (t, b, r) => toward({ x: 0, y: 0, w: 1200 * r, h: 600 * r }, { x: b.x, y: b.y, w: b.w, h: b.w / 2 }, soft(t, 0.8, 1.7)),
-  shell: (t, b, r) => ({ x: 114 * r, y: 60 * r, w: 1200 * r / 2.6, h: 600 * r / 2.6 }),
-  story: (t, b, r) => toward({ x: b.x, y: b.y, w: b.w, h: b.w / 2 }, { x: b.x + 109 * r, y: b.y + 87 * r, w: 390 * r, h: 195 * r }, soft(t, 0.1, 1.5)),
+  shell: (t, b, r) => ({ x: 122 * r, y: mix(65, 89, soft(t, ANSWER, 0.8)) * r, w: 1200 * r / 2.8, h: 600 * r / 2.8 }),
+  story: (t, b, r) => toward({ x: b.x, y: b.y, w: b.w, h: b.w / 2 }, { x: b.x + 111 * r, y: b.y + 89 * r, w: 387 * r, h: 193.5 * r }, soft(t, 0.5, 1.4)),
   doom: (t, b) => b,
 };
+// The console in the shot of the shell, in CSS pixels: when the program answers, where the line of the command begins, and the cursor at the end.
+const ANSWER = 1.6, COMMAND = 159.5, CURSOR = { x: 190, y: 213, w: 4.7, h: 15.5 };
 
-async function footageIn(shape, id, t, a) {
-  if (a <= 0) return;
-  const [part, name, from] = scenes[id].shots[0];
+// Draws it, and returns how a place of the page, in CSS pixels, is found on the canvas.
+async function footageIn(shape, id, t, a, { smooth = id !== "doom", from = 0.5 } = {}) {
+  const [part, name, first] = scenes[id].shots[0];
   const shot = footage[part].shots.find((x) => x.name === name);
-  const n = clamp(Math.round((from + t) * FPS), 0, shot.frames - 1);
+  const n = clamp(Math.round((first + t) * FPS), 0, shot.frames - 1);
   const image = await picture(`footage/${part}/${number(shot.first + n)}.png`);
   const r = image.width / 1200;
   const [x, y, w, h] = shot.screen[n].slice(0, 4).map((v) => v * r);
   const see = CAMERA[id](t, { x, y, w, h }, r);
-  // While the frame has another shape than the camera's picture, the picture fills it and what is left over is cut.
+  // While the frame has another shape than the camera's picture, the picture fills it and what is left over is cut; `from`: 0, at the right only.
   const sw = Math.min(see.w, see.h * shape.w / shape.h), sh = sw * shape.h / shape.w;
+  const [sx, sy] = [see.x + (see.w - sw) * from, see.y + (see.h - sh) / 2];
   alpha(a, () => {
     outline(shape);
     c.clip();
-    c.imageSmoothingEnabled = id !== "doom";
+    c.imageSmoothingEnabled = smooth;
     c.imageSmoothingQuality = "high";
-    c.drawImage(image, see.x + (see.w - sw) / 2, see.y + (see.h - sh) / 2, sw, sh, shape.x, shape.y, shape.w, shape.h);
+    c.drawImage(image, sx, sy, sw, sh, shape.x, shape.y, shape.w, shape.h);
   });
+  const k = shape.w / sw * r;
+  return ({ x, y, w = 0, h = 0 }) => ({ x: shape.x + (x - sx / r) * k, y: shape.y + (y - sy / r) * k, w: w * k, h: h * k });
+}
+// The console, and from the program's answer on a veil over all that is above the command: a light on the rest.
+async function consoleIn(shape, t, a) {
+  const place = await footageIn(shape, "shell", t, a, { from: 0 });
+  alpha(a * 0.6 * soft(t, ANSWER, 0.35), () => {
+    outline(shape);
+    c.clip();
+    c.fillStyle = PANEL;
+    c.fillRect(shape.x, shape.y, shape.w, place({ x: 0, y: COMMAND }).y - shape.y);
+  });
+  return place;
 }
 const FRAME = { stroke: "#3a3f49" };
 
 // ---- the scenes: (t: seconds since the scene began, s: its entry in story.json) ----
 const draw = {};
 
-// The pictures of the GIF, one every 40,000 cycles; at the 14th the first walls come over the title picture.
-const CAPTURE = { x: 850, y: 120, w: 960, h: 600 };
+// The pictures of the GIF, one every 40,000 cycles. Not at a constant pace: quickly where little changes, slowly where the walls,
+// the floor and the ceiling cover the title picture. In the 26th the first beam is across its figure.
+const CAPTURE = { x: 600, y: 60, w: 1280, h: 800 };
+const PACE = [[0, 26], [1.2, 38], [1.8, 58], [5, 78], [9.6, 101]];
 async function captureIn(shape, t) {
-  const image = await picture(`media/circuit/${number(Math.round(mix(14, circuit.frames - 1, ramp(t, 0, 8.4))))}.png`);
+  const i = clamp(PACE.findIndex(([at]) => at > t), 1, PACE.length - 1), next = t >= PACE.at(-1)[0] ? PACE.length - 1 : i;
+  const [[t0, n0], [t1, n1]] = [PACE[next - 1], PACE[next]];
+  const image = await picture(`media/circuit/${number(Math.min(circuit.frames - 1, Math.round(mix(n0, n1, ramp(t, t0, t1 - t0)))))}.png`);
   c.save();
   outline(shape);
   c.clip();
@@ -197,11 +215,11 @@ async function captureIn(shape, t) {
 draw.opening = async (t, s) => {
   await captureIn(CAPTURE, t);
   plate(CAPTURE, FRAME);
+  s.text.title.forEach((line, i) => reveal(t, -1, line, LEFT, 336 + i * 86, TITLE, going(s, i)));
+  s.text.authors.forEach((line, i) => reveal(t, -1, line, LEFT, 606 + i * 58, { color: ACCENT }, going(s, i)));
   alpha(leaving(t, s), () => {
-    s.text.title.forEach((line, i) => text(line, LEFT, 350 + i * 90, { ...TITLE, size: 78 }));
-    s.text.authors.forEach((line, i) => text(line, LEFT, 556 + i * 58, { color: ACCENT }));
-    reveal(t, 0.4, s.text.caption, CAPTURE.x, 792, {});
-    reveal(t, 0.6, s.text.note, CAPTURE.x, 848, { size: 36, color: SOFT });
+    text(s.text.caption, CAPTURE.x, 926);
+    text(s.text.note, CAPTURE.x, 984, { color: SOFT });
   });
 };
 
@@ -211,25 +229,25 @@ draw.page = async (t, s) => {
   if (t < 0.25) { c.save(); c.globalAlpha = 1 - ramp(t, 0, 0.25); await captureIn(shape, 99); c.restore(); }
   await footageIn(shape, "page", t, ramp(t, 0.08, 0.3));
   plate(shape, FRAME);
-  heading(t, s, VIEW.x);
+  heading(t, s, VIEW.x, { at: 0.25 }); // when the frame has left its place
 };
 
 // A NAND gate with its left side at x, its axis at y; size 1 is 40 x 24 with the bubble, as in web/about.html.
 const body = (x, y, k) => ({ x, y: y - 12 * k, w: 26 * k, h: 24 * k, left: 0, right: 12 * k });
 const pen = (k) => k * mix(2.3, 0.9, clamp((k - 2) / 12));
-function nand(x, y, k, { lit = 0, part = 1, bubble = part } = {}) {
+function bubble(x, y, k, lit = 0) {
+  c.beginPath();
+  c.arc(x + 29 * k, y, 3 * k, 0, 2 * Math.PI);
+  c.fillStyle = blend(BOX, ACCENT, lit);
+  c.fill();
+  c.strokeStyle = ACCENT; c.lineWidth = pen(k);
+  c.stroke();
+}
+function nand(x, y, k, { lit = 0, part = 1, bubble: shown = part } = {}) {
   if (part <= 0) return;
-  const width = pen(k);
   alpha(clamp(part * 2), () => plate(body(x, y, k), { fill: BOX }));
-  plate(body(x, y, k), { stroke: ACCENT, width, dash: part < 1 ? [90 * k * part, 200 * k] : [] });
-  alpha(bubble, () => {
-    c.beginPath();
-    c.arc(x + 29 * k, y, 3 * k, 0, 2 * Math.PI);
-    c.fillStyle = blend(BOX, ACCENT, lit);
-    c.fill();
-    c.strokeStyle = ACCENT; c.lineWidth = width;
-    c.stroke();
-  });
+  plate(body(x, y, k), { stroke: ACCENT, width: pen(k), dash: part < 1 ? [90 * k * part, 200 * k] : [] });
+  alpha(shown, () => bubble(x, y, k, lit));
 }
 
 // The one gate, large: 14 times its size, at the centre of the right half.
@@ -239,23 +257,25 @@ const INPUTS = [[0, 0], [0, 1], [1, 0], [1, 1]];
 draw.gate = async (t, s) => {
   const { x, y, k } = BIG;
   // A change of the inputs runs along their wires, and only then the output answers.
-  const n = clamp(Math.floor((t - 0.95) / 0.95), 0, 3), since = t - 0.95 * (n + 1);
+  const n = clamp(Math.floor((t - 1.2) / 0.9), 0, 3), since = t - 1.2 - 0.9 * n;
   const now = INPUTS[n], was = INPUTS[Math.max(0, n - 1)];
   const result = ([a, b]) => (a && b ? 0 : 1);
-  const signal = (points, before, after, from) => {
-    wire(points, { part: soft(t, 0.45, 0.5), color: before ? ACCENT : GREY, width: 7 });
+  const signal = (points, before, after, from, drawn) => {
+    wire(points, { part: drawn, color: before ? ACCENT : GREY, width: 7 });
     if (before !== after) wire(points, { part: ramp(since, from, 0.18), color: after ? ACCENT : GREY, width: 7 });
   };
   const bit = (value, bx, by) => text(value, bx, by + 26, { size: 76, font: "Mono", color: value ? ACCENT : DIM, align: "center" });
   const wires = leaving(t, s);
-  alpha(wires, () => {
+  alpha(wires, () => { // drawn from the gate outwards, once it has arrived; each digit when its wire is there
     [-84, 84].forEach((dy, i) => {
-      signal([[x - 190, y + dy], [x, y + dy]], was[i], now[i], 0);
-      alpha(soft(t, 0.5, 0.4), () => bit(now[i], x - 240, y + dy));
+      const drawn = soft(t, 0.55, 0.35);
+      if (drawn < 1) wire([[x, y + dy], [x - 190, y + dy]], { part: drawn, width: 7 });
+      else signal([[x - 190, y + dy], [x, y + dy]], was[i], now[i], 0, 1);
+      alpha(ramp(t, 0.8, 0.2), () => bit(now[i], x - 240, y + dy));
     });
     const answered = since > 0.3 ? now : was;
-    signal([[x + 32 * k, y], [x + 32 * k + 130, y]], result(was), result(now), 0.2);
-    alpha(soft(t, 0.7, 0.4), () => bit(result(answered), x + 32 * k + 180, y));
+    signal([[x + 32 * k, y], [x + 32 * k + 130, y]], result(was), result(now), 0.2, soft(t, 0.75, 0.3));
+    alpha(ramp(t, 0.95, 0.2), () => bit(result(answered), x + 32 * k + 180, y));
   });
   const p = soft(t, 0, CARRY);
   if (p < 1) {
@@ -263,45 +283,57 @@ draw.gate = async (t, s) => {
     plate(shape, { fill: BOX });
     await footageIn(shape, "page", scenes.page.long + t, 1 - ramp(t, 0, 0.3));
     plate(shape, { stroke: blend("#3a3f49", ACCENT, p), width: mix(2, pen(k), p) });
-  } else nand(x, y, k, { lit: wires * mix(result(was), result(now), ramp(since, 0.18, 0.1)), bubble: soft(t, CARRY, 0.3) });
-  column(t, s, { at: 0.1 });
+  } else nand(x, y, k, { lit: wires * mix(result(was), result(now), ramp(since, 0.18, 0.1)), bubble: 0 });
+  alpha(ramp(t, 0.6, 0.2), () => bubble(x, y, k, wires * mix(result(was), result(now), ramp(since, 0.18, 0.1))));
+  column(t, s);
 };
 
 // Four gates as an exclusive or; coordinates as in web/about.html, of a drawing of 400 x 150. The last number: when each one comes.
-const XOR = [[110, 75, 0], [210, 35, 0.95], [210, 115, 0.95], [310, 75, 1.35]];
-const XOR_WIRES = [[[[34, 29], [210, 29]], 0.5], [[[70, 29], [70, 69], [110, 69]], 0.6], [[[34, 121], [210, 121]], 0.5], [[[70, 121], [70, 81], [110, 81]], 0.6],
-  [[[142, 75], [175, 75]], 0.75], [[[175, 75], [175, 41], [210, 41]], 0.85], [[[175, 75], [175, 109], [210, 109]], 0.85],
-  [[[242, 35], [280, 35], [280, 69], [310, 69]], 1.2], [[[242, 115], [280, 115], [280, 81], [310, 81]], 1.2], [[[342, 75], [366, 75]], 1.6]];
-const CIRCUIT = { x: 880, y: 470, k: 2.15 };
+const XOR = [[110, 75, 0], [210, 35, 1.24], [210, 115, 1.24], [310, 75, 1.76]];
+const XOR_WIRES = [[[[34, 29], [210, 29]], 0.65], [[[70, 29], [70, 69], [110, 69]], 0.78], [[[34, 121], [210, 121]], 0.65], [[[70, 121], [70, 81], [110, 81]], 0.78],
+  [[[142, 75], [175, 75]], 0.98], [[[175, 75], [175, 41], [210, 41]], 1.1], [[[175, 75], [175, 109], [210, 109]], 1.1],
+  [[[242, 35], [280, 35], [280, 69], [310, 69]], 1.56], [[[242, 115], [280, 115], [280, 81], [310, 81]], 1.56], [[[342, 75], [366, 75]], 2.08]];
+const CIRCUIT = { x: 900, y: 470, k: 2.15 };
 
-function xor(ox, oy, k, t = 99) {
-  for (const [points, at] of XOR_WIRES) wire(points.map(([x, y]) => [ox + x * k, oy + y * k]), { part: soft(t, at, 0.4), width: 2.1 * k });
-  for (const [x, y, at] of [[70, 29, 0.6], [70, 121, 0.6], [175, 75, 0.85]]) alpha(ramp(t, at, 0.1), () => { c.beginPath(); c.arc(ox + x * k, oy + y * k, 3.6 * k, 0, 7); c.fillStyle = GREY; c.fill(); });
+function xor(ox, oy, k, t = 99, { pulse = 0 } = {}) {
+  const wires = (color, still) => XOR_WIRES.forEach(([points, at]) => wire(points.map(([x, y]) => [ox + x * k, oy + y * k]), { part: still ? 1 : soft(t, at, 0.45), width: 2.1 * k, color }));
+  wires(GREY);
+  for (const [x, y, at] of [[70, 29, 0.78], [70, 121, 0.78], [175, 75, 1.1]]) alpha(ramp(t, at, 0.1), () => { c.beginPath(); c.arc(ox + x * k, oy + y * k, 3.6 * k, 0, 7); c.fillStyle = GREY; c.fill(); });
+  if (pulse > 0 && pulse < 1) for (const [long, strong] of [[70, 0.35], [45, 0.5], [25, 1]]) alpha(strong, () => { // from the inputs to the output, brighter at its head
+    const head = mix(34, 366 + 70, pulse);
+    c.beginPath();
+    c.rect(ox + (head - long) * k, oy, long * k, 150 * k);
+    c.clip();
+    wires(ACCENT, true);
+  });
   const label = { size: 20.5 * k, font: "Mono" };
-  alpha(soft(t, 0.4, 0.4), () => { text("a", ox + 18 * k, oy + 35 * k, label); text("b", ox + 18 * k, oy + 127 * k, label); });
-  alpha(soft(t, 1.75, 0.4), () => text("a ^ b", ox + 373 * k, oy + 82 * k, { ...label, color: ACCENT, spacing: -0.8 * k }));
-  for (const [x, y, at] of XOR.slice(1)) nand(ox + x * k, oy + y * k, k, { part: soft(t, at, 0.45) });
+  alpha(soft(t, 0.5, 0.4), () => { text("a", ox + 18 * k, oy + 35 * k, label); text("b", ox + 18 * k, oy + 127 * k, label); });
+  alpha(soft(t, 2.2, 0.4), () => text("s", ox + 373 * k, oy + 82 * k, label));
+  for (const [x, y, at] of XOR.slice(1)) nand(ox + x * k, oy + y * k, k, { part: soft(t, at, 0.5) });
 }
 
-const CODE = { x: 880, y: 210, w: 930, h: 150 };
-function code(string) {
-  plate(CODE, { fill: PANEL, stroke: LINE });
-  const style = { size: 64, font: "Mono", color: SOFT }, x = CODE.x + 48, y = CODE.y + 97;
-  text(string, x, y, style);
-  const wide = c.measureText("0").width;
-  text("a ^ b", x + string.indexOf("a ^ b") * wide, y, { ...style, color: ACCENT });
-}
+const CODE = { x: 1010, y: 210, w: 640, h: 150 };
 draw.language = (t, s) => {
   const move = soft(t, 0, CARRY);
   const { x, y, k } = CIRCUIT;
-  xor(x, y, k, t);
+  xor(x, y, k, t, { pulse: ramp(t, 2.9, 0.9) });
   nand(mix(BIG.x, x + XOR[0][0] * k, move), mix(BIG.y, y + XOR[0][1] * k, move), mix(BIG.k, k, move));
-  alpha(soft(t, 0.3, RISE) * leaving(t, s), () => code(s.text.code));
-  column(t, s, { at: 0.1 });
+  alpha(leaving(t, s), () => {
+    alpha(soft(t, 0.1, 0.35), () => plate(CODE, { fill: PANEL, stroke: LINE }));
+    const style = { size: 72, font: "Mono" };
+    type(style);
+    let left = CODE.x + (CODE.w - c.measureText(s.text.code).width) / 2;
+    for (const part of s.text.code.split(/(a \^ b)/)) { // what the circuit is, in amber
+      reveal(t, 0.25, part, left, CODE.y + 99, { ...style, color: part === "a ^ b" ? ACCENT : SOFT });
+      type(style);
+      left += c.measureText(part).width;
+    }
+  });
+  column(t, s);
 };
 
 // One dot for each gate and each flip-flop, 3 pixels from one to the next; the flip-flops, spread evenly among the gates.
-const FIELD = { x: RIGHT, y: 55, across: 340, pitch: 3 };
+const FIELD = { x: 838, y: 55, across: 340, pitch: 3 };
 let field = null;
 function dots() {
   if (field) return field;
@@ -345,7 +377,7 @@ function drawDots(part) { // on the sheet, the dots whose turn is before `part`;
 
 draw.chip = (t, s) => {
   const away = soft(t, 0, 0.9);
-  const gates = drawDots(1.001 * ramp(t, 0.3, 3.7) ** 1.15);
+  const gates = drawDots(1.001 * ramp(t, 0.3, 3.1) ** 1.15);
   c.drawImage(dots().sheet, FIELD.x, FIELD.y);
   const { x, y, k } = CIRCUIT, small = k * (1 - away);
   const { w, h } = fieldShape();
@@ -354,26 +386,45 @@ draw.chip = (t, s) => {
     xor(ox, oy, small);
     nand(ox + XOR[0][0] * small, oy + XOR[0][1] * small, small);
   });
-  column(t, s, { at: 0.1, count: gates });
+  const around = soft(t, 3.4, 0.5);
+  if (around > 0) {
+    const { x, y, w, h } = PACKAGE;
+    c.save();
+    plate({ ...PACKAGE, left: 6, right: 6 }, { stroke: ACCENT, width: 4, dash: around < 1 ? [2 * (w + h) * around, 2 * (w + h)] : [] });
+    c.restore();
+    alpha(soft(t, 3.75, 0.3), () => pins(PACKAGE, soft(t, 3.75, 0.3)));
+  }
+  column(t, s, gates);
 };
+// The outline that makes a chip of the field of dots.
+const PACKAGE = { x: FIELD.x - 12, y: FIELD.y - 12, w: FIELD.across * FIELD.pitch + 23, h: 992 };
+function pins({ x, y, w, h }, part) {
+  c.strokeStyle = ACCENT;
+  c.lineWidth = 6;
+  c.beginPath();
+  for (let i = 0; i < 8; i++) for (const [from, to] of [[x - 2, -16], [x + w + 2, 16]]) { const at = y + h * (i + 0.5) / 8; c.moveTo(from, at); c.lineTo(from + to * part, at); }
+  c.stroke();
+}
 
 const PANELS = [0, 1].map((i) => ({ x: RIGHT + i * 550, y: 240, w: 460, h: 560 }));
 draw.lockstep = (t, s) => {
   const p = soft(t, 0, CARRY), apart = soft(t, 0.3, 0.55);
   const [one, two] = PANELS, row = 76;
-  const left = between(fieldShape(), one, p);
+  const left = between(PACKAGE, one, p);
   const right = { ...two, x: mix(one.x, two.x, apart) };
   if (apart > 0) plate(right, { fill: PANEL, stroke: "#3a3f49" });
-  alpha(ramp(t, 0.1, 0.4), () => plate(left, { fill: PANEL, stroke: "#3a3f49" }));
-  alpha(1 - ramp(t, 0.25, 0.4), () => {
-    if (t < 1 / FPS) drawDots(1.001);
-    c.imageSmoothingEnabled = true;
-    c.drawImage(fullField(), left.x, left.y, left.w, left.h);
+  plate(left, { fill: PANEL });
+  alpha(1 - ramp(t, 0.1, 0.35), () => { // the panel closes over the dots, which stay where they are
+    outline(left);
+    c.clip();
+    c.drawImage(fullField(), FIELD.x, FIELD.y);
   });
+  plate(left, { stroke: blend(ACCENT, "#3a3f49", p), width: mix(4, 2, p) });
+  alpha(1 - ramp(t, 0, 0.15), () => pins(left, 1));
   const labels = leaving(t, s), style = { size: 40, font: "Mono" };
   alpha(labels, () => {
-    reveal(t, 0.35, s.text.left, one.x, one.y - 28, { size: 40 });
-    reveal(t, 0.7, s.text.right, two.x, two.y - 28, { size: 40 });
+    reveal(t, 0.35, s.text.left, one.x, one.y - 28, {});
+    reveal(t, 0.7, s.text.right, two.x, two.y - 28, {});
     reveal(t, 1.1, s.text.note, one.x, one.y + one.h + 76, { color: ACCENT });
   });
   c.save();
@@ -388,7 +439,7 @@ draw.lockstep = (t, s) => {
     alpha(clamp(age * 3 - 0.6) * labels, () => text("=", (one.x + one.w + two.x) / 2, y + 4, { size: 56, font: "Mono", color: ACCENT, align: "center" }));
   });
   c.restore();
-  column(t, s, { at: 0.1 });
+  column(t, s);
 };
 let whole = null;
 function fullField() { // all the dots, whatever was drawn before
@@ -402,17 +453,21 @@ function fullField() { // all the dots, whatever was drawn before
 
 const LAYER = (i) => ({ x: RIGHT, y: 846 - i * 118, w: 990, h: 100, left: 8, right: 8 });
 const comes = (i) => 0.8 + (i - 1) * 1.065;       // the language model, on a chord
-function layer([name, fact], i, last, warm = 0) {
+function layer([name, fact], i, last, warm = 0, words = 1) {
   const box = LAYER(i), guest = i === last;
-  plate(box, { fill: i ? guest ? BG : BOX : "#232831", stroke: guest ? ACCENT : blend(i ? "#3a3f49" : GREY, ACCENT, warm), width: 3, dash: guest ? [12, 9] : [] });
-  text(name, box.x + 36, box.y + 66, { size: 46, weight: 500, color: guest ? ACCENT : TEXT });
-  if (fact) text(fact, box.x + box.w - 36, box.y + 63, { size: 36, color: SOFT, align: "right" });
+  plate(box, { fill: guest ? blend(BG, "#20252d", warm) : i ? "#20252d" : "#2a303a", stroke: guest ? ACCENT : blend(GREY, ACCENT, warm), width: 3, dash: guest ? [12, 9] : [] });
+  alpha(words, () => {
+    text(name, box.x + 36, box.y + 66, { size: 46, weight: 500, color: guest ? ACCENT : TEXT });
+    if (fact) text(fact, box.x + box.w - 36, box.y + 65, { color: SOFT, align: "right" });
+  });
 }
 draw.software = (t, s) => {
   const { layers } = s.text, last = layers.length - 1;
   const p = soft(t, 0, CARRY), base = LAYER(0);
-  if (p < 1) PANELS.forEach((panel, i) => plate(between(panel, { ...base, x: base.x + i * base.w / 2, w: base.w / 2 }, p), { fill: blend(PANEL, "#232831", p), stroke: "#3a3f49" }));
-  alpha(ramp(t, CARRY - 0.25, 0.25), () => layer(layers[0], 0, last));
+  if (p < 1) PANELS.forEach((panel, i) => plate(between(panel, { ...base, x: base.x + i * base.w / 2, w: base.w / 2 }, p), { fill: blend(PANEL, "#2a303a", p), stroke: blend("#3a3f49", GREY, p) }));
+  // At the end a light goes up the pile: all of it stands on the chip.
+  const light = (i) => { const x = ramp(t, 7.5 + i * 0.12, 0.45); return Math.sin(Math.PI * x) ** 2; };
+  alpha(ramp(t, CARRY - 0.25, 0.25), () => layer(layers[0], 0, last, light(0)));
   layers.forEach((entry, i) => {
     const come = i ? soft(t, comes(i), 0.55) : 0;
     if (come <= 0) return;
@@ -421,19 +476,27 @@ draw.software = (t, s) => {
     c.rect(0, 0, W, LAYER(i - 1).y - 2);
     c.clip();
     c.translate(0, (1 - come) * 118);
-    layer(entry, i, last, 1 - ramp(t, comes(i) + 0.4, 0.8));
+    layer(entry, i, last, i === last ? light(i) : Math.max(1 - ramp(t, comes(i) + 0.4, 0.8), light(i)));
     c.restore();
   });
-  column(t, s, { at: 0.1 });
+  column(t, s);
 };
 
 const GRID = { x: RIGHT, y: 260, cell: 28, size: 22, across: 9, down: 18, step: 377 };
 const wide = GRID.across * GRID.cell - 6, high = GRID.down * GRID.cell - 6;
 draw.itself = (t, s) => {
   const { x, y, cell, size, across, down, step } = GRID;
-  const pile = scenes.software.text.layers, top = LAYER(pile.length - 1).y, tall = LAYER(0).y - 18 - top;
-  alpha(1 - ramp(t, 0, 0.3), () => pile.forEach((entry, i) => layer(entry, i, pile.length - 1)));
-  const same = (i) => ramp(t, 1.8 + 0.5 * (i / FILES), 0.12);
+  // Of the pile, what the system builds of itself breaks into files; the others go.
+  const pile = scenes.software.text.layers, first = 1, final = 4;
+  const top = LAYER(final).y, tall = LAYER(first).y + LAYER(first).h - top;
+  pile.forEach((entry, i) => {
+    const part = i >= first && i <= final;
+    alpha(1 - (part ? ramp(t, 0.1, 0.15) : ramp(t, 0, 0.25)), () => {
+      if (i > final) c.translate(0, -25 * soft(t, 0, 0.35));
+      layer(entry, i, pile.length - 1, 0, part ? 1 - ramp(t, 0, 0.08) : 1);
+    });
+  });
+  const same = (i) => ramp(t, 1.5 + 0.8 * (i / FILES), 0.12);
   for (let g = 0; g < 3; g++) for (let i = 0; i < FILES; i++) {
     const [col, row] = [i % across, Math.floor(i / across)];
     const to = { x: x + g * step + col * cell, y: y + row * cell, w: size, h: size };
@@ -442,9 +505,9 @@ draw.itself = (t, s) => {
       const p = soft(t, 0.12 * (1 - row / down), CARRY);
       const from = { x: x + col * 110, y: top + row * (tall / down), w: 106, h: tall / down - 4 };
       Object.assign(to, between(from, to, p));
-      come = ramp(t, 0, 0.2);
+      come = ramp(t, 0.08, 0.12);
     } else {
-      come = soft(t, [0, 0.55, 1.15][g] + 0.4 * (i / FILES), 0.25);
+      come = soft(t, [0, 0.5, 0.85][g] + 0.4 * (i / FILES), 0.25);
       Object.assign(to, { x: to.x + (1 - come) * size / 2, y: to.y + (1 - come) * size / 2, w: size * come, h: size * come });
     }
     if (come <= 0) continue;
@@ -452,13 +515,13 @@ draw.itself = (t, s) => {
   }
   const labels = leaving(t, s);
   alpha(labels, () => {
-    s.text.columns.forEach((how, g) => reveal(t, [0.4, 0.6, 1.2][g], how, x + g * step, y - 32, { size: 40 }));
+    s.text.columns.forEach((how, g) => reveal(t, [0.4, 0.6, 0.9][g], how, x + g * step, y - 32, {}));
     const [from, to, at] = [x + step + wide + 28, x + 2 * step - 28, y + high / 2]; // the second builds the third
-    wire([[from, at], [to, at]], { part: soft(t, 0.95, 0.35), width: 4 });
-    wire([[to - 16, at - 14], [to, at], [to - 16, at + 14]], { part: soft(t, 1.15, 0.25), width: 4 });
-    counting(t, 1.75, s.text.note, FILES * ramp(t, 1.8, 0.6), FILES, x, y + high + 88, { size: 48, color: ACCENT });
+    wire([[from, at], [to, at]], { part: soft(t, 0.65, 0.35), width: 4 });
+    wire([[to - 16, at - 14], [to, at], [to - 16, at + 14]], { part: soft(t, 0.85, 0.25), width: 4 });
+    counting(t, 1.45, s.text.note, FILES * ramp(t, 1.5, 0.9), FILES, x, y + high + 88, { size: 48, color: ACCENT });
   });
-  column(t, s, { at: 0.1 });
+  column(t, s);
 };
 
 draw.shell = async (t, s) => {
@@ -466,7 +529,7 @@ draw.shell = async (t, s) => {
   const p = soft(t, 0, CARRY);
   const shape = between({ x: x + 2 * step - 6, y: y - 6, w: wide + 12, h: high + 12 }, VIEW, p);
   alpha(ramp(t, 0, 0.2), () => plate(shape, { fill: PANEL }));
-  alpha(1 - ramp(t, 0, 0.3), () => {
+  alpha(1 - ramp(t, 0, 0.15), () => {
     const [kx, ky] = [shape.w / (wide + 12), shape.h / (high + 12)];
     c.fillStyle = ACCENT;
     for (let g = 0; g < 3; g++) for (let i = 0; i < FILES; i++) {
@@ -475,42 +538,55 @@ draw.shell = async (t, s) => {
       else c.fillRect(shape.x + (cx + 6) * kx, shape.y + (cy + 6) * ky, size * kx, size * ky);
     }
   });
-  await footageIn(shape, "shell", t, ramp(t, 0.1, 0.3));
+  await consoleIn(shape, t, ramp(t, 0.15, 0.2));
   alpha(ramp(t, 0, 0.2), () => plate(shape, FRAME));
   heading(t, s, VIEW.x);
 };
 
-draw.story = async (t, s) => {
-  plate(VIEW, { fill: PANEL });
-  await footageIn(VIEW, "shell", scenes.shell.long + t, 1 - ramp(t, 0, 0.15));
-  await footageIn(VIEW, "story", t, ramp(t, 0.12, 0.25));
+draw.story = async (t, s) => { // out of the cursor of the console
+  const place = await consoleIn(VIEW, scenes.shell.long - 1 / FPS, 1);
+  const shape = between({ ...place(CURSOR), left: 0, right: 0 }, VIEW, soft(t, 0, CARRY));
+  plate(shape, { fill: blend(ACCENT, PANEL, ramp(t, 0.03, 0.12)) });
+  await footageIn(shape, "story", t, ramp(t, 0.08, 0.15));
   plate(VIEW, FRAME);
+  if (t < CARRY) plate(shape, { stroke: blend(ACCENT, "#3a3f49", ramp(t, 0.3, 0.4)), width: 3 });
   heading(t, s, VIEW.x);
 };
 
+const FULL = { x: 0, y: -120, w: W, h: 1200, left: 0, right: 0 }; // six times the game's pixels; what is cut is at the top
 draw.doom = async (t, s) => {
-  const shape = between(VIEW, { ...DOOM, left: 0, right: 0 }, soft(t, 0, 0.55));
-  plate(shape, { fill: PANEL });
-  await footageIn(shape, "story", scenes.story.long + t, 1 - ramp(t, 0, 0.1));
-  await footageIn(shape, "doom", t, ramp(t, 0.07, 0.15));
-  plate(shape, FRAME);
-  heading(t, s, DOOM.x, { size: 72, at: 0.05, y: 105, below: 62 });
+  const small = { ...DOOM, left: 0, right: 0 }, grown = soft(t, 2.25, 0.8);
+  const shape = grown > 0 ? between(small, FULL, grown) : between(VIEW, small, soft(t, 0, 0.55));
+  if (t < 0.22) await footageIn(shape, "story", scenes.story.long + t, 1);
+  await footageIn(shape, "doom", t, ramp(t, 0, 0.2), { smooth: grown > 0 && grown < 1 });
+  if (grown < 1) plate(shape, FRAME);
+  heading(t, s, DOOM.x, { y: 105, end: 2.4 });
 };
 
 // The mark of the page, as in web/index.html, ten times its size.
 const MARK = { x: W / 2 - 64, y: 112, w: 100, h: 90, left: 0, right: 45 };
 draw.end = async (t, s) => {
-  const p = soft(t, 0, 0.55), shape = between({ ...DOOM, left: 0, right: 0 }, MARK, p);
-  if (t < 0.25) { plate(shape, { fill: BG }); await footageIn(shape, "doom", scenes.doom.long - 1 / FPS, 1 - ramp(t, 0, 0.25)); }
+  const x = ramp(t, 0, 0.9), p = x * x * x * (x * (6 * x - 15) + 10); // the longest way of all, so it also starts slowly
+  const shape = between(FULL, MARK, p);
+  if (t < 0.7) { plate(shape, { fill: BG }); await footageIn(shape, "doom", scenes.doom.long - 1 / FPS, 1 - ramp(t, 0.3, 0.4), { smooth: true }); }
   plate(shape, { stroke: blend("#3a3f49", ACCENT, p), width: mix(2, 13, p) });
-  alpha(soft(t, 0.45, 0.3), () => { c.beginPath(); c.arc(MARK.x + 116, MARK.y + 45, 14, 0, 7); c.strokeStyle = ACCENT; c.lineWidth = 13; c.stroke(); });
+  const chord = 5.06;
+  alpha(soft(t, 0.8, 0.3), () => {
+    c.beginPath(); c.arc(MARK.x + 116, MARK.y + 45, 14, 0, 7);
+    c.fillStyle = blend(BG, ACCENT, soft(t, chord, 0.3)); c.fill();
+    c.strokeStyle = ACCENT; c.lineWidth = 13; c.stroke();
+  });
   const at = (from, string, y, style) => reveal(t, from, string, W / 2, y, { align: "center", ...style });
-  at(0.3, s.text.title, 300, TITLE);
-  at(0.33, s.text.try, 456, { size: 40, color: SOFT });
-  at(0.33, s.text.page, 556, { size: 84, font: "Mono", color: ACCENT, spacing: -2 });
-  at(0.36, s.text.source, 706, { size: 36, color: SOFT });
-  at(0.36, s.text.repository, 774, { size: 52, font: "Mono", spacing: -1 });
-  at(0.35, s.text.credits, 985, { size: 28, color: DIM });
+  const address = { size: 84, font: "Mono", color: ACCENT, spacing: -2 };
+  at(0.7, s.text.title, 300, TITLE);
+  at(0.85, s.text.try, 456, { color: SOFT });
+  at(0.85, s.text.page, 556, address);
+  at(1.05, s.text.source, 706, { color: SOFT });
+  at(1.05, s.text.repository, 774, { size: 52, font: "Mono", spacing: -1 });
+  at(1.25, s.text.credits, 985, { size: 28, color: DIM });
+  type(address);
+  const wide = c.measureText(s.text.page).width;
+  wire([[(W - wide) / 2, 588], [(W + wide) / 2, 588]], { part: soft(t, chord, 0.6), color: ACCENT });
 };
 
 // ---- all of it ----

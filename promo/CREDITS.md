@@ -24,11 +24,14 @@ The rest of what is seen is the project's own. The sound of the game is not in t
 
 - **The page** (0:10 – 0:14 and 0:48 – 1:02) is the demo page in Chrome, filmed by `promo/record` one frame at a time, because a picture of
   the page takes longer than a thirtieth of a second. While it is filmed the page has a clock that advances exactly the time of the film, so
-  the machine is seen at its nominal speed, the one it has on a computer that keeps up with it. Nothing in the pictures is changed; the film enlarges parts of them.
-- **Doom** is played by a script that presses keys at fixed moments. It runs on the emulator, in the page.
-- **The circuit drawing Doom** (0:00 – 0:10) is `docs/img/doom-circuit.gates.gif`: the netlist of NAND gates, simulated, drawing one frame. It was
+  the machine is seen at its nominal speed, the one it has on a computer that keeps up with it. Nothing in the pictures is replaced or left out of what they show; the film enlarges parts of them and, in the scene of the compiler, dims the
+  lines above the command, which stay readable.
+- **Doom** is played by a script that presses keys at fixed moments. It runs on the emulator, in the page. When it fills the film, the top of its picture is cut.
+- **The circuit drawing Doom** (0:00 – 0:10) is `docs/img/doom-circuit.gates.gif`: the netlist of NAND gates, simulated, drawing one frame, all of its pictures from the 26th on, in
+  order, faster where little changes. It was
   taken to that point of the game by the faster simulator of the same chip, `fast`, and went on from there ([how it was made](../rtl/README.md)).
 - **The chip and the emulator** (0:29 – 0:33): the instructions are the first ones of the boot ROM, from both ([`trace.txt`](trace.txt)). The run of over 4 billion
   steps is of the chip on the `fast` simulator (`rtl/tests/long`).
 - **The dots** (0:24 – 0:29) are as many as the chip has: 103,564 grey ones for the NAND gates and 6,132 amber ones for the flip-flops. Their place means nothing.
+- **The line of the hardware language** (0:19 – 0:24), `s = a ^ b;`, was written for the drawing. The compiler of the language does turn an exclusive or into four NAND gates.
 - **162 files** are the programs, libraries, kernel, ROM, fonts, headers and configuration that the system builds of itself ([SELFHOST.md](../docs/SELFHOST.md)).
