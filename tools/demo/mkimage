@@ -15,7 +15,6 @@ rm -rf "$out.tmp"
 mkdir -p "$out.tmp"
 cp -r web/dist/. "$out.tmp/"
 cp "$tdir/rom.bin" "$out.tmp/"
-cp web/about.html web/about.css web/about-*.png web/og.png "$out.tmp/"
 
 # The root file system: a disk with /bin/init is the kernel's root (kernel/main.c).
 tree=build/demo-root

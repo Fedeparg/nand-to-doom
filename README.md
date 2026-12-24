@@ -34,7 +34,7 @@ development machine, that download included, and left about 200 MB in `build/` a
 
 | Type | |
 |---|---|
-| `doom` | click the screen to give it keyboard and mouse; Esc releases the mouse and opens the game's menu ([keys](ports/doom/README.md)) |
+| `doom` | click the screen to give it keyboard and mouse; Alt+Enter or the button under the screen for full screen; Esc releases the mouse and opens the game's menu ([keys](ports/doom/README.md)) |
 | `desktop &` | windows: terminal, editor, file manager, web browser, Doom from the menu; `wmctl quit` ends it |
 | `llm` | a small language model: type how a story begins; Ctrl-D ends it |
 | `ncc hello.c -o hello && ./hello` | compiles a small C program with our compiler, there in the tab, and runs it |
@@ -52,7 +52,7 @@ to Doom, a layer at a time, with diagrams ([`web/about.html`](web/about.html)).
 | ![The console at boot](docs/img/shell.png) | ![The desktop](docs/img/desktop-browser.png) |
 | The console, as it greets you | The desktop: terminal, files, editor |
 | ![The web browser of the desktop](docs/img/browser-page.png) | ![The language model](docs/img/llm.png) |
-| The desktop's web browser, which has no network in the page | `/bin/llm`, a model of 2.28 M parameters |
+| The desktop's web browser; in the page it reaches only the machine's own small site | `/bin/llm`, a model of 2.28 M parameters |
 
 All are screenshots of the demo page in headless Chrome: `tests/e2e/pictures`. Those of `web/` come from `tests/e2e/social`, and
 [Doom in the page](docs/img/doom-browser.png) from `tests/e2e/doom --picture OUT.png`. Also:
@@ -149,11 +149,11 @@ machine, with limits of memory and CPU: elsewhere, leave it out.
 - riscv-arch-test has no tests of Zicsr or Sv32 for 32 bits: those rest on riscv-tests, our kernel and comparisons with QEMU.
 
 **The page**
-- It has no network: what the guest sends is dropped. The desktop's web browser opens the files of the disk. In the native emulator, `--net` gives
-  DHCP, DNS and a small web site to try. HTTP only, no HTTPS.
+- Its network ends inside the tab: the emulator's own gateway gives the machine an address, names and one small web site (`http://www.n2d/`),
+  which the desktop's browser can open. Nothing of the Internet can be reached. The native emulator with `--net-lan` reaches other computers. HTTP only, no HTTPS.
 - Tested in headless Chrome, and by a person in one ordinary browser (Doom with sound, the desktop). Firefox and Safari have not been tried.
 - Keyboard layouts were tested with simulated events, not with physical keyboards (AltGr, Option on a Mac, input methods).
-- The disk is forgotten on reload. The console is not a VT100: it knows cursor left/right, erase and reset, and ignores colours.
+- The disk is kept in the browser between visits ("Factory disk" forgets it); what was written in the last seconds before closing the tab, without `sync`, can be lost. The console is not a VT100: it knows cursor left/right, erase and reset, and ignores colours.
 - The machine runs at 100 million instructions per second; as WebAssembly the emulator reaches about 270 million on the
   development machine while it is busy (`web/test/run --bench`; [`STATUS.md`](STATUS.md) has 330 from an earlier run). On a slower one the guest runs slower than real time; the page shows the ratio.
 
