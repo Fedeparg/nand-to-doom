@@ -2,7 +2,7 @@
 """record [--site DIR] [--out DIR] PART...: film the demo page for the promotional video.
 
 PART is shell, desktop or doom; each one leaves OUT/PART/ with one PNG per thirtieth of a second, shots.json (which
-frames make each shot, and where the machine's screen was on the page) and is deleted first.
+frames make each shot, and where the machine's screen was on the page in each of them) and is deleted first.
 
 What is filmed is the demo page in headless Chrome, used as tests/e2e/tour uses it, with keyboard and mouse events.
 A screenshot takes longer than a thirtieth of a second, so while a shot is being filmed the page's clock
@@ -20,6 +20,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -36,7 +37,9 @@ Failure = e2e.Failure
 
 TOTAL = 560
 FPS = 30
-WIDE = 1200, 675, 1.6          # CSS pixels and device pixels per CSS pixel: the film is 1920 x 1080
+WIDE = 1200, 675, 1.6          # CSS pixels and device pixels per CSS pixel: 1920 x 1080
+NEAR = 1200, 675, 3.2          # the same page for the console, which the film shows from near: 3840 x 2160
+CLEAN = 5.9                    # seconds from the start of the take of Doom that the film may use
 KEYS = {**tour.KEYS, "ArrowDown": 40, "Space": 32, "ShiftLeft": 16, "Comma": 188, "Period": 190}
 CLOCK = """(() => {
   const real = performance.now.bind(performance), raf = window.requestAnimationFrame.bind(window);
@@ -65,12 +68,13 @@ class Film:
 
     def start(self, name):
         self.page.js("filmClock.hold()")
-        self.shots.append({"name": name, "first": self.count})
+        self.shots.append({"name": name, "first": self.count, "screen": []})
 
     def shoot(self, n=1):
         for _ in range(n):
             self.page.js("filmClock.step(), filmClock.step()")
             self.page.chrome.screenshot(os.path.join(self.out, f"{self.count:05}.png"))
+            self.shots[-1]["screen"].append(json.loads(self.page.js(RECT)))   # the page's header grows a line when its text does
             self.count += 1
 
     def film(self, seconds):
@@ -86,10 +90,9 @@ class Film:
     def stop(self):
         shot = self.shots[-1]
         shot["frames"] = self.count - shot["first"]
-        shot["screen"] = json.loads(self.page.js(RECT))
         shot["speed"] = self.page.js('document.getElementById("speed").textContent')
         self.page.js("filmClock.release()")
-        print(f"   {shot['name']}: {shot['frames'] / FPS:.1f} s, {shot['speed']}, screen {shot['screen']}", flush=True)
+        print(f"   {shot['name']}: {shot['frames'] / FPS:.1f} s, {shot['speed']}, screen {shot['screen'][-1]}", flush=True)
 
     def type(self, text, each=2):
         for c in text:
@@ -98,28 +101,22 @@ class Film:
 
     def save(self):
         with open(os.path.join(self.out, "shots.json"), "w") as f:
-            json.dump({"fps": FPS, "shots": self.shots}, f, indent=1)
+            json.dump({"fps": FPS, "shots": self.shots}, f)
 
 
 def view(page, width, height, ratio):
     page.chrome.call("Emulation.setDeviceMetricsOverride", width=width, height=height, deviceScaleFactor=ratio, mobile=False)
 
 
-def visit(page, url, film=None):
-    """Open the page; until the shell's prompt, on film or not."""
+def visit(page, url, size=WIDE):
+    """Open the page; until the shell's prompt."""
     page.chrome.open("about:blank")
-    view(page, *WIDE)
+    view(page, *size)
     page.chrome.call("Emulation.setScrollbarsHidden", hidden=True)
     page.chrome.call("Page.enable")
-    page.chrome.call("Page.addScriptToEvaluateOnNewDocument", source=CLOCK + (";filmClock.hold()" if film else ""))
+    page.chrome.call("Page.addScriptToEvaluateOnNewDocument", source=CLOCK)
     page.chrome.call("Page.navigate", url=url + "?deterministic=1")
     page.expect("the machine", "!!window.n2d", 60)
-    if film:
-        film.start("boot")
-        film.film(0.3)
-        film.until("the shell prompt", f"{CONSOLE}.includes('init: starting /bin/sh') && {CONSOLE}.endsWith({json.dumps(e2e.PROMPT)})", 20)
-        film.film(2.2)
-        film.stop()
     e2e.boot(page)
 
 
@@ -130,15 +127,10 @@ def clear(page):
 
 
 def shell(page, url, film):
-    visit(page, url, film)
+    visit(page, url, NEAR)
     clear(page)
-    film.start("source")
-    film.film(0.3)
-    film.type("tail -9 hello.c")
-    film.film(0.2)
-    page.type("\n")
-    film.film(1.5)
-    film.stop()
+    page.type("grep nand hello.c\n")
+    page.expect("grep", f"{CONSOLE}.includes('nand(int a, int b)') && {CONSOLE}.endsWith({json.dumps(chr(10) + e2e.PROMPT)})", 10)
     mark = len(page.js(CONSOLE))
     film.start("compile")
     film.type(tour.COMPILE)
@@ -169,15 +161,8 @@ def drift(hand):
 def windows(page, url, film):
     visit(page, url)
     clear(page)
-    film.start("start")
-    film.film(0.3)
-    film.type("desktop &")
-    film.film(0.2)
-    page.type("\n")
-    film.until("the desktop's screen mode", f'{desktop.SIZE} === "1024x768"', 20)
-    film.film(1.5)
-    film.stop()
-
+    page.type("desktop &\n")
+    page.expect("the desktop's screen mode", f'{desktop.SIZE} === "1024x768"', 20)
     hand = desktop.Hand(page)
     hand.see("window", "Terminal")
     hand.x, hand.y = hand.dump().pointer
@@ -205,14 +190,14 @@ def windows(page, url, film):
     hand.to(window.x + 60, window.y - 60)
     time.sleep(0.3)
     film.start("windows")
-    film.film(0.5)
+    film.film(1.7)
     glide(window.x + 150, window.y - 10, 0.7)
     hand.button(1)
     film.shoot(4)
     glide(window.x + 225, window.y + 28, 1.4)       # by its title
     film.shoot(3)
     hand.button(0)
-    film.film(1.2)
+    film.film(1.6)
     film.stop()
 
     drift(hand)
@@ -256,6 +241,12 @@ def play(page, url, film):
         held = keys
         film.film(seconds)
     film.stop()
+    # The game turns the whole picture yellow when something is picked up, and no two takes are quite the same.
+    mean = subprocess.run(["ffmpeg", "-v", "error", "-i", os.path.join(film.out, "%05d.png"), "-frames:v", str(round(CLEAN * FPS)), "-vf", "crop=1600:900:160:40,scale=1:1:flags=area,format=rgb24",
+                           "-f", "rawvideo", "-"], check=True, stdout=subprocess.PIPE).stdout
+    flash = [i for i in range(len(mean) // 3) if (mean[3 * i] + mean[3 * i + 1]) / 2 - mean[3 * i + 2] > 28]
+    if flash:
+        raise Failure(f"a yellow picture {flash[0] / FPS:.2f} s into the take, before {CLEAN} s: film it again")
 
 
 DOOM = "doom -warp 1 1 -skill 2"

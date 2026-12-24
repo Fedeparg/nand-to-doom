@@ -2,6 +2,7 @@
 """review [FILM.mp4]: what a reviewer who cannot play the film needs, in build/promo/review/.
 
   sheet-NN.png    one frame a second, with its time, twelve on a sheet
+  phone.png       one frame every two seconds, 390 pixels wide: the size at which a phone shows the film. Look at it at 100 %
   still-ID.png    the middle of each scene, at full size
   scenes.md       the scenes: from when to when, what is shown, every text on the screen
   checks.txt      stream, loudness (ebur128, volumedetect), how smooth each scene is, and every number on the screen looked up in the documents
@@ -43,12 +44,14 @@ def main():
     fps, scenes = story["fps"], story["scenes"]
     os.makedirs(OUT, exist_ok=True)
     for name in os.listdir(OUT):
-        if re.fullmatch(r"(sheet|still)-[\w]+\.png", name):
+        if re.fullmatch(r"(sheet|still)-[\w]+\.png|phone\.png", name):
             os.remove(os.path.join(OUT, name))
 
     label = f"drawtext=fontfile={FONT}:text='%{{pts\\:hms}}':x=12:y=12:fontsize=26:fontcolor=white:box=1:boxcolor=black@0.75:boxborderw=7"
     run("ffmpeg", "-v", "error", "-y", "-i", film, "-vf", f"select='not(mod(n,{fps}))',{label},scale=800:-1,tile=4x3:padding=8:color=0x505050", "-fps_mode", "passthrough",
         os.path.join(OUT, "sheet-%02d.png"))
+    rows = (round(scenes[-1]["end"] * fps) - 1) // (2 * fps) // 6 + 1
+    run("ffmpeg", "-v", "error", "-y", "-i", film, "-vf", f"select='not(mod(n-{fps},{2 * fps}))',scale=390:-1:flags=area,tile=6x{rows}:padding=6:color=0x505050", "-frames:v", "1", os.path.join(OUT, "phone.png"))
     for i, s in enumerate(scenes, 1):
         run("ffmpeg", "-v", "error", "-y", "-ss", f"{(s['start'] + s['end']) / 2:.3f}", "-i", film, "-frames:v", "1", os.path.join(OUT, f"still-{i:02}_{s['id']}.png"))
 
@@ -57,11 +60,11 @@ def main():
         for i, s in enumerate(scenes, 1):
             said = "<br>".join(f"{kind}: " + " / ".join(x.replace("|", "\\|") for x in strings([v]) if x) for kind, v in s["text"].items())
             print(f"| {i} | {s['id']} | {s['start']:.2f} – {s['end']:.2f} | {s['kind']} | {s['shows']} | {said} |", file=f)
-        print("\n`{cycle}` runs from 722,760,000 to 726,800,000 and `{gates}` from 0 to 103,564. A `/` separates lines on the screen.", file=f)
+        print("\n`{gates}` runs from 0 to 103,564 and `{files}` from 0 to 162. A `/` separates lines on the screen.", file=f)
 
     bad = []
     with open(os.path.join(OUT, "checks.txt"), "w") as f:
-        print("## Stream\n" + run("ffprobe", "-v", "error", "-show_entries", "format=duration,size,bit_rate:stream=codec_name,profile,width,height,pix_fmt,color_space,avg_frame_rate,sample_rate,channels", "-of", "compact", film), file=f)
+        print("## Stream\n" + run("ffprobe", "-v", "error", "-show_entries", "format=duration,size,bit_rate:stream=codec_name,profile,width,height,pix_fmt,color_range,color_space,color_transfer,color_primaries,avg_frame_rate,sample_rate,channels", "-of", "compact", film), file=f)
         loud = run("ffmpeg", "-hide_banner", "-nostats", "-i", film, "-map", "0:a", "-af", "ebur128=peak=true:framelog=quiet,volumedetect", "-f", "null", "-")
         print("## Loudness\n" + "\n".join(l for l in loud.splitlines() if re.search(r"Parsed|Summary|^\s+(I|LRA|Peak|Threshold|LRA (low|high)):|loudness|range|peak", l)), file=f)
         print("\n## Frames equal to the one before, scene by scene (stills in the animations are meant; the footage of games should have few)", file=f)
