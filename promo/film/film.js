@@ -490,7 +490,8 @@ function fullField() { // all the dots, whatever was drawn before
 }
 
 const LAYER = (i) => ({ x: RIGHT, y: 846 - i * 118, w: 990, h: 100, left: 8, right: 8 });
-const comes = (i) => 0.8 + (i - 1) * 0.935;       // the language model, on a chord
+const MODEL = 5, OPEN = 4.95, CLOSE = 7;            // the language model comes on a chord, and has the scene for two seconds
+const comes = (i) => (i <= MODEL ? 0.8 + (i - 1) * 0.935 : CLOSE + 0.4);
 function layer([name, fact], i, last, warm = 0, words = 1) {
   const box = LAYER(i), guest = i === last;
   plate(box, { fill: guest ? blend(BG, "#20252d", warm) : i ? "#20252d" : "#2a303a", stroke: guest ? ACCENT : blend(GREY, ACCENT, warm), width: 3, dash: guest ? [12, 9] : [] });
@@ -499,13 +500,36 @@ function layer([name, fact], i, last, warm = 0, words = 1) {
     if (fact) text(fact, box.x + box.w - 36, box.y + 65, { color: SOFT, align: "right" });
   });
 }
+// The layer of the language model while it is open: the story goes on token by token, at the pace that it has in the page. At the
+// end the first words of the line below go to the right of the name, where `layer` has them.
+function running(t, s, open, warm) {
+  const box = LAYER(MODEL), [name, fact] = s.text.layers[MODEL], more = 152 * open;
+  Object.assign(box, { x: box.x - 14 * open, w: box.w + 28 * open, y: box.y - more, h: box.h + more });
+  plate(box, { fill: blend("#20252d", "#2d2a24", open), stroke: blend(GREY, ACCENT, warm), width: 3 + open });
+  const x = box.x + 36, words = 1 - ramp(t, CLOSE - 0.25, 0.15);
+  text(name, x, box.y + 66, { size: 46, weight: 500 });
+  const said = clamp(Math.floor((t - OPEN - 0.4) * 9.6) + 1, 0, s.text.tokens.length), y = box.y + 142;
+  alpha(soft(t, OPEN + 0.15, 0.25) * words, () => {
+    text(s.text.prompt, x, y, { color: SOFT });
+    const from = x + c.measureText(s.text.prompt).width, story = s.text.tokens.slice(0, said).join("");
+    text(story, from, y, { color: ACCENT });
+    c.fillRect(from + c.measureText(story).width + 6, y - 35, 20, 44); // the cursor
+  });
+  const back = soft(t, CLOSE - 0.12, 0.4), down = box.y + box.h - 35; // it passes the name before the box closes
+  type({});
+  const right = box.x + box.w - 36 - c.measureText(fact).width, along = mix(x, right, back);
+  reveal(t, OPEN + 0.25, fact, along, down, { color: blend(TEXT, SOFT, back) });
+  type({});
+  alpha(words, () => reveal(t, OPEN + 0.25, s.text.how, along + c.measureText(fact).width, down, { color: TEXT }));
+}
 draw.software = (t, s) => {
   const { layers } = s.text, last = layers.length - 1;
   const p = soft(t, 0, CARRY), base = LAYER(0);
   if (p < 1) PANELS.forEach((panel, i) => plate(between(panel, { ...base, x: base.x + i * base.w / 2, w: base.w / 2 }, p), { fill: blend(PANEL, "#2a303a", p), stroke: blend("#3a3f49", GREY, p) }));
   // At the end a light goes up the pile: all of it stands on the chip.
-  const light = (i) => { const x = ramp(t, 7.5 + i * 0.12, 0.45); return Math.sin(Math.PI * x) ** 2; };
-  alpha(ramp(t, CARRY - 0.25, 0.25), () => layer(layers[0], 0, last, light(0)));
+  const light = (i) => { const x = ramp(t, 8 + i * 0.09, 0.45); return Math.sin(Math.PI * x) ** 2; };
+  const open = soft(t, OPEN, 0.45) * (1 - soft(t, CLOSE, 0.45)), others = 1 - 0.55 * open;
+  alpha(ramp(t, CARRY - 0.25, 0.25) * others, () => layer(layers[0], 0, last, light(0)));
   layers.forEach((entry, i) => {
     const come = i ? soft(t, comes(i), 0.55) : 0;
     if (come <= 0) return;
@@ -514,7 +538,9 @@ draw.software = (t, s) => {
     c.rect(0, 0, W, LAYER(i - 1).y - 2);
     c.clip();
     c.translate(0, (1 - come) * 118);
-    layer(entry, i, last, i === last ? light(i) : Math.max(1 - ramp(t, comes(i) + 0.4, 0.8), light(i)));
+    if (i === MODEL && t < CLOSE + 0.5) running(t, s, open, 1);
+    else if (i === MODEL) layer(entry, i, last, Math.max(1 - ramp(t, 8 + i * 0.09 + 0.2, 0.4), light(i))); // its edge stays until the light has gone by
+    else alpha(i < MODEL ? others : 1, () => layer(entry, i, last, i === last ? light(i) : Math.max(1 - ramp(t, comes(i) + 0.4, 0.8), light(i))));
     c.restore();
   });
   column(t, s);
@@ -653,7 +679,7 @@ async function seek(n) {
   await draw[s.id](t - s.start, s);
   return n;
 }
-window.film = { seek, frames: Math.round(story.scenes.at(-1).end * FPS) };
 const show = () => seek(Math.round(Number(location.hash.slice(1) || 0) * FPS));
 addEventListener("hashchange", show);
 await show();
+window.film = { seek, frames: Math.round(story.scenes.at(-1).end * FPS) }; // only now: two of them at once would draw over each other
