@@ -2,10 +2,11 @@
 """tour [--site DIR | --url URL] [--frames DIR] [--only-encode] [OUT.gif]: the animated tour of the README.
 
 Uses the demo page (default build/demo) in headless Chrome as a visitor would: reads the introduction,
-compiles and runs hello.c, starts the desktop, moves a window, starts Doom from the menu, and plays. Screenshots
+compiles and runs hello.c, starts the desktop, moves a window, has the language model write the beginning of a story,
+starts Doom from the menu, and plays. Screenshots
 taken on the way, each with the time it was on the screen, become OUT.gif (default docs/img/tour.gif), 800 pixels
 wide. Nothing is drawn, retouched or speeded up; what is cut is the time between scenes: windows that are opened by commands, the game's menus.
-It fails if hello.c does not print what it should, or if Doom does not get to draw.
+It fails if hello.c does not print what it should, if the story is not the one of its seed, or if Doom does not get to draw.
 
 Frames stay in build/e2e/tour/ (--frames) until the next run; --only-encode makes the GIF again from them.
 Needs `make image` with Doom, and ffmpeg. Heavy (Chrome): tools/heavy timeout 300 tests/e2e/tour
@@ -125,6 +126,8 @@ def scenario(page, url, out):
     page.expect("the page", '!!document.getElementById("status") && !!window.n2d', 20)
     camera.until("the shell prompt", f"{CONSOLE}.includes('init: starting /bin/sh') && {CONSOLE}.endsWith({json.dumps(e2e.PROMPT)})", 60)
     e2e.boot(page)
+    camera.cut()
+    time.sleep(1)                               # the list of what was loading fades away
     camera.hold(1.5)
     mark = len(page.js(CONSOLE))
     typed(COMPILE)
@@ -173,6 +176,31 @@ def scenario(page, url, out):
     glide(window.x + 380, window.y + 60, 10)    # by its title
     hand.button(0)
     camera.film(0.4)
+    print("ok desktop: windows, one of them moved", flush=True)
+
+    # A story, as `llm -seed 1` writes it.
+    camera.cut()
+    hand.shell("wmctl run stories -seed 1")
+    write = hand.see("button", "Write")
+    clear()
+    page.js('document.getElementById("screen-keys").focus()')
+    glide(*write.centre(), 6)
+    hand.button(1)
+    hand.button(0)
+    camera.film(STORY)
+    camera.cut()
+    hand.see("line", desktop.STORY, 5)
+    hand.shell("wmctl close Stories")           # and with it llm, which would take time from Doom
+    end = time.monotonic() + 5
+    while hand.dump().all("window", "Stories") or re.search(r"\bllm\b", hand.shell("ps")):
+        if time.monotonic() > end:
+            raise Failure("Stories does not close, or llm goes on without it")
+        time.sleep(0.2)
+    clear()
+    page.js('document.getElementById("screen-keys").focus()')
+    print("ok Stories: the language model writes", flush=True)
+
+    # Doom, from the menu.
     glide(*start.centre(), 6)
     hand.button(1)
     hand.button(0)
@@ -180,9 +208,6 @@ def scenario(page, url, out):
     glide(*doom.centre(), 5)
     hand.button(1)
     hand.button(0)
-    print("ok desktop: windows, one of them moved", flush=True)
-
-    # Doom.
     camera.film(0.3)
     camera.cut()                                # while it loads
     page.expect("Doom's screen mode", f'{desktop.SIZE} === "320x200"', 30)
@@ -205,6 +230,7 @@ def scenario(page, url, out):
     print(f"ok Doom; {len(camera.frames)} frames, {sum(s for _, s in camera.frames):.1f} s", flush=True)
 
 
+STORY = 6       # seconds of its writing: one to load the model, then some fifty tokens
 PLAY = [("ArrowUp", 2.6), ("ArrowUp+ArrowLeft", 0.01), ("ControlLeft", 1.4)]
 
 

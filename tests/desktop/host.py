@@ -466,7 +466,8 @@ def desktop(**kw):
     """Decorator: the test gets a running desktop, which must end without complaints."""
     def wrap(f):
         def run(tmp):
-            d = Desk(HDIR, CONF + kw.get("conf", ""), env={"PS1": "$ ", "ENV": "", "LC_ALL": "C.UTF-8"})
+            path = f"{tmp}/bin:{HDIR}/bin:{os.environ['PATH']}"     # in tmp/bin, programs of the test's own
+            d = Desk(HDIR, CONF + kw.get("conf", ""), env={"PS1": "$ ", "ENV": "", "LC_ALL": "C.UTF-8", "PATH": path})
             try:
                 f(d, tmp)
                 if os.environ.get("SHOTS"):
@@ -530,6 +531,112 @@ def windows(d, tmp):
     d.gone("window", re.compile("Editor"))
     d.click(d.see("button", "Close"))
     d.gone("window")
+
+
+WRITER = """#!/usr/bin/env python3
+import os, sys, time
+if not os.path.exists(os.path.dirname(__file__) + "/model"):
+    sys.exit("llm: cannot read the model")
+with open(os.path.dirname(__file__) + "/started", "a") as f:
+    f.write(f"{os.getpid()} {sys.argv[1:]}\\n")
+seed, prompt = int(sys.argv[2]), sys.argv[3]
+words = f"{prompt}, there was a story number {seed}.\\n" + "It went on and on. " * 60 + "\\nThe last line."
+for i, w in enumerate(words.split(" ")):
+    print(w if i == 0 else " " + w, end="", flush=True)
+    time.sleep(0.005 if seed < 50 else 0.1)
+print()
+"""
+
+
+@desktop()
+def stories(d, tmp):
+    """The window for llm, with another program in its place: the real one does not run here"""
+    def started():
+        with contextlib.suppress(FileNotFoundError):
+            return [line.split(" ", 1) for line in open(tmp + "/bin/started").read().splitlines()]
+        return []
+
+    def runs(pid):
+        return os.path.exists(f"/proc/{pid}")
+
+    def ended(n):
+        """Of the n writers that there have been, none is left: not even as a zombie."""
+        equal(len(started()), n, "writers")
+        d.wait(lambda: not any(runs(pid) for pid, _ in started()), "the end of the writers")
+
+    os.mkdir(tmp + "/bin")
+    begin = "Once upon a time"
+    # without the program, and then without its model: a sentence says so
+    d.ctl("run", "env", f"PATH={tmp}/bin", d.bin + "/stories", "-seed", "7")    # whatever llm the host may have
+    equal(d.see("field").text, begin, "the beginning that it proposes")
+    d.click(d.see("button", "Write"))
+    d.see("line", re.compile("llm, is not installed here"))
+    d.see("label", re.compile("^There is no story"))
+    d.key("alt+f4")
+    d.gone("window")
+
+    with open(tmp + "/bin/llm", "w") as f:
+        f.write(WRITER)
+    os.chmod(tmp + "/bin/llm", 0o755)
+    d.ctl("run", "stories", "-seed", "7")
+    d.click(d.see("button", "Write"))
+    d.see("line", "llm: cannot read the model")
+    d.see("label", re.compile("^There is no story"))
+    equal(started(), [], "writers without a model")
+
+    # a story to its end, wrapped, with its end in sight; the same seed, then the next
+    open(tmp + "/bin/model", "w").close()
+    d.click(d.see("button", "Write"))
+    d.see("label", "Written (seed 7)", 20)
+    ended(1)
+    equal(started()[0][1], f"['-seed', '7', '{begin}']", "arguments")
+    d.see("line", "The last line.")
+    d.key("pgup")
+    d.key("pgup")
+    d.see("line", f"{begin}, there was a story number 7.")
+    w = d.dump().find("window", "Stories")
+    window_picture(d, "stories", "Stories")
+    lines = [i for i in d.dump().all("line")]
+    equal(len(lines) > 5 and all(i.text == i.text.strip() for i in lines), True, "lines broken between words")
+    d.drag(w.x + w.w, w.y + w.h, w.x + w.w - 150, w.y + w.h - 100)      # narrower: other lines, the same words
+    d.wait(lambda: d.dump().find("window").w == w.w - 150, "resized")
+    d.wait(lambda: d.dump().all("line") and max(len(i.text) for i in d.dump().all("line")) < max(len(i.text) for i in lines), "wrapped again")
+    d.click(d.see("button", "Another one"))
+    d.see("label", "Written (seed 8)", 20)
+    ended(2)
+    d.key("alt+f4")
+    d.gone("window")
+
+    # slow ones: the text comes as it is written, and every way to leave ends the writer
+    d.ctl("run", "stories", "-seed", "60", "The", "cat")
+    equal(d.see("field").text, "The cat", "the beginning from the command line")
+    d.type("-The dog\n")                                     # in place of what is selected
+    d.see("line", re.compile("^ -The dog, there was"))
+    d.see("label", "Writing... (seed 60)")
+    d.click(d.see("button", "Stop"))
+    d.see("label", "Stopped (seed 60)")
+    ended(3)
+    d.see("line", re.compile("^ -The dog, there was"))      # what there was stays
+    d.click(d.see("button", "Write"))
+    d.wait(lambda: len(started()) == 4, "the fourth")
+    d.click(d.see("button", "Another one"))
+    d.wait(lambda: len(started()) == 5, "the fifth")
+    d.wait(lambda: not runs(started()[3][0]), "the end of the fourth, for the fifth")
+    d.see("label", "Writing... (seed 61)")
+    equal(runs(started()[4][0]), True, "the fifth writes")
+    d.key("alt+f4")
+    d.gone("window")
+    ended(5)
+    d.ctl("run", "stories", "-seed", "70")
+    d.click(d.see("button", "Write"))
+    d.wait(lambda: len(started()) == 6, "the sixth")
+    d.ctl("quit", check=False)                              # the desktop goes first
+    d.server.wait(10)
+    end = time.monotonic() + 10
+    while runs(started()[5][0]):
+        if time.monotonic() > end:
+            raise Failure("the writer goes on without the desktop")
+        time.sleep(0.03)
 
 
 @desktop(conf="autostart terminal\n")

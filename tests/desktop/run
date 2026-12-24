@@ -30,7 +30,7 @@ HZ = 50_000_000
 SECOND = HZ
 LIMIT = 400             # seconds of the machine's time; no run may be longer
 CONF = ("size 1024 768\nlayout us\nmenu Terminal = terminal\nmenu Text editor = editor\nmenu Web browser = browser\n"
-        "menu Files = files\nmenu Doom = takeover doom\n")
+        "menu Files = files\nmenu Stories = stories\nmenu Doom = takeover doom\n")
 
 
 class Machine(Input):
@@ -41,6 +41,7 @@ class Machine(Input):
         tree = work + "/tree"
         shutil.copytree(os.environ.get("ROOTFS", TDIR + "/root"), tree, symlinks=True)
         self.doom = os.path.exists(tree + "/bin/doom")
+        self.llm = os.path.exists(tree + "/bin/llm") and os.path.exists(tree + "/usr/share/llm/stories.q8")
         open(tree + "/etc/desktop.conf", "w").write(CONF)
         open(tree + "/etc/start-desktop", "w").close()
         for name, header in ("good", 40), ("bad", 2 ** 32 - 78):    # the palette follows the header, so far as it says
@@ -259,6 +260,32 @@ def steps(m):
         yield "Doom, and back"
     else:
         print("skip Doom: not in the staging tree (make -C ports/doom install)")
+
+    if m.llm:                   # make -C user/llm install
+        m.shell("wmctl run stories -seed 1")
+        m.click(m.see("button", "Write", 2))
+        m.see("line", re.compile("^Once upon a time, there was a jolly hippo. He"), 12)
+        m.shot("9b-stories")
+        equal(len(re.findall(r"\bllm\b", m.shell("ps"))), 1, "writers while it writes")
+        m.click(m.see("button", "Stop"))
+        m.see("label", "Stopped (seed 1)")
+        equal(re.findall(r"\bllm\b", m.shell("ps")), [], "writers after Stop")
+        m.click(m.see("button", "Another one"))
+        m.see("label", "Writing... (seed 2)")
+        equal(len(re.findall(r"\bllm\b", m.shell("ps"))), 1, "writers of the next story")
+        m.key("alt+f4")
+        m.later(1)
+        equal(re.findall(r"\bllm\b|\bstories\b", m.shell("ps")), [], "writers without the window")
+        yield "Stories: the language model writes, and ends with its window"
+    else:
+        m.click(d.find("button", "N2D"))
+        m.click(m.see("menu", "Stories"))
+        m.click(m.see("button", "Write", 2))
+        m.see("label", re.compile("^There is no story"), 3)
+        m.see("line", re.compile("llm, is not installed here|cannot read the model"))
+        m.key("alt+f4")
+        m.later(1)
+        print("skip Stories with the model: not in the staging tree (make -C user/llm install)")
 
     m.shell("wmctl run browser file:/etc/bmp.html")
     w = m.see("words", "Two pictures", 3).window
