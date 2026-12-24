@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """record [--site DIR] [--out DIR] PART...: film the demo page for the promotional video.
 
-PART is shell, desktop or doom; each one leaves OUT/PART/ with one PNG per thirtieth of a second, shots.json (which
+PART is hook, shell, desktop or doom; each one leaves OUT/PART/ with one PNG per thirtieth of a second, shots.json (which
 frames make each shot, and where the machine's screen was on the page in each of them) and is deleted first.
 
 What is filmed is the demo page in headless Chrome, used as tests/e2e/tour uses it, with keyboard and mouse events.
@@ -39,6 +39,7 @@ TOTAL = 560
 FPS = 30
 WIDE = 1200, 675, 1.6          # CSS pixels and device pixels per CSS pixel: 1920 x 1080
 NEAR = 1200, 675, 3.2          # the same page for the console, which the film shows from near: 3840 x 2160
+CLOSE = 1200, 675, 3.0         # for the opening, where a pixel of the game is 6 x 6 of the film: 3600 x 2025
 CLEAN = 5.9                    # seconds from the start of the take of Doom that the film may use
 KEYS = {**tour.KEYS, "ArrowDown": 40, "Space": 32, "ShiftLeft": 16, "Comma": 188, "Period": 190}
 CLOCK = """(() => {
@@ -249,8 +250,21 @@ def play(page, url, film):
         raise Failure(f"a yellow picture {flash[0] / FPS:.2f} s into the take, before {CLEAN} s: film it again")
 
 
+def hook(page, url, film):
+    """The opening: the first of the game's own recorded demos, played back in the page, where the monsters are near."""
+    visit(page, url, CLOSE)
+    clear(page)
+    page.type("doom -playdemo demo1\n")
+    page.expect("Doom's screen mode", f'{desktop.SIZE} === "320x200"', 30)
+    time.sleep(HOOK[0])
+    film.start("demo")
+    film.film(HOOK[1])
+    film.stop()
+
+
+HOOK = 36.8, 7                  # seconds into the demo, and how many of them
 DOOM = "doom -warp 1 1 -skill 2"
-PARTS = {"shell": shell, "desktop": windows, "doom": play}
+PARTS = {"hook": hook, "shell": shell, "desktop": windows, "doom": play}
 
 
 def main():
