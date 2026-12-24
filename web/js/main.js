@@ -325,9 +325,10 @@ function connectInput(runner) {
   });
   $("fullscreen").hidden = !document.fullscreenEnabled;
   $("fullscreen").addEventListener("click", turn);
-  // Ctrl+Alt+Enter, wherever the keyboard is. The machine sees Ctrl and Alt go down and up, not the Enter.
+  // Alt+Enter, wherever the keyboard is. The machine sees Alt go down and up, not the Enter: in Doom Alt
+  // by itself does nothing, while Ctrl would fire. With Ctrl held it is not this: so arrives AltGr on Windows.
   document.addEventListener("keydown", (e) => {
-    if (!/^(Numpad)?Enter$/.test(e.code) || !e.ctrlKey || !e.altKey || $("display").hidden || !document.fullscreenEnabled) return;
+    if (!/^(Numpad)?Enter$/.test(e.code) || !e.altKey || e.ctrlKey || e.metaKey || $("display").hidden || !document.fullscreenEnabled) return;
     e.preventDefault();
     e.stopImmediatePropagation();
     if (!e.repeat) turn();

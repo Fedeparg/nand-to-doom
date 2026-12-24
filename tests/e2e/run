@@ -163,13 +163,12 @@ def full_screen(page):
     """
     full = 'document.fullscreenElement?.id === "display"'
     keys = lambda: page.js("words.splice(0).filter((w) => /^0[12]/.test(w)).join(' ')")
-    ESC, CTRL_ALT = "01000029 02000029", "010000e0 010000e2 020000e2 020000e0"
+    ESC, ALT = "01000029 02000029", "010000e2 020000e2"
 
     def chord():
-        for kind, held in ("rawKeyDown", (2, 3, 3)), ("keyUp", (3, 2, 0)):
-            order = [("Control", "ControlLeft", 17), ("Alt", "AltLeft", 18), ("Enter", "Enter", 13)]
-            for (key, code, vk), modifiers in zip(order if kind == "rawKeyDown" else order[::-1], held):
-                page.chrome.call("Input.dispatchKeyEvent", type=kind, key=key, code=code, windowsVirtualKeyCode=vk, modifiers=modifiers)
+        for kind, key, code, vk, modifiers in (("rawKeyDown", "Alt", "AltLeft", 18, 1), ("rawKeyDown", "Enter", "Enter", 13, 1),
+                                               ("keyUp", "Enter", "Enter", 13, 1), ("keyUp", "Alt", "AltLeft", 18, 0)):
+            page.chrome.call("Input.dispatchKeyEvent", type=kind, key=key, code=code, windowsVirtualKeyCode=vk, modifiers=modifiers)
 
     def go(way, how, wanted):
         page.js(how) if isinstance(how, str) else how()
@@ -205,13 +204,13 @@ def full_screen(page):
 
     page.click_on("console")
     mark = len(page.js(CONSOLE))
-    go(True, chord, "")                 # Ctrl and Alt went down on the console, which has no use for them
+    go(True, chord, "")                 # Alt went down on the console, which has no use for it
     page.capture()
-    go(False, chord, CTRL_ALT)
+    go(False, chord, ALT)
     page.click_on("console")
     if page.js(CONSOLE)[mark:]:
-        raise Failure(f"Ctrl+Alt+Enter typed {page.js(CONSOLE)[mark:]!r} on the console")
-    step("Ctrl+Alt+Enter enters and leaves full screen; the machine gets no Enter and no Esc from it")
+        raise Failure(f"Alt+Enter typed {page.js(CONSOLE)[mark:]!r} on the console")
+    step("Alt+Enter enters and leaves full screen; the machine gets no Enter and no Esc from it")
 
 
 def introduction(page):
@@ -242,6 +241,23 @@ def again(page, how):
     page.expect("the reload", "window.before_reload === undefined && window.n2d !== undefined", 30)
     boot(page)
     return page.js('document.getElementById("notice").hidden ? null : document.getElementById("notice").textContent')
+
+
+def guest_reboot(page):
+    """`reboot` in the machine, not on the page: it starts over with its disk, and finds the network again."""
+    page.command("echo rebooted > /home/note")
+    page.js("n2d.serial.clear()")
+    page.type("reboot\n")
+    page.expect("the machine to start again", f"{CONSOLE}.includes('N2D kernel') && {CONSOLE}.endsWith({json.dumps(PROMPT)})", 30)
+    page.expect("the canvas to go", 'document.getElementById("display").hidden', 5)
+    if page.command("cat /home/note").split("\n")[1] != "rebooted":
+        raise Failure("the disk after a reboot")
+    deadline = time.monotonic() + 10
+    while "state up" not in page.command("cat /dev/net"):
+        if time.monotonic() > deadline:
+            raise Failure("no network after a reboot")
+        time.sleep(0.2)
+    step("the machine reboots by itself, with its disk and its network")
 
 
 def disk(page):
@@ -473,6 +489,7 @@ def scenario(page, url):
     step("Reset boots again")
 
     header(page)
+    guest_reboot(page)
     start(page)
     disk(page)
 
