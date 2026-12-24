@@ -4,6 +4,8 @@ A whole computer from scratch, from the logic gate to Doom, running in a browser
 description language, RISC-V chip, emulator, C compiler, assembler, linker, C library, operating system and
 desktop, and on top of them the game.
 
+**Try it: <https://nand-to-doom.pages.dev>** (about 21 MB to load; nothing is installed and nothing leaves the tab).
+
 ![A tour of the demo page: the introduction, a C program compiled and run, the desktop, a story by the language model, Doom](docs/img/tour.gif)
 
 *Twenty-two seconds of the demo page, at its real speed; what is cut is the time between scenes (`tests/e2e/tour`).*
@@ -15,7 +17,7 @@ run on both in lock-step, and every instruction retired must be the same. One is
 ## Run it
 
 ```sh
-git clone <this repository> && cd nand-to-doom
+git clone https://github.com/Fedeparg/nand-to-doom && cd nand-to-doom
 tools/third_party/fetch doomgeneric freedoom    # the game and its data, 63 MB; without them the demo has no Doom
 make demo                                       # builds everything and serves http://localhost:8000/
 ```
