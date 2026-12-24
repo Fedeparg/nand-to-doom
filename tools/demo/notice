@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# The README.txt of the demo site, for whoever uploads it:  notice TREE SITE   (prints it; mkimage installs it)
+# TREE is the root file system of the image, SITE the directory with everything else in place.
+set -euo pipefail
+tree=$1 site=$2
+repo=https://github.com/Fedeparg/nand-to-doom
+commit=$(git rev-parse HEAD)
+[ -z "$(git status --porcelain --untracked-files=no)" ] || commit="$commit, with changes that are not committed"
+mb() { echo "$(($(stat -c %s "$site/$1") / 1000000)) MB"; }
+cat <<END
+nand-to-doom, the demo: a whole computer from scratch, in a browser tab.
+$repo
+Built from commit $commit.
+
+This directory is complete: any static web server will do, at the root of a site or
+below it. There is nothing to run on the server, and no other server is asked for anything.
+
+  index.html, style.css, js/   the page
+  n2d_emu.wasm                 the emulator
+  rom.bin, disk.img            the machine's boot ROM and its disk ($(mb disk.img))
+  about.html and about*        "How it is made"
+  og.png                       the picture for links to the page
+
+The server
+- must send .wasm as application/wasm;
+- must use HTTPS, except on localhost: without it browsers give a page no sound;
+- should compress disk.img if it can: gzip leaves about a quarter of it. Some hosts
+  refuse files of this size: look at their limits.
+END
+if [ -x "$tree/bin/doom" ]; then
+    doom=$(grep -om1 'doomgeneric) echo "[0-9a-f]\{40\}' tools/third_party/fetch | grep -o '[0-9a-f]\{40\}')
+    cat <<END
+
+disk.img contains software under the GPL
+- /bin/doom is built from doomgeneric (GPL-2.0-or-later), commit
+  $doom of
+  https://github.com/ozkl/doomgeneric, with the patches and the files in ports/doom/ of
+  the repository above. Whoever gives this directory to others, and uploading it is that,
+  must offer them the source of the program: ports/doom/README.md in the repository.
+- /usr/share/doom/freedoom1.wad is Freedoom 0.13.0 (BSD-3-Clause),
+  https://freedoom.github.io.
+- Both licences are in disk.img, in /usr/share/doom.
+END
+else
+    printf '\nThis image was built without Doom.\n'
+fi
+cat <<'END'
+
+No licence has been chosen yet for nand-to-doom's own code.
+END

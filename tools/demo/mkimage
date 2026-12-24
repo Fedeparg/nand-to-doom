@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Assemble the self-contained static demo site from what `make image` has built (run that, not
 # this):  mkimage [OUTDIR]   (default build/demo)
-# OUTDIR gets the page, n2d_emu.wasm, rom.bin and disk.img (boot header, kernel, and an
+# OUTDIR gets the page and "how it is made", with their pictures; a README.txt for whoever uploads
+# it (tools/demo/notice); n2d_emu.wasm, rom.bin and disk.img (boot header, kernel, and an
 # n2fs root file system: the userland of the toolchain in use, a few test programs, and
 # the system's own sources under /usr/src).
 set -euo pipefail
@@ -14,6 +15,7 @@ rm -rf "$out.tmp"
 mkdir -p "$out.tmp"
 cp -r web/dist/. "$out.tmp/"
 cp "$tdir/rom.bin" "$out.tmp/"
+cp web/about.html web/about.css web/about-*.png web/og.png "$out.tmp/"
 
 # The root file system: a disk with /bin/init is the kernel's root (kernel/main.c).
 tree=build/demo-root
@@ -87,6 +89,7 @@ build/fs/bin/mkfs.n2fs -d "$tree" "$out.tmp/disk.img"
 build/fs/bin/fsck.n2fs "$out.tmp/disk.img"
 size=$(stat -c %s "$out.tmp/disk.img")
 [ $((size % 512)) -eq 0 ] || { echo "mkimage: disk size $size is not a multiple of 512" >&2; exit 1; }
+tools/demo/notice "$tree" "$out.tmp" >"$out.tmp/README.txt"
 rm -rf "$out"
 mv "$out.tmp" "$out"
 echo "demo image in $out: $(du -sh "$out" | cut -f1)"
