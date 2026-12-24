@@ -5,20 +5,27 @@ export const STATUS = { BUDGET: 0, IDLE: 1, HALT_OK: 2, HALT_FAIL: 3, RESET: 4 }
 const CHUNK = 65536; // scratch buffer, bytes
 
 export class Machine {
-  static async load(url, { ram, timebase, deterministic }) {
+  static async load(url, options) {
     const response = await fetch(url);
     if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
-    const { instance } = await WebAssembly.instantiate(await response.arrayBuffer(), {});
-    return new Machine(instance.exports, ram, timebase, deterministic);
+    return new Machine(await Machine.compile(await response.arrayBuffer()), options);
   }
 
-  constructor(exports, ram, timebase, deterministic) {
+  // The emulator's functions, from the bytes of n2d_emu.wasm. They hold one machine.
+  static async compile(bytes) {
+    return (await WebAssembly.instantiate(bytes, {})).instance.exports;
+  }
+
+  constructor(exports, { ram, timebase, deterministic }) {
     this.x = exports;
     if (this.x.n2d_init(ram, timebase, deterministic ? 1 : 0) !== 0) {
       throw new Error(`cannot allocate ${ram / 1048576} MiB of guest memory`);
     }
     this.timebase = timebase;
     this.scratch = this.x.n2d_alloc(CHUNK) >>> 0;
+    // The other end of the network cable is inside the module too: an address by DHCP, names, and a
+    // small site at http://www.n2d. Nothing leaves the page.
+    this.x.n2d_net_gateway();
     this.setClock();
   }
 
@@ -49,6 +56,18 @@ export class Machine {
   }
   attachDisk(data) {
     if (this.hand(data, this.x.n2d_disk_attach, true) !== 0) throw new Error("disk image size is not a multiple of 512");
+  }
+  // Sectors written since the last call. They stay together with diskBlock() until the next run().
+  takeDirty() {
+    const sectors = [];
+    for (let n; (n = this.x.n2d_disk_take_dirty(this.scratch, CHUNK / 4)); ) {
+      sectors.push(...new Uint32Array(this.x.memory.buffer, this.scratch, n));
+    }
+    return sectors;
+  }
+  // A copy of `len` bytes of the disk, or less at its end.
+  diskBlock(at, len) {
+    return this.bytes((this.x.n2d_disk_ptr() >>> 0) + at, Math.min(len, (this.x.n2d_disk_len() >>> 0) - at)).slice();
   }
 
   reset() {
@@ -95,10 +114,5 @@ export class Machine {
   audioRead() {
     const n = this.x.n2d_audio_read(this.scratch, CHUNK / 4);
     return n ? new Int16Array(this.x.memory.buffer, this.scratch, n * 2).slice() : null;
-  }
-
-  // There is no network behind the page: frames the guest sends are dropped.
-  dropFrames() {
-    while (this.x.n2d_net_tx_read(this.scratch, CHUNK)) { /* drop */ }
   }
 }

@@ -61,6 +61,10 @@ fn whole_surface() {
         assert_eq!(n2d_uart_read(buf.as_mut_ptr(), 100), 1);
         assert_eq!((buf[0], n2d_uart_read(buf.as_mut_ptr(), 100)), (b'A', 0));
         assert_eq!(n2d_disk_dirty_seq(), 1);
+        let mut sectors = [9u32; 2];
+        assert_eq!((n2d_disk_take_dirty(sectors.as_mut_ptr(), 0), n2d_disk_take_dirty(null.cast(), 2)), (0, 0));
+        assert_eq!((n2d_disk_take_dirty(sectors.as_mut_ptr(), 2), sectors), (1, [1, 9])); // it was still there
+        assert_eq!(n2d_disk_take_dirty(sectors.as_mut_ptr(), 2), 0);
         assert_eq!(std::slice::from_raw_parts(n2d_disk_ptr(), 1024)[510..514], [7, 7, 0, 0]);
         assert_eq!((n2d_fb_seq(), n2d_fb_width(), n2d_fb_height()), (1, 640, 480));
         assert!(!n2d_fb_ptr().is_null());

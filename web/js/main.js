@@ -3,11 +3,14 @@
 //
 //   ?kernel=URL   ELF loaded into RAM          ?disk=URL   disk image (needs a ROM to boot)
 //   ?rom=URL      boot ROM                     ?ram=MiB    default 128
-//   ?timebase=HZ  default 100000000            ?deterministic=1  fixed clock
+//   ?timebase=HZ  default 100000000            ?deterministic=1  fixed clock, the disk as it comes
 import { AudioOut } from "./audio.js";
 import { SerialConsole } from "./console.js";
+import { reason, SavedDisk } from "./disk.js";
+import { download } from "./download.js";
 import { EscapeRule, SETTLE } from "./escape.js";
 import { buttonEvent, hidUsage, keyEvent, moveEvents, NO_KEY, textEvent, typesText, wheelEvent } from "./keys.js";
+import { Loading } from "./loading.js";
 import { Machine, STATUS } from "./machine.js";
 import { fit } from "./scale.js";
 import { Typing } from "./typing.js";
@@ -17,6 +20,7 @@ const screen = $("screen");
 const screenKeys = $("screen-keys"); // has the keyboard on behalf of the canvas: typing.js
 const serial = new SerialConsole($("console"), $("console-keys"));
 const audio = new AudioOut();
+const loading = new Loading($("loading"));
 const query = new URLSearchParams(location.search);
 
 const HOST_SLICE_MS = 13; // most of a 60 Hz frame; what is left goes to the browser
@@ -28,9 +32,17 @@ function setStatus(state, text) {
 }
 
 function fail(message) {
+  loading.end();
   setStatus("failed", message);
   $("error-message").textContent = message;
   $("error").hidden = false;
+}
+
+// One line for something that the user should know and that stops nothing.
+function notice(message) {
+  $("notice").textContent = message;
+  $("notice").hidden = false;
+  fitScreen();
 }
 
 function showDisplay(visible) {
@@ -43,6 +55,12 @@ function fitScreen() {
   const main = document.querySelector("main");
   const style = document.documentElement.style;
   if ($("display").hidden) return;
+  if (document.fullscreenElement === $("display")) {
+    const { width, smooth } = fit([screen.width, screen.height], { share: innerWidth, most: innerWidth, height: innerHeight }, devicePixelRatio);
+    style.setProperty("--screen", `${width}px`);
+    screen.classList.toggle("smooth", smooth);
+    return;
+  }
   const gap = 12; // as in style.css
   const all = main.clientWidth;
   const stacked = matchMedia("(max-width: 900px)").matches;
@@ -60,29 +78,6 @@ function fitScreen() {
 }
 addEventListener("resize", fitScreen);
 
-async function download(url, what) {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`${what} ${url}: HTTP ${response.status}`);
-  const total = Number(response.headers.get("Content-Length"));
-  const parts = [];
-  let size = 0;
-  for (const reader = response.body.getReader(); ;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    parts.push(value);
-    size += value.length;
-    const mib = (n) => (n / 1048576).toFixed(1);
-    setStatus("loading", `Loading ${what}: ${mib(size)}${total ? ` of ${mib(total)}` : ""} MiB`);
-  }
-  const data = new Uint8Array(size);
-  let at = 0;
-  for (const p of parts) {
-    data.set(p, at);
-    at += p.length;
-  }
-  return data;
-}
-
 class Runner {
   constructor(machine) {
     this.machine = machine;
@@ -91,6 +86,7 @@ class Runner {
     this.frameSeq = 0;
     this.paused = false;
     this.finished = false;
+    this.spoken = false;
     this.last = performance.now();
     this.releaseMouse = () => {}; // connectInput() knows how
     this.debt = 0; // guest ticks owed to real time
@@ -154,19 +150,30 @@ class Runner {
     }
   }
 
+  // The first output on the serial console.
+  speaks() {
+    this.spoken = true;
+    loading.light("kernel");
+    loading.end();
+  }
+
   finish(state, text) {
     this.finished = true;
+    loading.end();
     setStatus(state, text);
   }
 
   output() {
     const m = this.machine;
-    for (let bytes; (bytes = m.uartRead()); ) serial.write(bytes);
+    for (let bytes; (bytes = m.uartRead()); ) {
+      if (!this.spoken) this.speaks();
+      serial.write(bytes);
+    }
     for (let samples; (samples = m.audioRead()); ) audio.push(samples, m.audioRate);
-    m.dropFrames();
     const seq = m.frameSeq;
     if (seq !== this.frameSeq) {
       if (this.frameSeq === 0) {
+        loading.end(); // for a guest that draws and says nothing
         showDisplay(true);
         // A guest that draws at once wants the keyboard; a user already typing keeps it.
         if (!serial.used && serial.focused) screenKeys.focus({ preventScroll: true });
@@ -269,11 +276,40 @@ function connectInput(runner) {
       if (e.code === "Escape") rule.key(type === "keydown", e.repeat, performance.now());
     }, { capture: true });
   }
-  // The only way in which the page itself lets go of the mouse.
+  // The only ways in which the page itself lets go of the mouse, and enters or leaves full screen.
+  const full = () => document.fullscreenElement === $("display");
+  const turn = () => {
+    rule.turn();
+    (full() ? document.exitFullscreen() : $("display").requestFullscreen()).catch((error) => {
+      rule.turnFailed();
+      console.warn("full screen:", error);
+    });
+  };
   runner.releaseMouse = () => {
     rule.release();
     document.exitPointerLock();
+    if (full()) turn();
   };
+  document.addEventListener("fullscreenchange", () => {
+    if (full()) {
+      rule.filled(performance.now());
+      screenKeys.focus({ preventScroll: true });
+    } else {
+      attention();
+      if (rule.emptied(performance.now())) setTimeout(giveEscape, SETTLE);
+    }
+    fitScreen();
+  });
+  $("fullscreen").hidden = !document.fullscreenEnabled;
+  $("fullscreen").addEventListener("click", turn);
+  // Alt+Enter, wherever the keyboard is. The machine sees Alt go down and up, not the Enter: in Doom Alt
+  // by itself does nothing, while Ctrl would fire. With Ctrl held it is not this: so arrives AltGr on Windows.
+  document.addEventListener("keydown", (e) => {
+    if (!/^(Numpad)?Enter$/.test(e.code) || !e.altKey || e.ctrlKey || e.metaKey || $("display").hidden || !document.fullscreenEnabled) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (!e.repeat) turn();
+  }, { capture: true });
   const BUTTONS = [0, 2, 1]; // DOM left, middle, right -> guest left 0, right 1, middle 2
   screen.addEventListener("mousedown", (e) => {
     e.preventDefault(); // it would take the keyboard away for a moment, and held keys would be let go
@@ -327,27 +363,84 @@ function connectInput(runner) {
     $("pause").textContent = runner.paused ? "Resume" : "Pause";
     if (!runner.finished) setStatus(runner.paused ? "paused" : "running", runner.paused ? "Paused" : "Running");
   });
-  $("reset").addEventListener("click", () => location.reload());
+  $("reset").addEventListener("click", async () => {
+    await runner.saved?.save();
+    location.reload();
+  });
   $("pause").disabled = $("reset").disabled = false;
+}
+
+// "Factory disk": as the page came. It works too when what was saved is what keeps the machine from starting.
+function connectFactory(saved) {
+  $("factory").addEventListener("click", () => $("factory-dialog").showModal());
+  $("factory-dialog").addEventListener("close", async () => {
+    if ($("factory-dialog").returnValue !== "erase") return;
+    try {
+      await saved?.erase();
+      location.reload();
+    } catch (error) {
+      notice(`The saved disk could not be erased: ${reason(error)}.`);
+    }
+  });
+  $("factory").disabled = false;
+}
+
+// Put what the user's last visit left on the disk over the image that comes with the page, if this
+// browser keeps it. Without that everything works, and is forgotten on reload.
+async function restoreDisk(url, image) {
+  if (query.get("deterministic") === "1") return null; // every run the same
+  try {
+    const saved = await SavedDisk.open(new URL(url, location.href).pathname, image);
+    if (saved.replaced) notice("This page has a new disk: the files saved on the old one do not fit it and were discarded.");
+    return saved;
+  } catch (error) {
+    console.warn("the disk will not be saved:", error);
+    notice(`The disk will be forgotten on reload: ${reason(error)}.`);
+    return null;
+  }
 }
 
 async function main() {
   const number = (name, fallback) => Number(query.get(name)) || fallback;
-  const machine = await Machine.load(new URL("../n2d_emu.wasm", import.meta.url), {
+  const get = (layer, url, what) => {
+    loading.begin(layer);
+    setStatus("loading", `Loading ${what}`);
+    return download(url, what, (size, total) => loading.progress(layer, size, total));
+  };
+  const emulator = await Machine.compile(await get("emulator", new URL("../n2d_emu.wasm", import.meta.url), "emulator"));
+  loading.light("emulator");
+  const machine = new Machine(emulator, {
     ram: number("ram", 128) * 1048576,
     timebase: number("timebase", 100000000),
     deterministic: query.get("deterministic") === "1",
   });
-  const sources = [["rom", "ROM", "loadRom"], ["kernel", "kernel", "loadElf"], ["disk", "disk image", "attachDisk"]];
+  loading.light("hdl", "chip");
+  // What each one is made with is lit when it is loaded.
+  const sources = [
+    ["rom", "ROM", "loadRom", ["compiler"]],
+    ["kernel", "kernel", "loadElf", ["compiler"]],
+    ["disk", "disk image", "attachDisk", ["libc", "shell"]],
+  ];
   const defaults = sources.some(([name]) => query.has(name)) ? {} : { rom: "rom.bin", disk: "disk.img" };
-  for (const [name, what, method] of sources) {
+  let saved = null;
+  for (const [name, what, method, layers] of sources) {
     const url = query.get(name) ?? defaults[name];
-    if (url) machine[method](await download(url, what));
+    if (!url) continue;
+    const data = await get(layers[0], url, what);
+    if (name === "disk") {
+      saved = await restoreDisk(url, data);
+      connectFactory(saved);
+    }
+    machine[method](data);
+    loading.light(...layers);
   }
+  saved?.watch(machine, (error) => notice(`From here on, changes to the disk are forgotten on reload: ${reason(error)}.`));
   const runner = new Runner(machine);
+  runner.saved = saved;
   connectInput(runner);
   serial.focus();
-  window.n2d = { machine, runner, serial, audio }; // for the browser console and the tests
+  window.n2d = { machine, runner, serial, audio, saved }; // for the browser console and the tests
+  loading.begin("kernel", "starting");
   runner.start();
 }
 

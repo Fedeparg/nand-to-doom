@@ -2,8 +2,9 @@
 """run [SITEDIR]: boot the demo image (default build/demo) in headless Chrome and use it.
 
 Serves SITEDIR, waits for the shell prompt on the page's console, types commands with real key
-events, checks what comes back, then the framebuffer canvas, mouse capture, pause, reset and the
-error panel. Screenshots: build/e2e/shell.png and build/e2e/screen.png. Exit 0 only if all passed.
+events, checks what comes back, then the framebuffer canvas, mouse capture, pause, reset, the disk that is
+kept from one visit to the next and the error panel. Screenshots in build/e2e: shell.png, screen.png,
+loading.png, factory.png, notice.png. Exit 0 only if all passed.
 
 Needs `make image` first. Heavy (Chrome): tools/heavy timeout 300 tests/e2e/run
 """
@@ -154,6 +155,64 @@ def escapes(page):
     step("the Esc that releases the mouse reaches the machine, once; other releases send none")
 
 
+def full_screen(page):
+    """In and out by the button, by the keys and by a user's Esc, which reaches the machine once.
+
+    As for the mouse, document.exitFullscreen() behind the page's back stands for the Esc that headless
+    Chrome does not act on; it does release the mouse with it, as a real one does.
+    """
+    full = 'document.fullscreenElement?.id === "display"'
+    keys = lambda: page.js("words.splice(0).filter((w) => /^0[12]/.test(w)).join(' ')")
+    ESC, ALT = "01000029 02000029", "010000e2 020000e2"
+
+    def chord():
+        for kind, key, code, vk, modifiers in (("rawKeyDown", "Alt", "AltLeft", 18, 1), ("rawKeyDown", "Enter", "Enter", 13, 1),
+                                               ("keyUp", "Enter", "Enter", 13, 1), ("keyUp", "Alt", "AltLeft", 18, 0)):
+            page.chrome.call("Input.dispatchKeyEvent", type=kind, key=key, code=code, windowsVirtualKeyCode=vk, modifiers=modifiers)
+
+    def go(way, how, wanted):
+        page.js(how) if isinstance(how, str) else how()
+        page.expect(f"{'full screen' if way else 'the page again'} ({how})", full if way else "!document.fullscreenElement", 5)
+        time.sleep(0.4)     # longer than the page takes to decide on an Esc
+        got = keys()
+        if got != wanted:
+            raise Failure(f"full screen {way}: the machine got the keys {got!r}, not {wanted!r}")
+
+    size = lambda: json.loads(page.js("""(() => {
+        const c = document.getElementById("screen"), b = c.getBoundingClientRect();
+        return JSON.stringify([c.width, c.height, b.x, b.y, b.width, b.height, innerWidth, innerHeight]);
+    })()"""))
+    before = size()
+    keys()
+    go(True, lambda: page.click_on("fullscreen"), "")
+    w, h, x, y, width, height, room_w, room_h = size()
+    if (room_w, room_h) == tuple(before[-2:]) or max(width / room_w, height / room_h) < 0.85 \
+            or abs(2 * x + width - room_w) > 1 or abs(2 * y + height - room_h) > 1 or abs(width * h - height * w) > w:
+        raise Failure(f"the canvas in full screen: {size()}, on the page {before}")
+    if page.js("document.activeElement.id") != "screen-keys":
+        raise Failure("the screen does not have the keyboard in full screen")
+    go(False, "document.exitFullscreen()", ESC)
+    if size() != before:
+        raise Failure(f"the canvas after full screen: {size()}, before it {before}")
+
+    go(True, lambda: page.click_on("fullscreen"), "")
+    page.capture()
+    go(False, "document.exitFullscreen()", ESC)
+    if page.js("!!document.pointerLockElement"):
+        raise Failure("the mouse is still captured")
+    step("full screen fills the screen; the Esc that leaves it reaches the machine once, with the mouse captured or not")
+
+    page.click_on("console")
+    mark = len(page.js(CONSOLE))
+    go(True, chord, "")                 # Alt went down on the console, which has no use for it
+    page.capture()
+    go(False, chord, ALT)
+    page.click_on("console")
+    if page.js(CONSOLE)[mark:]:
+        raise Failure(f"Alt+Enter typed {page.js(CONSOLE)[mark:]!r} on the console")
+    step("Alt+Enter enters and leaves full screen; the machine gets no Enter and no Esc from it")
+
+
 def introduction(page):
     """What greets the user: fits a terminal of 80x24 with the prompt, and names only what there is."""
     shown = page.js(CONSOLE)
@@ -175,6 +234,151 @@ def introduction(page):
     step(f"the introduction: {len(lines)} lines with the prompt, names {', '.join(named)}")
 
 
+def again(page, how):
+    """The page loaded again by the JS or the function `how`, up to the prompt; what its notice says, or None."""
+    page.js("window.before_reload = 1")
+    page.js(how) if isinstance(how, str) else how()
+    page.expect("the reload", "window.before_reload === undefined && window.n2d !== undefined", 30)
+    boot(page)
+    return page.js('document.getElementById("notice").hidden ? null : document.getElementById("notice").textContent')
+
+
+def guest_reboot(page):
+    """`reboot` in the machine, not on the page: it starts over with its disk, and finds the network again."""
+    page.command("echo rebooted > /home/note")
+    page.js("n2d.serial.clear()")
+    page.type("reboot\n")
+    page.expect("the machine to start again", f"{CONSOLE}.includes('N2D kernel') && {CONSOLE}.endsWith({json.dumps(PROMPT)})", 30)
+    page.expect("the canvas to go", 'document.getElementById("display").hidden', 5)
+    if page.command("cat /home/note").split("\n")[1] != "rebooted":
+        raise Failure("the disk after a reboot")
+    deadline = time.monotonic() + 10
+    while "state up" not in page.command("cat /dev/net"):
+        if time.monotonic() > deadline:
+            raise Failure("no network after a reboot")
+        time.sleep(0.2)
+    step("the machine reboots by itself, with its disk and its network")
+
+
+def disk(page):
+    """What is written to the disk outlives the page, until the user or a new image does away with it."""
+    kept = lambda: page.command("cat /home/kept").split("\n")[1]
+    stored = page.js("n2d.saved.stored")
+    page.command("echo first > /home/kept; sync")
+    page.expect("the page to save the disk by itself", f"n2d.saved.stored > {stored} && !n2d.saved.unsaved.size", 10)
+    notice = again(page, "location.reload()")
+    if (kept(), notice) != ("first", None):
+        raise Failure(f"a file after a reload: {kept()!r}, notice {notice!r}")
+    for text in "second", "third":      # at once: only the page's going away can save it
+        page.command(f"echo {text} > /home/kept; sync")
+        again(page, "location.reload()")
+        if kept() != text:
+            raise Failure(f"a file written just before a reload: got {kept()!r}, wanted {text!r}")
+    step("a file written to the disk is there after a reload, also one written just before it")
+
+    dialog = 'document.getElementById("factory-dialog").open'
+    page.click_on("factory")
+    page.expect("the question", dialog, 5)
+    page.chrome.screenshot(os.path.join(OUT, "factory.png"))
+    page.key("Enter", "Enter", 13, "\r")     # the answer that is ready is Cancel
+    page.expect("the question to go", "!" + dialog, 5)
+    page.click_on("console")
+    if kept() != "third":
+        raise Failure("Cancel did not leave the disk alone")
+
+    def erase():
+        page.click_on("factory")
+        page.expect("the question", dialog, 5)
+        page.click_on("factory-erase")
+    notice = again(page, erase)
+    if "No such file" not in kept() or notice:
+        raise Failure(f"the factory disk still has the file: {kept()!r}, notice {notice!r}")
+    step("Factory disk asks first, and then the file is gone")
+
+    page.command("echo old > /home/kept; sync")
+    page.js("""n2d.saved.save().then(() => {
+        const tx = n2d.saved.db.transaction("disks", "readwrite");
+        tx.objectStore("disks").put({ image: "that of an older page", epoch: n2d.saved.epoch }, n2d.saved.name);
+        tx.oncomplete = () => { window.aged = 1; };
+    })""")
+    page.expect("the saved disk to look like an older page's", "window.aged", 5)
+    notice = again(page, "location.reload()")
+    if "No such file" not in kept() or "new disk" not in (notice or ""):
+        raise Failure(f"blocks saved over another image: {kept()!r}, notice {notice!r}")
+    step("what was saved over another image is not applied, and the page says so")
+
+    page.chrome.call("Page.enable")
+    script = page.chrome.call("Page.addScriptToEvaluateOnNewDocument", source="IDBFactory.prototype.open = "
+                              "() => { throw new DOMException('not allowed here', 'SecurityError'); }")["identifier"]
+    notice = again(page, "location.reload()")
+    page.command("echo lost > /home/kept; sync")
+    page.chrome.screenshot(os.path.join(OUT, "notice.png"))
+    page.chrome.call("Page.removeScriptToEvaluateOnNewDocument", identifier=script)
+    page.chrome.call("Page.disable")
+    if "forgotten on reload: the browser says: not allowed here" not in (notice or ""):
+        raise Failure(f"a browser without a database: notice {notice!r}")
+    notice = again(page, "location.reload()")
+    if "No such file" not in kept() or notice:
+        raise Failure(f"after a visit without a database: {kept()!r}, notice {notice!r}")
+    step("a browser that keeps nothing: the page says so and works as if new each time")
+
+
+def start(page):
+    """The layers light up as things happen: on a slow line the disk is seen arriving, and the order is that of the events."""
+    row = "document.querySelector('#loading [data-layer={}]')"
+    states = lambda: page.js("[...document.querySelectorAll('#loading li')].map((r) => `${r.dataset.layer}:${r.dataset.state ?? ''}`).join(' ')")
+    line = {"offline": False, "latency": 20, "uploadThroughput": -1}
+
+    def slow():
+        page.js("location.reload()")
+        part = f"Number({row.format('libc')}?.style.getPropertyValue('--part'))"
+        page.expect("a part of the disk", f"window.before_reload === undefined && {part} > 0.3", 20)
+        seen, said, done = states(), page.js(f"{row.format('libc')}.querySelector('span').textContent"), page.js(part)
+        page.chrome.screenshot(os.path.join(OUT, "loading.png"))
+        if seen != "hdl:lit chip:lit emulator:lit compiler:lit libc:begun kernel: shell:" or not 0.3 < done < 1:
+            raise Failure(f"while the disk arrives: {seen}, {done}")
+        size = re.fullmatch(r"([\d.]+) of ([\d.]+) MiB", said)
+        if not size or not 0 < float(size[1]) < float(size[2]):
+            raise Failure(f"while the disk arrives the page says {said!r}")
+    page.chrome.call("Network.enable")
+    page.chrome.call("Network.emulateNetworkConditions", downloadThroughput=30 << 20, **line)
+    try:
+        again(page, slow)
+    finally:
+        page.chrome.call("Network.emulateNetworkConditions", downloadThroughput=-1, **line)
+        page.chrome.call("Network.disable")
+    order = page.js("[...document.querySelectorAll('#loading li')].filter((r) => r.dataset.state === 'lit')"
+                    ".sort((a, b) => a.dataset.at - b.dataset.at).map((r) => r.dataset.layer).join(' ')")
+    if order != "emulator hdl chip compiler libc shell kernel":
+        raise Failure(f"the layers were lit in the order {order}")
+    page.expect("the loading view to go", "getComputedStyle(document.getElementById('loading')).visibility === 'hidden'", 5)
+    step("the start shows each layer when it is there, and the disk arriving")
+
+
+def header(page):
+    """One line at 1280 pixels, whatever it says: a header that wraps moves the page under the mouse."""
+    heights = page.js("""(() => {
+        const before = [n2d.runner.readout, document.getElementById("speed").textContent];
+        const tall = () => document.querySelector("header").getBoundingClientRect().height;
+        const rows = [tall()];
+        n2d.runner.readout = () => {};
+        document.getElementById("speed").textContent = "100% of real time · 333 MIPS · host busy 100%";
+        for (const text of ["keyboard → serial console", "mouse captured (Esc releases)"]) {
+            document.getElementById("focus").textContent = text;
+            rows.push(tall());
+        }
+        document.getElementById("focus").textContent = "";
+        document.getElementById("speed").textContent = "";
+        rows.push(tall());
+        n2d.runner.readout = before[0];
+        return `${innerWidth}: ${rows.join(" ")}`;
+    })()""")
+    width, rows = heights.split(": ")
+    if int(width) > 1280 or len(set(rows.split())) != 1:
+        raise Failure(f"the header does not keep its height: {heights}")
+    step("the header is one line in a window of 1280 pixels")
+
+
 def scenario(page, url):
     page.chrome.open(url)
     boot(page)
@@ -188,6 +392,13 @@ def scenario(page, url):
     if got != "echo hello-from-browser\nhello-from-browser\n" + PROMPT:
         raise Failure(f"echo: got {got!r}")
     step("echo hello-from-browser")
+
+    if "ncc hello.c -o hello && ./hello" not in page.js(CONSOLE):
+        raise Failure("the introduction does not offer to compile hello.c")
+    got = page.command("ncc hello.c -o hello && ./hello")
+    if "compiled inside this machine!\n20 + 22 = 42," not in got:
+        raise Failure(f"hello.c: {got!r}")
+    step("hello.c compiled by our compiler in the machine, and run")
 
     got = page.command("ls -l /bin")
     for name in ("cat", "echo", "init", "ls", "sh"):
@@ -276,12 +487,18 @@ def scenario(page, url):
     step("keyboard events reach the guest from the canvas")
     page.chrome.screenshot(os.path.join(OUT, "screen.png"))
     escapes(page)
+    full_screen(page)
 
     page.js('window.before_reset = 1')
     page.click_on("reset")
     page.expect("the reload", "window.before_reset === undefined && window.n2d !== undefined", 30)
     boot(page)
     step("Reset boots again")
+
+    header(page)
+    guest_reboot(page)
+    start(page)
+    disk(page)
 
     # Nothing in the guest clears the screen yet, so feed the terminal the sequences directly.
     for clear in ("\\x1b[H\\x1b[2J", "\\x1bc"):
@@ -315,7 +532,7 @@ def main():
         if not os.path.isfile(os.path.join(site, name)):
             sys.exit(f"e2e: {site}/{name} is missing: run `make image` first")
     os.makedirs(OUT, exist_ok=True)
-    for name in ("shell.png", "screen.png", "failure.png"):
+    for name in ("shell.png", "screen.png", "loading.png", "factory.png", "notice.png", "failure.png"):
         if os.path.exists(os.path.join(OUT, name)):
             os.remove(os.path.join(OUT, name))
 

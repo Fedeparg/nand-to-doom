@@ -435,7 +435,7 @@ impl Session {
     fn write_disk(&mut self) {
         let Some(f) = &mut self.disk else { return };
         const N: usize = N2D_SECTOR_SIZE as usize;
-        for s in self.m.blk.take_dirty() {
+        for s in self.m.blk.take_dirty(usize::MAX) {
             let at = s as usize * N;
             f.seek(SeekFrom::Start(at as u64))
                 .and_then(|_| f.write_all(&self.m.blk.image[at..at + N]))

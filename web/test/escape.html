@@ -4,13 +4,18 @@
 <pre id="result">RUNNING</pre>
 <script type="module">
 // The rule of js/escape.js over sequences of events: [ms, event]. What each browser really sends, and in
-// which order, is an assumption here: headless Chrome does not release the lock on a simulated Esc.
-import { EscapeRule, SETTLE } from "./js/escape.js";
+// which order, is an assumption here: headless Chrome neither releases the lock nor leaves full screen on a
+// simulated Esc. It does release the lock, before `fullscreenchange`, when full screen ends.
+import { EscapeRule, SAME, SETTLE } from "./js/escape.js";
 
 const EVENTS = {
   lock: (r) => r.locked(),
   unlock: (r, t) => r.lost(t),
   release: (r) => r.release(),
+  turn: (r) => r.turn(),
+  "turn failed": (r) => r.turnFailed(),
+  full: (r, t) => r.filled(t),
+  small: (r, t) => r.emptied(t),
   away: (r, t) => r.attention(false, t),
   back: (r, t) => r.attention(true, t),
   down: (r, t) => r.key(true, false, t),
@@ -34,6 +39,7 @@ function sent(events) {
 }
 
 const L = [0, "lock"];
+const F = [L, [2000, "turn"], [2010, "full"]]; // the mouse, then full screen
 const cases = [
   ["Esc kept by the browser", 1, [L, [1000, "unlock"]]],
   ["Esc kept, its release delivered", 1, [L, [1000, "unlock"], [1070, "up"]]],
@@ -61,6 +67,32 @@ const cases = [
     [L, [1000, "down"], [1010, "unlock"], [1200, "away"], [2000, "back"], [3000, "lock"], [4000, "unlock"]]],
   ["a request that failed", 0, [[1000, "unlock"]]],
   ["a new lock before the verdict", 0, [L, [1000, "unlock"], [1050, "lock"]]],
+
+  // Full screen: `full` and `small` are fullscreenchange, `turn` is the page's own doing.
+  ["full screen: one Esc takes the mouse, then the screen", 1, [...F, [4000, "unlock"], [4010, "small"]]],
+  ["the screen, then the mouse", 1, [...F, [4000, "small"], [4010, "unlock"]]],
+  ["both at once", 1, [...F, [4000, "small"], [4000, "unlock"]]],
+  ["the screen after a slow animation", 1, [...F, [4000, "unlock"], [4000 + SAME - 1, "small"]]],
+  ["one Esc for the mouse, a later one for the screen", 2, [...F, [4000, "unlock"], [6000, "small"]]],
+  ["for the mouse, a click, and at once for both", 2, [...F, [4000, "unlock"], [4300, "lock"], [4600, "small"], [4610, "unlock"]]],
+  ["full screen without the mouse", 1, [[0, "turn"], [10, "full"], [4000, "small"]]],
+  ["full screen without the mouse, Esc soon after entering", 1, [[0, "turn"], [10, "full"], [500, "small"]]],
+  ["full screen, the key delivered as well", 0, [[0, "full"], [4000, "down"], [4001, "small"], [4080, "up"]]],
+  ["both lost, the key delivered as well", 0, [...F, [4000, "down"], [4001, "unlock"], [4080, "up"], [4300, "small"]]],
+  ["Esc delivered in full screen, which stays; later a kept one", 1, [...F, [3500, "down"], [3560, "up"], [5000, "unlock"], [5010, "small"]]],
+  ["the page leaves full screen, the browser releases the mouse first", 0, [...F, [4000, "turn"], [4005, "unlock"], [4015, "small"]]],
+  ["the page leaves, slowly, the mouse goes last", 0, [...F, [4000, "turn"], [6000, "small"], [6010, "unlock"]]],
+  ["the page leaves, the mouse stays; a later Esc", 1, [...F, [4000, "turn"], [4010, "small"], [7000, "unlock"]]],
+  ["the page enters, the browser releases the mouse; later Esc for the screen", 1, [L, [1000, "turn"], [1010, "unlock"], [1020, "full"], [5000, "small"]]],
+  ["the page enters, the mouse goes last", 0, [L, [1000, "turn"], [1010, "full"], [1020, "unlock"]]],
+  ["the same, and Esc soon after", 1, [L, [1000, "turn"], [1010, "full"], [1020, "unlock"], [1500, "small"]]],
+  ["full screen, a click, and Esc at once", 1, [[0, "turn"], [10, "full"], [300, "lock"], [600, "unlock"], [610, "small"]]],
+  ["the page lets go of the mouse, Esc soon after for the screen", 1, [...F, [4000, "release"], [4005, "unlock"], [4500, "small"]]],
+  ["entering fails; a later Esc", 1, [L, [1000, "turn"], [1010, "turn failed"], [3000, "unlock"]]],
+  ["out and in again, then Esc", 1, [...F, [4000, "turn"], [4010, "unlock"], [4020, "small"], [4200, "turn"], [4210, "full"], [4900, "small"]]],
+  ["the guest starts again: the page lets go of both", 0, [...F, [4000, "release"], [4000, "turn"], [4010, "unlock"], [4020, "small"]]],
+  ["full screen lost to another window", 0, [...F, [4000, "away"], [4003, "unlock"], [4010, "small"]]],
+  ["not in full screen: nothing to lose", 0, [[1000, "small"]]],
   ["two notices of one loss", 1, [L, [1000, "unlock"], [1500, "unlock"]]],
 ];
 const lines = [];

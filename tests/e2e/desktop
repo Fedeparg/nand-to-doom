@@ -5,7 +5,8 @@ Boots the demo image (default build/demo) in headless Chrome, types `desktop &` 
 works with it as a person would: mouse and keyboard events go to the browser, never to the
 machine directly. Where things are comes from `wmctl dump`, typed on the serial console. Checked:
 the picture on the canvas, mouse capture and exact relative motion, the three buttons and the
-wheel, typing in the terminal, moving a window, Doom from the menu and back, `wmctl quit`.
+wheel, typing in the terminal, the web browser on www.n2d, moving a window, Doom from the menu and
+back, `wmctl quit`.
 
 An image without /bin/desktop is a SKIP; a desktop that is there and does not start is a FAIL.
 Needs `make image`. Heavy (Chrome): tools/heavy timeout 300 tests/e2e/desktop
@@ -138,6 +139,12 @@ class Hand:
         for kind in "rawKeyDown", "keyUp":
             self.raw(kind, key, key, vk)
 
+    def control(self, letter):
+        self.raw("rawKeyDown", "Control", "ControlLeft", 17, 2)
+        for kind in "rawKeyDown", "keyUp":
+            self.raw(kind, letter, f"Key{letter.upper()}", ord(letter.upper()), 2)
+        self.raw("keyUp", "Control", "ControlLeft", 17)
+
     # ---- eyes ----
     def picture(self, x, y, w, h):
         return base64.b64decode(self.page.js(f"{CANVAS}({x}, {y}, {w}, {h})"))
@@ -248,10 +255,7 @@ def scenario(page, url, picture):
     write("El pingüino")
     hand.press("Backspace", 8)
     write("ó, año ¡ñ!")
-    hand.raw("rawKeyDown", "Control", "ControlLeft", 17, 2)
-    for kind in "rawKeyDown", "keyUp":
-        hand.raw(kind, "s", "KeyS", 83, 2)
-    hand.raw("keyUp", "Control", "ControlLeft", 17)
+    hand.control("s")
     hand.see("status", re.compile("Saved"), 5)
     equal(hand.shell("cat /tmp/es.txt; echo; wmctl close 'es.txt - Editor'"), "El pingüinó, año ¡ñ!\nok\n", "what the editor saved")
     end = time.monotonic() + 5
@@ -261,13 +265,24 @@ def scenario(page, url, picture):
         time.sleep(0.2)
     step("a Spanish keyboard types the same characters in the terminal and in the editor")
 
+    net = dict(line.split(" ", 1) for line in hand.shell("cat /dev/net").splitlines())
+    equal([net.get(k) for k in ("state", "ip", "gateway", "dns")], ["up", "10.0.2.15", "10.0.2.2", "10.0.2.2"], "the machine's lease")
     hand.shell("wmctl run browser")
     hand.see("words", re.compile("What this browser can open"))
-    began = time.monotonic()
-    for site in "1.1.1.1", "google.es":         # by number, by name
+    hand.control("l")                   # as a person does: the address, a page, a link on it
+    hand.type("www.n2d\n")
+    hand.see("words", re.compile("comes from a web server that lives inside the emulator"))
+    page.chrome.screenshot(os.path.join(OUT, "desktop-www.png"))
+    hand.click(hand.see("link", "The network"))
+    hand.see("page", "http://www.n2d/network.html")
+    hand.see("words", re.compile("The gateway answers"))
+    step("the machine has its address by DHCP, and the web browser shows www.n2d and follows a link")
+    # Nothing leaves the page, and the browser says so at once instead of waiting.
+    for site, why in ("1.1.1.1", "1.1.1.1 does not answer: Connection refused"), ("google.es", "There is no computer called google.es."):
+        began = time.monotonic()
         hand.shell("wmctl run browser " + site)
-        hand.see("words", re.compile("has no network, so " + re.escape(site)), 40)
-    print(f"   told that there is no network after {time.monotonic() - began:.1f} s")
+        hand.see("words", why, 5)
+        print(f"   {site}: told after {time.monotonic() - began:.1f} s")
     page.chrome.screenshot(os.path.join(OUT, "desktop-network.png"))
     for title in (w.text for w in hand.dump().all("window") if w.text != "Terminal"):
         hand.shell(f"wmctl close '{title}'")
@@ -276,7 +291,7 @@ def scenario(page, url, picture):
         if time.monotonic() > end:
             raise Failure("the browser does not close")
         time.sleep(0.2)
-    step("the web browser starts with a page of its own, and says that there is no network")
+    step("outside www.n2d there is nothing, neither by number nor by name")
 
     window = hand.dump().find("window", "Terminal")
     hand.to(window.x + 100, window.y - 10)

@@ -6,6 +6,19 @@
 <title>nand-to-doom</title>
 <link rel="stylesheet" href="style.css">
 <meta name="description" content="A whole computer built from scratch, from the logic gate to Doom, running in this browser tab.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="nand-to-doom">
+<meta property="og:description" content="A whole computer built from scratch, from the logic gate to Doom, running in a browser tab.">
+<!-- og:image and twitter:image should be absolute URLs: many sites that show links do not resolve a
+     relative one. Where this page will live is not decided; put its address before og.png then. -->
+<meta property="og:image" content="og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The computer of nand-to-doom running in a browser tab.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="nand-to-doom">
+<meta name="twitter:description" content="A whole computer built from scratch, from the logic gate to Doom, running in a browser tab.">
+<meta name="twitter:image" content="og.png">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%230b0c0e'/%3E%3Cpath d='M3 4h5a4 4 0 0 1 0 8H3z' fill='none' stroke='%23e0a63a' stroke-width='1.5'/%3E%3Ccircle cx='13.2' cy='8' r='1.3' fill='none' stroke='%23e0a63a' stroke-width='1.2'/%3E%3C/svg%3E">
 </head>
 <body>
@@ -17,7 +30,9 @@
   <p id="focus"></p>
   <button id="pause" type="button" disabled>Pause</button>
   <button id="reset" type="button" disabled>Reset</button>
+  <button id="factory" type="button" disabled>Factory disk</button>
 </header>
+<p id="notice" role="status" hidden></p>
 <div id="error" role="alert" hidden>
   <h2>The machine could not run</h2>
   <p id="error-message"></p>
@@ -27,14 +42,40 @@
   <section id="display" aria-label="Screen" hidden>
     <canvas id="screen" width="640" height="480"></canvas>
     <textarea id="screen-keys" class="keys" aria-label="Machine display, keyboard" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
-    <p class="hint">Click the screen to give it the keyboard and capture the mouse. Esc releases the mouse, and the machine gets it too: in Doom it opens the menu.</p>
+    <div class="under">
+      <p class="hint">Click the screen to give it the keyboard and the mouse. Esc releases the mouse, and the machine gets it too: in Doom it opens the menu.</p>
+      <button id="fullscreen" type="button" title="Full screen (Alt+Enter); Esc leaves it" aria-keyshortcuts="Alt+Enter"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1 4.5V1h3.5M7.5 1H11v3.5M11 7.5V11H7.5M4.5 11H1V7.5"/></svg>Full screen</button>
+    </div>
   </section>
   <section aria-label="Serial console">
-    <pre id="console" tabindex="-1" aria-label="Serial console"></pre>
+    <div class="stack">
+      <pre id="console" tabindex="-1" aria-label="Serial console"></pre>
+      <div id="loading">
+        <ol>
+          <li data-layer="hdl">hardware description language<span></span></li>
+          <li data-layer="chip">RISC-V chip<span></span></li>
+          <li data-layer="emulator">emulator<span></span></li>
+          <li data-layer="compiler">C compiler, assembler, linker<span></span></li>
+          <li data-layer="libc">C library<span></span></li>
+          <li data-layer="kernel">kernel, file system, TCP/IP<span></span></li>
+          <li data-layer="shell">shell and desktop<span></span></li>
+        </ol>
+      </div>
+    </div>
     <textarea id="console-keys" class="keys" aria-label="Serial console, type here" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
     <p class="hint">Click the console to type into the serial port.</p>
   </section>
 </main>
+<dialog id="factory-dialog" aria-labelledby="factory-title">
+  <form method="dialog">
+    <h2 id="factory-title">Back to the factory disk?</h2>
+    <p>Everything saved on the machine's disk in this browser is erased, and the machine starts again as it came.</p>
+    <p class="choices">
+      <button value="cancel" autofocus>Cancel</button>
+      <button id="factory-erase" value="erase">Erase and restart</button>
+    </p>
+  </form>
+</dialog>
 <footer>
   <p><strong>nand-to-doom</strong> is a whole computer built from scratch, from the logic gate to Doom. Every layer of the one in this tab is our own:</p>
   <ol class="layers">
@@ -46,7 +87,8 @@
     <li>kernel, file system, TCP/IP</li>
     <li>shell and desktop</li>
   </ol>
-  <p>Doom is the guest: third-party code, compiled by our compiler and run by our system. The machine has no network here, and its disk is forgotten on reload.</p>
+  <p>Doom is the guest: third-party code, compiled by our compiler and run by our system. The machine's network ends inside this tab, at a small site for its web browser, <code>http://www.n2d</code>. What is written to its disk is kept in this browser, some seconds later, until you ask for the factory disk.</p>
+  <p><a href="about.html">How it is made</a></p>
 </footer>
 <script type="module" src="js/main.js"></script>
 </body>
