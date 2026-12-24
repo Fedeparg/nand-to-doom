@@ -209,7 +209,7 @@ draw.page = async (t, s) => {
   const shape = between(CAPTURE, VIEW, soft(t, 0, CARRY));
   plate(shape, { fill: PANEL });
   if (t < 0.25) { c.save(); c.globalAlpha = 1 - ramp(t, 0, 0.25); await captureIn(shape, 99); c.restore(); }
-  await footageIn(shape, "page", t, ramp(t, 0.25, 0.25));
+  await footageIn(shape, "page", t, ramp(t, 0.08, 0.3));
   plate(shape, FRAME);
   heading(t, s, VIEW.x);
 };
@@ -359,7 +359,7 @@ draw.chip = (t, s) => {
 
 const PANELS = [0, 1].map((i) => ({ x: RIGHT + i * 550, y: 240, w: 460, h: 560 }));
 draw.lockstep = (t, s) => {
-  const p = soft(t, 0, CARRY), apart = soft(t, 0.4, 0.6);
+  const p = soft(t, 0, CARRY), apart = soft(t, 0.3, 0.55);
   const [one, two] = PANELS, row = 76;
   const left = between(fieldShape(), one, p);
   const right = { ...two, x: mix(one.x, two.x, apart) };
@@ -380,12 +380,12 @@ draw.lockstep = (t, s) => {
   c.beginPath();
   c.rect(one.x, one.y + 4, two.x + two.w - one.x, one.h - 8);
   c.clip();
-  const seen = Math.max(0, t - 0.65) * 4.6, up = Math.max(0, seen - 7) * row;
+  const seen = Math.max(0, t - 0.75) * 4.6, up = Math.max(0, seen - 7) * row;
   trace.forEach(([pc, instruction], i) => {
     const age = seen - i, y = one.y + 64 + i * row - up;
     if (age <= 0) return;
-    alpha(clamp(age * 3), () => { for (const { x } of [one, right]) { text(pc.slice(3), x + 42, y, { ...style, color: DIM }); text(instruction, x + 196, y, style); } });
-    alpha(clamp(age * 3 - 0.6), () => text("=", (one.x + one.w + two.x) / 2, y + 4, { size: 56, font: "Mono", color: ACCENT, align: "center" }));
+    alpha(clamp(age * 3) * labels, () => { for (const { x } of PANELS) { text(pc.slice(3), x + 42, y, { ...style, color: DIM }); text(instruction, x + 196, y, style); } });
+    alpha(clamp(age * 3 - 0.6) * labels, () => text("=", (one.x + one.w + two.x) / 2, y + 4, { size: 56, font: "Mono", color: ACCENT, align: "center" }));
   });
   c.restore();
   column(t, s, { at: 0.1 });
@@ -475,7 +475,7 @@ draw.shell = async (t, s) => {
       else c.fillRect(shape.x + (cx + 6) * kx, shape.y + (cy + 6) * ky, size * kx, size * ky);
     }
   });
-  await footageIn(shape, "shell", t, ramp(t, 0.25, 0.25));
+  await footageIn(shape, "shell", t, ramp(t, 0.1, 0.3));
   alpha(ramp(t, 0, 0.2), () => plate(shape, FRAME));
   heading(t, s, VIEW.x);
 };
