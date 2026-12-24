@@ -7,7 +7,7 @@
 #   encode   the music at the length and loudness of the film, and the mp4
 #
 # Without a STAGE, all of them. The demo page is build/demo, from `make image` with Doom, or DIR.
-# Needs google-chrome, ffmpeg, curl and Python 3. Heavy, about half an hour from nothing on two CPUs. As one job:
+# Needs google-chrome, ffmpeg, curl and Python 3. Heavy, about a quarter of an hour from nothing on two CPUs. As one job:
 #   tools/heavy timeout 3600 promo/make
 set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)

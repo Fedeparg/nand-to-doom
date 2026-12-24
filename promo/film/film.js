@@ -431,12 +431,12 @@ draw.end = (t, s) => {
     c.restore();
     text(s.text.title, W / 2, 450, { size: 92, weight: 500, align: "center", spacing: -2 });
   });
-  alpha(a(0.5), () => text(s.text.line, W / 2, 530, { size: 40, color: "#b9bfc9", align: "center" }));
-  s.text.addresses.forEach(([what, address], i) => alpha(a(0.8 + i * 0.4), () => {
+  alpha(a(0.3), () => text(s.text.line, W / 2, 530, { size: 40, color: "#b9bfc9", align: "center" }));
+  s.text.addresses.forEach(([what, address], i) => alpha(a(0.5 + i * 0.25), () => {
     text(what, W / 2, 678 + i * 130, { size: 28, color: DIM, align: "center" });
     text(address, W / 2, 728 + i * 130, { size: 46, font: "Mono", color: ACCENT, align: "center", spacing: -1 });
   }));
-  alpha(a(1.6), () => text(s.text.note, W / 2, 1010, { size: 24, color: DIM, align: "center" }));
+  alpha(a(1), () => text(s.text.note, W / 2, 1010, { size: 24, color: DIM, align: "center" }));
 };
 
 // ---- all of it ----
