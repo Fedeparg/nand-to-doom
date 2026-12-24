@@ -12,7 +12,7 @@ All of it may be used at no cost, commercially too, and none requires attributio
 
 The shots of the real world are from [Mixkit](https://mixkit.co), under the
 [Mixkit Stock Video Free License](https://mixkit.co/license/#videoFree), which the page of each clip names, "for commercial or personal use".
-Mixkit does not name their authors. (Many of its clips have another licence, "Restricted", only for personal use: none of those is here.)
+The pages name no author. (Many of its clips have another licence, "Restricted", only for personal use: none of those is here.)
 
 | Shot | Where in the film | Source |
 |---|---|---|
