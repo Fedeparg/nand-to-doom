@@ -3,9 +3,10 @@
 //
 //   ?kernel=URL   ELF loaded into RAM          ?disk=URL   disk image (needs a ROM to boot)
 //   ?rom=URL      boot ROM                     ?ram=MiB    default 128
-//   ?timebase=HZ  default 100000000            ?deterministic=1  fixed clock
+//   ?timebase=HZ  default 100000000            ?deterministic=1  fixed clock, the disk as it comes
 import { AudioOut } from "./audio.js";
 import { SerialConsole } from "./console.js";
+import { reason, SavedDisk } from "./disk.js";
 import { EscapeRule, SETTLE } from "./escape.js";
 import { buttonEvent, hidUsage, keyEvent, moveEvents, NO_KEY, textEvent, typesText, wheelEvent } from "./keys.js";
 import { Machine, STATUS } from "./machine.js";
@@ -31,6 +32,13 @@ function fail(message) {
   setStatus("failed", message);
   $("error-message").textContent = message;
   $("error").hidden = false;
+}
+
+// One line for something that the user should know and that stops nothing.
+function notice(message) {
+  $("notice").textContent = message;
+  $("notice").hidden = false;
+  fitScreen();
 }
 
 function showDisplay(visible) {
@@ -326,8 +334,41 @@ function connectInput(runner) {
     $("pause").textContent = runner.paused ? "Resume" : "Pause";
     if (!runner.finished) setStatus(runner.paused ? "paused" : "running", runner.paused ? "Paused" : "Running");
   });
-  $("reset").addEventListener("click", () => location.reload());
+  $("reset").addEventListener("click", async () => {
+    await runner.saved?.save();
+    location.reload();
+  });
   $("pause").disabled = $("reset").disabled = false;
+}
+
+// "Factory disk": as the page came. It works too when what was saved is what keeps the machine from starting.
+function connectFactory(saved) {
+  $("factory").addEventListener("click", () => $("factory-dialog").showModal());
+  $("factory-dialog").addEventListener("close", async () => {
+    if ($("factory-dialog").returnValue !== "erase") return;
+    try {
+      await saved?.erase();
+      location.reload();
+    } catch (error) {
+      notice(`The saved disk could not be erased: ${reason(error)}.`);
+    }
+  });
+  $("factory").disabled = false;
+}
+
+// Put what the user's last visit left on the disk over the image that comes with the page, if this
+// browser keeps it. Without that everything works, and is forgotten on reload.
+async function restoreDisk(url, image) {
+  if (query.get("deterministic") === "1") return null; // every run the same
+  try {
+    const saved = await SavedDisk.open(new URL(url, location.href).pathname, image);
+    if (saved.replaced) notice("This page has a new disk: the files saved on the old one do not fit it and were discarded.");
+    return saved;
+  } catch (error) {
+    console.warn("the disk will not be saved:", error);
+    notice(`The disk will be forgotten on reload: ${reason(error)}.`);
+    return null;
+  }
 }
 
 async function main() {
@@ -339,14 +380,23 @@ async function main() {
   });
   const sources = [["rom", "ROM", "loadRom"], ["kernel", "kernel", "loadElf"], ["disk", "disk image", "attachDisk"]];
   const defaults = sources.some(([name]) => query.has(name)) ? {} : { rom: "rom.bin", disk: "disk.img" };
+  let saved = null;
   for (const [name, what, method] of sources) {
     const url = query.get(name) ?? defaults[name];
-    if (url) machine[method](await download(url, what));
+    if (!url) continue;
+    const data = await download(url, what);
+    if (name === "disk") {
+      saved = await restoreDisk(url, data);
+      connectFactory(saved);
+    }
+    machine[method](data);
   }
+  saved?.watch(machine, (error) => notice(`From here on, changes to the disk are forgotten on reload: ${reason(error)}.`));
   const runner = new Runner(machine);
+  runner.saved = saved;
   connectInput(runner);
   serial.focus();
-  window.n2d = { machine, runner, serial, audio }; // for the browser console and the tests
+  window.n2d = { machine, runner, serial, audio, saved }; // for the browser console and the tests
   runner.start();
 }
 

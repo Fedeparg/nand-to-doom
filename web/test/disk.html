@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Saved disk test</title>
+<pre id="result">RUNNING</pre>
+<script type="module">
+// js/disk.js on the browser's own database, with a machine that is only a disk. Loading the page again
+// is a new SavedDisk.open() on the image as it comes. Failures of the browser are put in its place.
+import { fingerprint, reason, SavedDisk } from "./js/disk.js";
+
+const SIZE = 5 * 16384 + 512; // the last block is short
+const factory = (version = 1) => Uint8Array.from({ length: SIZE }, (_, i) => (i * 7 + version) & 255);
+
+class Machine {
+  constructor(image) {
+    this.image = image;
+    this.dirty = new Set();
+  }
+  write(sector, value) {
+    this.image.fill(value, sector * 512, sector * 512 + 512);
+    this.dirty.add(sector);
+  }
+  takeDirty() {
+    const sectors = [...this.dirty];
+    this.dirty.clear();
+    return sectors;
+  }
+  diskBlock(at, len) {
+    return this.image.slice(at, at + len);
+  }
+}
+
+// Open the page: a machine with its disk, as main.js does.
+async function visit(name, version) {
+  const machine = new Machine(factory(version));
+  const saved = await SavedDisk.open(name, machine.image);
+  const failures = [];
+  saved.watch(machine, (error) => failures.push(reason(error)));
+  return { machine, saved, failures };
+}
+const expect = (what, got, want) => {
+  const [g, w] = [got, want].map((v) => JSON.stringify(v));
+  if (g !== w) throw new Error(`${what}: got ${g}, wanted ${w}`);
+};
+const same = (what, a, b) => {
+  const at = a.findIndex((v, i) => v !== b[i]);
+  if (at >= 0 || a.length !== b.length) throw new Error(`${what}: byte ${at} is ${a[at]}, wanted ${b[at]}`);
+};
+async function instead(object, name, value, body) {
+  const own = Object.getOwnPropertyDescriptor(object, name);
+  Object.defineProperty(object, name, { configurable: true, writable: true, value });
+  try {
+    await body();
+  } finally {
+    if (own) Object.defineProperty(object, name, own);
+    else delete object[name];
+  }
+}
+
+const cases = {
+  async "a fingerprint sees one changed bit, a swap and the length"() {
+    const a = factory();
+    const b = a.slice();
+    b[SIZE - 1] ^= 0x80;
+    const c = a.slice();
+    c.copyWithin(0, 4, 8);
+    c.set(a.slice(0, 4), 4);
+    const all = [a, b, c, a.slice(0, SIZE - 512), new Uint8Array(512), new Uint8Array(1024)].map(fingerprint);
+    expect("different", new Set(all).size, 6);
+    expect("repeatable", fingerprint(factory()), all[0]);
+  },
+  async "nothing written, nothing saved"(name) {
+    const a = await visit(name);
+    await a.saved.save();
+    expect("saves", [a.saved.stored, a.saved.restored], [0, 0]);
+  },
+  async "what was written is there the next time, the short last block too"(name) {
+    const a = await visit(name);
+    a.machine.write(3, 0xaa);
+    a.machine.write(160, 0xbb);
+    await a.saved.save();
+    a.machine.write(3, 0xcc);
+    a.machine.write(40, 0xdd);
+    await a.saved.save();
+    const b = await visit(name);
+    expect("blocks", b.saved.restored, 3);
+    same("the disk", b.machine.image, a.machine.image);
+    same("another disk of the site", (await visit(`${name}, another`)).machine.image, factory());
+  },
+  async "a new image ignores the blocks of the old one, and they are gone"(name) {
+    const a = await visit(name);
+    a.machine.write(3, 0xaa);
+    await a.saved.save();
+    const b = await visit(name, 2);
+    expect("told", b.saved.replaced, true);
+    same("the new disk", b.machine.image, factory(2));
+    const c = await visit(name, 2);
+    expect("told once", c.saved.replaced, false);
+    same("the old disk again", (await visit(name)).machine.image, factory());
+  },
+  async "the last tab to open keeps the disk, the one before stops and says why"(name) {
+    const a = await visit(name);
+    a.machine.write(1, 0x11);
+    await a.saved.save();
+    const b = await visit(name);
+    a.machine.write(1, 0xee);
+    a.machine.write(100, 0xee);
+    await a.saved.save();
+    a.machine.write(2, 0xee);
+    await a.saved.save();
+    expect("told", [a.failures, b.failures], [["this computer is open in another tab, which keeps the disk now"], []]);
+    b.machine.write(2, 0x22);
+    await b.saved.save();
+    same("the disk of the second", (await visit(name)).machine.image, b.machine.image);
+  },
+  async "factory disk: from either tab, and nothing is saved after it"(name) {
+    const a = await visit(name);
+    a.machine.write(1, 0x11);
+    const last = a.saved.save(); // still on its way
+    await a.saved.erase();
+    await last;
+    a.machine.write(2, 0x22);
+    await a.saved.save();
+    same("erased", (await visit(name)).machine.image, factory());
+    const b = await visit(name);
+    const c = await visit(name);
+    c.machine.write(3, 0x33);
+    await c.saved.save();
+    await b.saved.erase();
+    c.machine.write(4, 0x44);
+    await c.saved.save();
+    expect("the other tab stops", c.failures.length, 1);
+    same("erased from the other tab", (await visit(name)).machine.image, factory());
+  },
+  async "no room: the last moment that was stored stays, whole"(name) {
+    const a = await visit(name);
+    a.machine.write(1, 0x11);
+    await a.saved.save();
+    const before = a.machine.image.slice();
+    a.machine.write(2, 0x22);
+    a.machine.write(100, 0x33);
+    const put = IDBObjectStore.prototype.put;
+    let left = 1;
+    const full = function (...args) {
+      if (!left--) throw new DOMException("full", "QuotaExceededError");
+      return put.apply(this, args);
+    };
+    await instead(IDBObjectStore.prototype, "put", full, () => a.saved.save());
+    expect("told", a.failures, ["the browser has no more room for it"]);
+    a.machine.write(3, 0x44);
+    await a.saved.save();
+    same("the disk", (await visit(name)).machine.image, before);
+  },
+  async "a save that follows one that was undone brings its blocks too"(name) {
+    const a = await visit(name);
+    a.machine.write(1, 0x11);
+    const { transaction } = IDBDatabase.prototype;
+    let first;
+    await instead(IDBDatabase.prototype, "transaction", function (...args) {
+      return (first = transaction.apply(this, args));
+    }, async () => {
+      await instead(IDBTransaction.prototype, "commit", undefined, () => { a.saved.save(); });
+    });
+    a.machine.write(100, 0x22);
+    const second = a.saved.save();
+    first.abort();
+    await second;
+    expect("told", a.failures.length, 1);
+    same("the disk", (await visit(name)).machine.image, a.machine.image);
+  },
+  async "a browser without a database: the image is not touched"(name) {
+    const image = factory();
+    const broken = { open() { throw new DOMException("not in a private window", "SecurityError"); } };
+    let error;
+    await instead(window, "indexedDB", broken, () => SavedDisk.open(name, image).catch((e) => { error = e; }));
+    expect("told", reason(error), "the browser says: not in a private window");
+    same("the image", image, factory());
+  },
+};
+
+const lines = [];
+let failed = 0;
+for (const [name, body] of Object.entries(cases)) {
+  try {
+    await body(name);
+    lines.push(`ok ${name}`);
+  } catch (error) {
+    failed++;
+    lines.push(`not ok ${name}: ${error.message}`);
+  }
+}
+lines.push(failed ? `FAIL ${failed} of ${lines.length}` : `PASS ${lines.length}`);
+document.getElementById("result").textContent = lines.join("\n");
+</script>

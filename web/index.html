@@ -17,7 +17,9 @@
   <p id="focus"></p>
   <button id="pause" type="button" disabled>Pause</button>
   <button id="reset" type="button" disabled>Reset</button>
+  <button id="factory" type="button" disabled>Factory disk</button>
 </header>
+<p id="notice" role="status" hidden></p>
 <div id="error" role="alert" hidden>
   <h2>The machine could not run</h2>
   <p id="error-message"></p>
@@ -35,6 +37,16 @@
     <p class="hint">Click the console to type into the serial port.</p>
   </section>
 </main>
+<dialog id="factory-dialog" aria-labelledby="factory-title">
+  <form method="dialog">
+    <h2 id="factory-title">Back to the factory disk?</h2>
+    <p>Everything saved on the machine's disk in this browser is erased, and the machine starts again as it came.</p>
+    <p class="choices">
+      <button value="cancel" autofocus>Cancel</button>
+      <button id="factory-erase" value="erase">Erase and restart</button>
+    </p>
+  </form>
+</dialog>
 <footer>
   <p><strong>nand-to-doom</strong> is a whole computer built from scratch, from the logic gate to Doom. Every layer of the one in this tab is our own:</p>
   <ol class="layers">
@@ -46,7 +58,7 @@
     <li>kernel, file system, TCP/IP</li>
     <li>shell and desktop</li>
   </ol>
-  <p>Doom is the guest: third-party code, compiled by our compiler and run by our system. Its network ends inside this tab, at a small site for its web browser, <code>http://www.n2d</code>; its disk is forgotten on reload.</p>
+  <p>Doom is the guest: third-party code, compiled by our compiler and run by our system. Its network ends inside this tab, at a small site for its web browser, <code>http://www.n2d</code>; what is written to its disk is kept in this browser, some seconds later, until you ask for the factory disk.</p>
 </footer>
 <script type="module" src="js/main.js"></script>
 </body>

@@ -43,7 +43,7 @@ $chrome "${url}index.html?kernel=pattern.elf&deterministic=1" --until 'n2d.seria
     --print 'document.getElementById("console").textContent' --shot "$site/page.png"
 $chrome "${url}test.html" --until "/PASS|FAIL/.test($result)" --print "$result" | tee "$site/result.txt"
 grep -q '^PASS' "$site/result.txt"
-for page in escape scale; do
+for page in escape scale disk; do
     $chrome "$url$page.html" --until "/PASS|FAIL/.test($result)" --print "$result" | tee "$site/$page.txt"
     grep -q '^PASS' "$site/$page.txt"
 done

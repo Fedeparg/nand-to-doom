@@ -53,6 +53,18 @@ export class Machine {
   attachDisk(data) {
     if (this.hand(data, this.x.n2d_disk_attach, true) !== 0) throw new Error("disk image size is not a multiple of 512");
   }
+  // Sectors written since the last call. They stay together with diskBlock() until the next run().
+  takeDirty() {
+    const sectors = [];
+    for (let n; (n = this.x.n2d_disk_take_dirty(this.scratch, CHUNK / 4)); ) {
+      sectors.push(...new Uint32Array(this.x.memory.buffer, this.scratch, n));
+    }
+    return sectors;
+  }
+  // A copy of `len` bytes of the disk, or less at its end.
+  diskBlock(at, len) {
+    return this.bytes((this.x.n2d_disk_ptr() >>> 0) + at, Math.min(len, (this.x.n2d_disk_len() >>> 0) - at)).slice();
+  }
 
   reset() {
     this.x.n2d_reset();

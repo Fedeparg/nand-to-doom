@@ -25,10 +25,18 @@ h1 { font: 600 16px/1.4 "DejaVu Sans Mono", "Liberation Mono", Menlo, Consolas, 
 [hidden] { display: none !important; }
 #error { border: 1px solid var(--bad); border-radius: 4px; padding: 8px 12px; margin-bottom: 12px; }
 #error h2 { color: var(--bad); font-size: 14px; }
+#notice { border-left: 3px solid var(--focus); padding: 2px 10px; margin-bottom: 12px; }
 #status[data-state="failed"] { color: var(--bad); }
 button { background: none; color: inherit; border: 1px solid var(--line); border-radius: 4px; padding: 3px 12px; font: inherit; }
 button:hover:enabled { border-color: var(--dim); }
 button:disabled { color: var(--dim); }
+dialog { margin: auto; max-width: 420px; padding: 16px 20px; background: var(--panel); color: inherit; border: 1px solid var(--line); border-radius: 6px; }
+dialog::backdrop { background: rgb(0 0 0 / 60%); }
+dialog h2 { font-size: 15px; margin-bottom: 6px; }
+dialog p { color: var(--dim); }
+dialog .choices { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
+dialog button { color: var(--text); }
+#factory-erase { border-color: var(--bad); color: var(--bad); }
 main { display: grid; grid-template-columns: var(--screen-column, 60%) minmax(0, 1fr); gap: 12px; }
 main:has(> #display[hidden]) { grid-template-columns: minmax(0, 960px); justify-content: center; }
 .cursor { display: inline-block; width: 0; height: 1.1em; vertical-align: text-bottom; box-shadow: 0 0 0 1px var(--dim); }
