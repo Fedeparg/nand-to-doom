@@ -10,6 +10,7 @@ core/decode alu muldiv csr mmu
 soc/                  memory (RAM, ROM, caches) clint plic uart sysregs (finisher, SYSINFO) blk fbctl audio input net fifo
 tests/                bare-metal programs; tests/torture: random programs for lock-step comparison;
                       tests/long: kernel suite and Doom, in several bounded runs; tests/seeded.py: do the checks notice?
+capture/              the animations of docs/img: the circuit drawing Doom
 design/               prototypes and the cycle model behind docs/design/chip-write-buffer.md; not part of the chip
 ```
 
@@ -82,6 +83,26 @@ runs that sleep are too high.) The kHz include them, and they are cheap: to comp
 the circuit, and the emulator runs again, untraced, to the same instruction. `--equiv` runs both simulators side by
 side from reset or from a checkpoint and compares all registers in every cycle. `--activity N` lists the signals by
 how often they change.
+
+### Pictures of the circuit at work
+
+```sh
+tools/heavy timeout 1450 rtl/capture/doom 1200    # repeat while it exits with 124; about 20 minutes in all
+```
+
+makes the three pictures `docs/img/doom-circuit*` again. Nothing in them is drawn by hand or interpolated: every one is
+what a memory of the circuit held at the clock cycle in the caption, and the runs are in lock-step with the emulator.
+
+- `doom-circuit.gates.gif`: the first frame of the first demo being drawn, on the **NAND netlist**, gate by gate
+  (`--gate`). The circuit gets there on the `fast` simulator, and the netlist goes on from its checkpoint. Doom draws in a buffer of its
+  own and copies the result to the framebuffer when it is complete, so these pictures are of that buffer, in the circuit's RAM,
+  with the palette the game has there (`--indexed`). 4.1 M cycles, 2.8 M instructions, 8.3 minutes at 8.2 kHz.
+- `doom-circuit.gif`: the **framebuffer**, on the `fast` simulator, from the title picture into the demo: 305 M cycles at
+  1.6 MHz (a quarter of them asleep in WFI, which is cheap). A picture may fall in the middle of a copy and show parts of two frames.
+- `doom-circuit.png`: the last frame that run presented, equal to the emulator's.
+
+`n2d-chip --capture FILE --every N` is the general tool: it takes a picture at every multiple of N cycles since reset, across
+checkpoints. `n2d-frames` lists the frames a program presents and when, with the emulator.
 
 ### What the random programs cover
 
