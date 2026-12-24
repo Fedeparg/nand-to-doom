@@ -419,7 +419,7 @@ draw.doom = async (t, s) => {
 };
 
 draw.end = (t, s) => {
-  const a = (from) => soft(t, from, 0.8) * (1 - soft(t, s.long - 0.35, 0.35));
+  const a = (from) => soft(t, from, 0.8); // and it stays: the last frame has the addresses
   alpha(a(0.1), () => {
     c.save(); // the mark of the page
     c.translate(W / 2 - 60, 222);

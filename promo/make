@@ -2,7 +2,7 @@
 # make [--site DIR] [STAGE...]: the promotional film, from its sources to build/promo/nand-to-doom.mp4.
 #
 #   fetch    fonts, music and stock footage, checked (promo/fetch)
-#   record   the demo page being used, in headless Chrome (promo/record); only the parts that are missing or older than the script
+#   record   the demo page being used, in headless Chrome (promo/record); only the parts that are missing or older than the script or the page
 #   frames   every frame of the film (promo/render); only the scenes that have changed
 #   encode   the music at the length and loudness of the film, and the mp4
 #
@@ -19,7 +19,8 @@ mkdir -p "$out/film"
 
 record() {
     for part in shell desktop doom; do
-        [ "$out/film/$part/shots.json" -nt "$root/promo/record" ] || "$root/promo/record" --site "$site" --out "$out/film" "$part"
+        shots=$out/film/$part/shots.json
+        [ "$shots" -nt "$root/promo/record" ] && [ "$shots" -nt "$site/disk.img" ] && [ "$shots" -nt "$site/index.html" ] || "$root/promo/record" --site "$site" --out "$out/film" "$part"
     done
 }
 
