@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""render [SCENE...]: draw the frames of the film page in headless Chrome, a scene at a time.
+
+Each scene of promo/film/story.json becomes build/promo/scenes/SCENE.mkv, without loss. Without arguments: those that are missing,
+or whose sources have changed since. Needs promo/fetch and promo/record first.
+
+  render --still SECONDS... [--out DIR]   only those moments, as PNG (default build/promo/stills)
+  render --serve                          serve the page on 127.0.0.1 to look at it by hand: ADDRESS/#SECONDS
+
+Heavy (Chrome): tools/heavy timeout 900 promo/render
+"""
+import argparse
+import base64
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from importlib.machinery import SourceFileLoader
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+OUT = os.path.join(ROOT, "build/promo")
+sys.dont_write_bytecode = True
+e2e = SourceFileLoader("e2e_run", os.path.join(ROOT, "tests/e2e/run")).load_module()
+
+
+def site():
+    """The page with all that it reads, as links in one directory."""
+    www = os.path.join(OUT, "www")
+    os.makedirs(www, exist_ok=True)
+    links = {name: os.path.join(HERE, "film", name) for name in ("index.html", "film.js", "story.json")}
+    links.update({"trace.txt": os.path.join(HERE, "trace.txt"), "media": os.path.join(OUT, "media"), "footage": os.path.join(OUT, "film")})
+    for name, target in links.items():
+        link = os.path.join(www, name)
+        if os.path.lexists(link):
+            os.remove(link)
+        os.symlink(target, link)
+    return www
+
+
+def stamp(story, scene):
+    """What a scene is made from, in one word. It begins with what the one before ends with."""
+    i = story["scenes"].index(scene)
+    both = story["scenes"][max(0, i - 1):i + 1]
+    h = hashlib.sha256(json.dumps(both, sort_keys=True).encode())
+    files = [os.path.join(HERE, "film", "film.js"), os.path.join(HERE, "film", "index.html"), os.path.join(HERE, "trace.txt"), os.path.join(HERE, "fetch")]
+    for path in files:
+        with open(path, "rb") as f:
+            h.update(f.read())
+    for part in sorted({shot[0] for s in both for shot in s.get("shots", [])}):
+        path = os.path.join(OUT, "film", part, "shots.json")
+        h.update(str(os.stat(path).st_mtime_ns).encode())
+    return h.hexdigest()
+
+
+class Page:
+    def __init__(self, chrome, url):
+        self.chrome = chrome
+        chrome.open("about:blank")
+        chrome.call("Emulation.setDeviceMetricsOverride", width=1920, height=1080, deviceScaleFactor=1, mobile=False)
+        chrome.call("Page.navigate", url=url)
+        if not chrome.wait("!!window.film?.seek", 60):
+            sys.exit("render: the film page does not start: see promo/render --serve in a browser")
+
+    def frame(self, n):
+        got = self.chrome.call("Runtime.evaluate", expression=f"film.seek({n})", awaitPromise=True, returnByValue=True)
+        if got["result"].get("value") != n:
+            sys.exit(f"render: frame {n}: {got}")
+        return base64.b64decode(self.chrome.call("Page.captureScreenshot", format="png", optimizeForSpeed=True)["data"])
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--still", type=float, nargs="+")
+    p.add_argument("--out", default=os.path.join(OUT, "stills"))
+    p.add_argument("--serve", action="store_true")
+    p.add_argument("scene", nargs="*")
+    o = p.parse_args()
+    with open(os.path.join(HERE, "film/story.json")) as f:
+        story = json.load(f)
+    fps, scenes = story["fps"], {s["id"]: s for s in story["scenes"]}
+    if unknown := set(o.scene) - set(scenes):
+        sys.exit(f"render: no such scene: {', '.join(unknown)}; there are {', '.join(scenes)}")
+    www = site()
+    if o.serve:
+        os.execv(sys.executable, [sys.executable, os.path.join(ROOT, "tools/serve"), www, "0"])
+    done = os.path.join(OUT, "scenes")
+    os.makedirs(done, exist_ok=True)
+    os.makedirs(o.out, exist_ok=True)
+
+    todo = []
+    if not o.still:
+        for name, scene in scenes.items():
+            path = os.path.join(done, name)
+            now = stamp(story, scene)
+            old = open(path + ".stamp").read() if os.path.exists(path + ".stamp") and os.path.exists(path + ".mkv") else ""
+            if name in o.scene or not o.scene and old != now:
+                todo.append((name, scene, now))
+        if not todo:
+            return
+    server, url = e2e.serve(www)
+    chrome = None
+    try:
+        with tempfile.TemporaryDirectory(dir=OUT, prefix="profile-", ignore_cleanup_errors=True) as profile:
+            try:
+                chrome = e2e.Chrome(profile, 3600)
+                page = Page(chrome, url)
+                for t in o.still or []:
+                    with open(os.path.join(o.out, f"{t:06.2f}.png"), "wb") as f:
+                        f.write(page.frame(round(t * fps)))
+                for name, scene, now in todo:
+                    path = os.path.join(done, name)
+                    first, last = round(scene["start"] * fps), round(scene["end"] * fps)
+                    encoder = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "image2pipe", "-framerate", str(fps), "-c:v", "png", "-i", "-",
+                                                "-threads", "2", "-c:v", "libx264rgb", "-preset", "ultrafast", "-qp", "0", path + ".mkv"], stdin=subprocess.PIPE)
+                    for n in range(first, last):
+                        encoder.stdin.write(page.frame(n))
+                    encoder.stdin.close()
+                    if encoder.wait():
+                        sys.exit(f"render: ffmpeg failed on {name}")
+                    with open(path + ".stamp", "w") as f:
+                        f.write(now)
+                    print(f"ok {name}: {last - first} frames", flush=True)
+            finally:
+                if chrome:
+                    chrome.close()
+    finally:
+        server.kill()
+        server.wait()
+
+
+if __name__ == "__main__":
+    main()

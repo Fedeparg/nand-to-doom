@@ -1,0 +1,293 @@
+#!/usr/bin/env python3
+"""record [--site DIR] [--out DIR] PART...: film the demo page for the promotional video.
+
+PART is shell, desktop or doom; each one leaves OUT/PART/ with one PNG per thirtieth of a second, shots.json (which
+frames make each shot, and where the machine's screen was on the page in each of them) and is deleted first.
+
+What is filmed is the demo page in headless Chrome, used as tests/e2e/tour uses it, with keyboard and mouse events.
+A screenshot takes longer than a thirtieth of a second, so while a shot is being filmed the page's clock
+(performance.now and requestAnimationFrame) advances one sixtieth of a second twice, and then the picture is taken: the film
+runs at the machine's real speed, and nothing on the page is drawn or changed for it. The time that the
+emulator takes inside a step also counts on that clock, up to 12 ms: the page gives up a slice after 13, and on a host
+that others keep busy the film would show a slower machine than it has. So "host busy" on the page never says more than 72 %.
+Between shots the page runs by the ordinary clock.
+
+Heavy (Chrome): tools/heavy timeout 600 promo/record shell
+"""
+import argparse
+import importlib.util
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from importlib.machinery import SourceFileLoader
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.dont_write_bytecode = True
+loader = SourceFileLoader("e2e_tour", os.path.join(ROOT, "tests/e2e/tour"))
+tour = importlib.util.module_from_spec(importlib.util.spec_from_loader("e2e_tour", loader))
+loader.exec_module(tour)
+desktop, e2e, CONSOLE = tour.desktop, tour.e2e, tour.CONSOLE
+Failure = e2e.Failure
+
+TOTAL = 560
+FPS = 30
+WIDE = 1200, 675, 1.6          # CSS pixels and device pixels per CSS pixel: 1920 x 1080
+NEAR = 1200, 675, 3.2          # the same page for the console, which the film shows from near: 3840 x 2160
+CLEAN = 5.9                    # seconds from the start of the take of Doom that the film may use
+KEYS = {**tour.KEYS, "ArrowDown": 40, "Space": 32, "ShiftLeft": 16, "Comma": 188, "Period": 190}
+CLOCK = """(() => {
+  const real = performance.now.bind(performance), raf = window.requestAnimationFrame.bind(window);
+  let held = false, base = 0, offset = 0, from = 0, queue = [];
+  const now = () => held ? base + Math.min(real() - from, 12) * inside : real() - offset;
+  let inside = 0;
+  performance.now = now;
+  window.requestAnimationFrame = (f) => { if (held) { queue.push(f); return 0; } return raf(() => held ? queue.push(f) : f(now())); };
+  window.filmClock = {
+    hold() { base = now(); held = true; },
+    step() {
+      base += 1000 / 60; from = real(); inside = 1;
+      for (const f of queue.splice(0)) f(base);
+      inside = 0;
+    },
+    release() { if (!held) return; offset = real() - base; held = false; for (const f of queue.splice(0)) raf(() => f(now())); },
+  };
+})()"""
+RECT = """(() => { const b = document.getElementById("screen").getBoundingClientRect();
+  return JSON.stringify([b.x, b.y, b.width, b.height, document.getElementById("screen").classList.contains("smooth")]); })()"""
+
+
+class Film:
+    def __init__(self, page, out):
+        self.page, self.out, self.shots, self.count = page, out, [], 0
+
+    def start(self, name):
+        self.page.js("filmClock.hold()")
+        self.shots.append({"name": name, "first": self.count, "screen": []})
+
+    def shoot(self, n=1):
+        for _ in range(n):
+            self.page.js("filmClock.step(), filmClock.step()")
+            self.page.chrome.screenshot(os.path.join(self.out, f"{self.count:05}.png"))
+            self.shots[-1]["screen"].append(json.loads(self.page.js(RECT)))   # the page's header grows a line when its text does
+            self.count += 1
+
+    def film(self, seconds):
+        self.shoot(round(seconds * FPS))
+
+    def until(self, what, expression, seconds):
+        for _ in range(round(seconds * FPS)):
+            if self.page.js(expression):
+                return
+            self.shoot()
+        raise Failure(f"{what}: not within {seconds} s of film")
+
+    def stop(self):
+        shot = self.shots[-1]
+        shot["frames"] = self.count - shot["first"]
+        shot["speed"] = self.page.js('document.getElementById("speed").textContent')
+        self.page.js("filmClock.release()")
+        print(f"   {shot['name']}: {shot['frames'] / FPS:.1f} s, {shot['speed']}, screen {shot['screen'][-1]}", flush=True)
+
+    def type(self, text, each=2):
+        for c in text:
+            self.page.type(c)
+            self.shoot(each)
+
+    def save(self):
+        with open(os.path.join(self.out, "shots.json"), "w") as f:
+            json.dump({"fps": FPS, "shots": self.shots}, f)
+
+
+def view(page, width, height, ratio):
+    page.chrome.call("Emulation.setDeviceMetricsOverride", width=width, height=height, deviceScaleFactor=ratio, mobile=False)
+
+
+def visit(page, url, size=WIDE):
+    """Open the page; until the shell's prompt."""
+    page.chrome.open("about:blank")
+    view(page, *size)
+    page.chrome.call("Emulation.setScrollbarsHidden", hidden=True)
+    page.chrome.call("Page.enable")
+    page.chrome.call("Page.addScriptToEvaluateOnNewDocument", source=CLOCK)
+    page.chrome.call("Page.navigate", url=url + "?deterministic=1")
+    page.expect("the machine", "!!window.n2d", 60)
+    e2e.boot(page)
+
+
+def clear(page):
+    page.js('document.getElementById("console-keys").focus()')
+    page.type("clear\n")
+    page.expect("an empty console", f"{CONSOLE} === {json.dumps(e2e.PROMPT)}", 10)
+
+
+def shell(page, url, film):
+    visit(page, url, NEAR)
+    clear(page)
+    page.type("grep nand hello.c\n")
+    page.expect("grep", f"{CONSOLE}.includes('nand(int a, int b)') && {CONSOLE}.endsWith({json.dumps(chr(10) + e2e.PROMPT)})", 10)
+    mark = len(page.js(CONSOLE))
+    film.start("compile")
+    film.type(tour.COMPILE)
+    film.film(0.3)
+    page.type("\n")
+    film.until("hello", f"{CONSOLE}.slice({mark}).endsWith({json.dumps(chr(10) + e2e.PROMPT)})", 20)
+    said = page.js(f"{CONSOLE}.slice({mark})")
+    if "compiled inside this machine!\n20 + 22 = 42," not in said:
+        raise Failure(f"hello.c: {said!r}")
+    film.film(3)
+    film.stop()
+
+
+def ease(t):
+    return t * t * (3 - 2 * t)
+
+
+def drift(hand):
+    """The hand and the machine's pointer must not have come apart."""
+    page = hand.page
+    at = hand.dump().pointer
+    if at != (hand.x, hand.y):
+        raise Failure(f"the pointer is at {at}, not {(hand.x, hand.y)}")
+    clear(page)
+    page.js('document.getElementById("screen-keys").focus()')
+
+
+def windows(page, url, film):
+    visit(page, url)
+    clear(page)
+    page.type("desktop &\n")
+    page.expect("the desktop's screen mode", f'{desktop.SIZE} === "1024x768"', 20)
+    hand = desktop.Hand(page)
+    hand.see("window", "Terminal")
+    hand.x, hand.y = hand.dump().pointer
+    hand.capture()
+    hand.by(-3, 2)
+    if hand.dump().pointer != (hand.x, hand.y):
+        raise Failure(f"the pointer is at {hand.dump().pointer}, not {(hand.x, hand.y)}")
+    hand.shell("wmctl run files /usr/src; sleep 1; wmctl run editor /home/hello.c; sleep 1")
+    hand.see("line", re.compile("nand"))
+    window = hand.dump().find("window", re.compile("Editor"))
+    clear(page)
+    page.js('document.getElementById("screen-keys").focus()')
+
+    def glide(x, y, seconds):
+        x0, y0, n = hand.x, hand.y, max(1, round(seconds * FPS))
+        for i in range(1, n + 1):
+            hand.by(round(x0 + (x - x0) * ease(i / n)) - hand.x, round(y0 + (y - y0) * ease(i / n)) - hand.y)
+            film.shoot()
+
+    def click():
+        hand.button(1)
+        film.shoot(3)
+        hand.button(0)
+
+    hand.to(window.x + 60, window.y - 60)
+    time.sleep(0.3)
+    film.start("windows")
+    film.film(1.7)
+    glide(window.x + 150, window.y - 10, 0.7)
+    hand.button(1)
+    film.shoot(4)
+    glide(window.x + 225, window.y + 28, 1.4)       # by its title
+    film.shoot(3)
+    hand.button(0)
+    film.film(1.6)
+    film.stop()
+
+    drift(hand)
+
+    # A story, as `llm -seed 1` writes it.
+    hand.shell("wmctl run stories -seed 1")
+    write = hand.see("button", "Write")
+    clear(page)
+    page.js('document.getElementById("screen-keys").focus()')
+    film.start("story")
+    film.film(0.4)
+    glide(*write.centre(), 0.8)
+    film.film(0.2)
+    click()
+    film.film(11)
+    film.stop()
+    hand.see("line", desktop.STORY, 5)
+
+
+PLAY = [(0.9, ""), (2.6, "ArrowUp"), (1.3, "ControlLeft"), (0.1, "ArrowRight"), (0.4, "ControlLeft"), (0.1, "ArrowLeft"),
+        (1.2, "ArrowUp"), (0.4, "ArrowUp ArrowLeft"), (0.7, "ArrowUp"), (0.45, "ArrowUp ArrowLeft"), (1.3, "ArrowUp")]
+
+
+def play(page, url, film):
+    """The first level in full screen, from the first moment to the last by keys pressed at fixed moments of the film."""
+    visit(page, url)
+    clear(page)
+    page.type(DOOM + "\n")
+    page.expect("Doom's screen mode", f'{desktop.SIZE} === "320x200"', 30)
+    page.js("filmClock.hold()")
+    page.click_on("fullscreen")
+    page.expect("full screen", 'document.fullscreenElement?.id === "display"', 5)
+    film.start("play")
+    held = set()
+    for seconds, keys in PLAY:
+        keys = set(keys.split())
+        for code in held - keys:
+            page.chrome.call("Input.dispatchKeyEvent", type="keyUp", key=code, code=code, windowsVirtualKeyCode=KEYS[code])
+        for code in keys - held:
+            page.chrome.call("Input.dispatchKeyEvent", type="rawKeyDown", key=code, code=code, windowsVirtualKeyCode=KEYS[code])
+        held = keys
+        film.film(seconds)
+    film.stop()
+    # The game turns the whole picture yellow when something is picked up, and no two takes are quite the same.
+    mean = subprocess.run(["ffmpeg", "-v", "error", "-i", os.path.join(film.out, "%05d.png"), "-frames:v", str(round(CLEAN * FPS)), "-vf", "crop=1600:900:160:40,scale=1:1:flags=area,format=rgb24",
+                           "-f", "rawvideo", "-"], check=True, stdout=subprocess.PIPE).stdout
+    flash = [i for i in range(len(mean) // 3) if (mean[3 * i] + mean[3 * i + 1]) / 2 - mean[3 * i + 2] > 28]
+    if flash:
+        raise Failure(f"a yellow picture {flash[0] / FPS:.2f} s into the take, before {CLEAN} s: film it again")
+
+
+DOOM = "doom -warp 1 1 -skill 2"
+PARTS = {"shell": shell, "desktop": windows, "doom": play}
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--site", default=os.path.join(ROOT, "build/demo"))
+    p.add_argument("--out", default=os.path.join(ROOT, "build/promo/film"))
+    p.add_argument("part", nargs="+", choices=PARTS)
+    o = p.parse_args()
+    if not os.path.isfile(os.path.join(o.site, "disk.img")):
+        sys.exit(f"record: no demo image in {o.site}: run `make image` first, or give --site")
+    for part in o.part:
+        out = os.path.join(o.out, part)
+        shutil.rmtree(out, ignore_errors=True)
+        os.makedirs(out)
+        server = chrome = page = None
+        with tempfile.TemporaryDirectory(dir=o.out, prefix="profile-", ignore_cleanup_errors=True) as profile:
+            try:
+                server, url = e2e.serve(o.site)
+                chrome = e2e.Chrome(profile, TOTAL)
+                page = e2e.Page(chrome)
+                film = Film(page, out)
+                PARTS[part](page, url, film)
+                film.save()
+            except (Failure, desktop.desk.Failure, TimeoutError, RuntimeError) as error:
+                print(f"FAIL {part}: {error}", flush=True)
+                if page and chrome.session:
+                    print("---- console ----\n" + str(page.js(CONSOLE))[-2000:])
+                return 1
+            finally:
+                if chrome:
+                    chrome.close()
+                if server:
+                    server.kill()
+                    server.wait()
+        print(f"ok {part}: {film.count} frames", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

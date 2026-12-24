@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""review [FILM.mp4]: what a reviewer who cannot play the film needs, in build/promo/review/.
+
+  sheet-NN.png    one frame a second, with its time, twelve on a sheet
+  phone.png       one frame every two seconds, 390 pixels wide: the size at which a phone shows the film. Look at it at 100 %
+  still-ID.png    the middle of each scene, at full size
+  scenes.md       the scenes: from when to when, what is shown, every text on the screen
+  checks.txt      stream, loudness (ebur128, volumedetect), how smooth each scene is, and every number on the screen looked up in the documents
+
+Not everything is taken from the film: scenes.md and the numbers come from promo/film/story.json, which the film is drawn from.
+Exit status 1 if a number is not found in the documents. Run it after promo/make: tools/heavy timeout 600 promo/review
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+OUT = os.path.join(ROOT, "build/promo/review")
+FONT = os.path.join(ROOT, "build/promo/media/plex-mono.ttf")
+SOURCES = ["README.md", "web/about.html", "rtl/README.md", "docs/LLM.md", "STATUS.md"]
+
+
+def run(*command):
+    return subprocess.run(command, check=True, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout
+
+
+def strings(value):
+    if isinstance(value, str):
+        yield value
+    else:
+        for v in value:
+            yield from strings(v)
+
+
+def main():
+    film = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else os.path.join(ROOT, "build/promo/nand-to-doom.mp4")
+    if not os.path.isfile(film):
+        sys.exit(f"review: no {film}: run promo/make first")
+    with open(os.path.join(HERE, "film/story.json")) as f:
+        story = json.load(f)
+    fps, scenes = story["fps"], story["scenes"]
+    os.makedirs(OUT, exist_ok=True)
+    for name in os.listdir(OUT):
+        if re.fullmatch(r"(sheet|still)-[\w]+\.png|phone\.png", name):
+            os.remove(os.path.join(OUT, name))
+
+    label = f"drawtext=fontfile={FONT}:text='%{{pts\\:hms}}':x=12:y=12:fontsize=26:fontcolor=white:box=1:boxcolor=black@0.75:boxborderw=7"
+    run("ffmpeg", "-v", "error", "-y", "-i", film, "-vf", f"select='not(mod(n,{fps}))',{label},scale=800:-1,tile=4x3:padding=8:color=0x505050", "-fps_mode", "passthrough",
+        os.path.join(OUT, "sheet-%02d.png"))
+    rows = (round(scenes[-1]["end"] * fps) - 1) // (2 * fps) // 6 + 1
+    run("ffmpeg", "-v", "error", "-y", "-i", film, "-vf", f"select='not(mod(n-{fps},{2 * fps}))',scale=390:-1:flags=area,tile=6x{rows}:padding=6:color=0x505050", "-frames:v", "1", os.path.join(OUT, "phone.png"))
+    for i, s in enumerate(scenes, 1):
+        run("ffmpeg", "-v", "error", "-y", "-ss", f"{(s['start'] + s['end']) / 2:.3f}", "-i", film, "-frames:v", "1", os.path.join(OUT, f"still-{i:02}_{s['id']}.png"))
+
+    with open(os.path.join(OUT, "scenes.md"), "w") as f:
+        print("| # | Scene | From – to (s) | Kind | Shown | Text on the screen, exactly |\n|---|---|---|---|---|---|", file=f)
+        for i, s in enumerate(scenes, 1):
+            said = "<br>".join(f"{kind}: " + " / ".join(x.replace("|", "\\|") for x in strings([v]) if x) for kind, v in s["text"].items())
+            print(f"| {i} | {s['id']} | {s['start']:.2f} – {s['end']:.2f} | {s['kind']} | {s['shows']} | {said} |", file=f)
+        print("\n`{gates}` runs from 0 to 103,564 and `{files}` from 0 to 162. A `/` separates lines on the screen.", file=f)
+
+    bad = []
+    with open(os.path.join(OUT, "checks.txt"), "w") as f:
+        print("## Stream\n" + run("ffprobe", "-v", "error", "-show_entries", "format=duration,size,bit_rate:stream=codec_name,profile,width,height,pix_fmt,color_range,color_space,color_transfer,color_primaries,avg_frame_rate,sample_rate,channels", "-of", "compact", film), file=f)
+        loud = run("ffmpeg", "-hide_banner", "-nostats", "-i", film, "-map", "0:a", "-af", "ebur128=peak=true:framelog=quiet,volumedetect", "-f", "null", "-")
+        print("## Loudness\n" + "\n".join(l for l in loud.splitlines() if re.search(r"Parsed|Summary|^\s+(I|LRA|Peak|Threshold|LRA (low|high)):|loudness|range|peak", l)), file=f)
+        print("\n## Frames equal to the one before, scene by scene (stills in the animations are meant; the footage of games should have few)", file=f)
+        sums = [l.split(",")[-1].strip() for l in run("ffmpeg", "-v", "error", "-i", film, "-map", "0:v", "-vf", "scale=480:-1:flags=area,format=gray,lutyuv=y=trunc(val/8)*8", "-f", "framemd5", "-").splitlines() if not l.startswith("#")]
+        for s in scenes:
+            a, b = round(s["start"] * fps), round(s["end"] * fps)
+            same = sum(sums[i] == sums[i - 1] for i in range(a + 1, min(b, len(sums))))
+            print(f"{s['id']:10} {same:4} of {b - a}", file=f)
+        print("\n## Numbers on the screen, and where the documents have them", file=f)
+        documents = {}
+        for path in SOURCES:
+            with open(os.path.join(ROOT, path)) as g:
+                documents[path] = g.read()
+        for s in scenes:
+            for kind, value in s["text"].items():
+                if kind == "code":
+                    continue
+                for string in strings([value]):
+                    for n in re.findall(r"\d[\d,.]*\d|\d{2,}", re.sub(r"\{\w+\}", "", string)):
+                        where = [p for p, d in documents.items() if re.search(rf"(?<![\d,.]){re.escape(n)}(?![\d,]*\d)", d)]
+                        print(f"{s['id']:10} {n:15} {', '.join(where) or 'NOWHERE'}", file=f)
+                        if not where:
+                            bad.append(n)
+            for n in s.get("basis", []):     # what rounded and counting numbers stand for
+                where = [p for p, d in documents.items() if n in d]
+                print(f"{s['id']:10} {n:15} {', '.join(where) or 'NOWHERE'}   (behind the text)", file=f)
+                if not where:
+                    bad.append(n)
+    print(open(os.path.join(OUT, "checks.txt")).read())
+    if bad:
+        sys.exit(f"review: not in the documents: {', '.join(bad)}")
+
+
+if __name__ == "__main__":
+    main()
