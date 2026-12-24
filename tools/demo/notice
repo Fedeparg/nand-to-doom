@@ -25,7 +25,7 @@ The server
 - must send .wasm as application/wasm;
 - must use HTTPS, except on localhost: without it browsers give a page no sound;
 - should compress disk.img if it can: gzip leaves about a quarter of it. Some hosts
-  refuse files of this size: look at their limits.
+  refuse files of this size: 'make site' leaves a copy with the disk already compressed.
 END
 if [ -x "$tree/bin/doom" ]; then
     doom=$(grep -om1 'doomgeneric) echo "[0-9a-f]\{40\}' tools/third_party/fetch | grep -o '[0-9a-f]\{40\}')
@@ -46,5 +46,5 @@ else
 fi
 cat <<'END'
 
-No licence has been chosen yet for nand-to-doom's own code.
+nand-to-doom's own code is under the MIT licence: LICENSE in the repository.
 END

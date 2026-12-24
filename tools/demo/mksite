@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# The demo as a static host takes it:  mksite DEMO SITE [URL]
+# Copies DEMO (what `make image` leaves) to SITE with the disk compressed, disk.img.gz, which the page
+# undoes itself: hosts limit the size of a file (25 MiB the strictest we know of), and the disk is four
+# times that. With URL, the address the site will have, the picture for links gets its absolute address.
+# Nothing is uploaded here.
+set -euo pipefail
+demo=$1 site=$2 url=${3:-}
+limit=$((25 * 1024 * 1024))
+[ -f "$demo/disk.img" ] || { echo "mksite: no $demo/disk.img: run 'make image' first" >&2; exit 1; }
+rm -rf "$site.tmp"
+mkdir -p "$site.tmp"
+(cd "$demo" && tar -cf - --exclude=disk.img .) | tar -xf - -C "$site.tmp"
+gzip -9nc "$demo/disk.img" > "$site.tmp/disk.img.gz"
+sed -i 's|<meta name="n2d-disk" content="disk.img">|<meta name="n2d-disk" content="disk.img.gz">|' "$site.tmp/index.html"
+grep -q 'name="n2d-disk" content="disk.img.gz"' "$site.tmp/index.html" || { echo "mksite: index.html does not name its disk" >&2; exit 1; }
+if [ -n "$url" ]; then
+    url=${url%/}
+    sed -i "s|\(<meta property=\"og:image\" content=\"\)og.png|\1$url/og.png|; s|\(<meta name=\"twitter:image\" content=\"\)og.png|\1$url/og.png|" "$site.tmp/index.html"
+    grep -q "content=\"$url/og.png\"" "$site.tmp/index.html" || { echo "mksite: index.html has no picture for links" >&2; exit 1; }
+fi
+cat >> "$site.tmp/README.txt" <<END
+
+In this copy the disk is disk.img.gz ($(($(stat -c %s "$site.tmp/disk.img.gz") / 1000000)) MB), and index.html names it. The server must
+send it as it is, without Content-Encoding or with it: the page copes with both.
+END
+big=$(find "$site.tmp" -type f -size +"$limit"c)
+[ -z "$big" ] || { echo "mksite: larger than 25 MiB, which some hosts refuse: $big" >&2; exit 1; }
+rm -rf "$site"
+mv "$site.tmp" "$site"
+echo "site in $site: $(du -sh "$site" | cut -f1), $(find "$site" -type f | wc -l) files"

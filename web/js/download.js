@@ -1,5 +1,5 @@
 // The bytes at `url`. `progress(size, total)` is told how many are here, of how many; total is 0 when
-// that is not known, and then there is no fraction to show.
+// that is not known, and then there is no fraction to show. A gzip file comes back as what it holds.
 
 // Content-Length counts what travels. If that was compressed the bytes that arrive here are others, and
 // more. From another site the page may not even see whether it was.
@@ -28,5 +28,16 @@ export async function download(url, what, progress) {
     data.set(p, at);
     at += p.length;
   }
-  return data;
+  return gzipped(data) ? gunzip(data) : data;
+}
+
+// A file kept compressed on the server (disk.img.gz): hosts that limit the size of a file take it so.
+// None of ours begins as gzip does. A server that says Content-Encoding has it undone before it gets here.
+function gzipped(data) {
+  return data.length > 18 && data[0] === 0x1f && data[1] === 0x8b && data[2] === 8;
+}
+
+async function gunzip(data) {
+  const plain = new Blob([data]).stream().pipeThrough(new DecompressionStream("gzip"));
+  return new Uint8Array(await new Response(plain).arrayBuffer());
 }

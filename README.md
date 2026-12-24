@@ -67,13 +67,14 @@ simulator of the same netlist. The same on the [framebuffer, on the fast simulat
 ### Putting it on a web site
 
 ```sh
-make site       # the same as `make image`: leaves in build/demo/ all that has to be uploaded; it uploads nothing
+make site                                  # after `make image`: build/site/, all that has to be uploaded; it uploads nothing
+make site SITE_URL=https://example.org     # the same, with the absolute address that pictures for links need
 ```
 
-`build/demo/` is self-contained (99 MB, nearly all of it `disk.img`): the page, the emulator, the ROM, the disk, `about.html`, and
-`og.png`, the picture for links. Any static server that sends `.wasm` as `application/wasm` and uses HTTPS will do. A disk image with
-Doom contains GPL code: read the `README.txt` that comes in the directory and [`ports/doom/README.md`](ports/doom/README.md) before
-giving it to others.
+`build/site/` is self-contained (about 22 MB): the page, the emulator, the ROM, `about.html`, `og.png` (the picture for links) and
+the disk as `disk.img.gz`, which the page decompresses itself, so no file is larger than the 25 MiB some hosts allow. Any static
+server that sends `.wasm` as `application/wasm` and uses HTTPS will do. A disk image with Doom contains GPL code: read the
+`README.txt` that comes in the directory and [`ports/doom/README.md`](ports/doom/README.md) before giving it to others.
 
 ## Architecture
 

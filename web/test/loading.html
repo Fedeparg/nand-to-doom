@@ -55,6 +55,22 @@ const lines = [];
 const check = (name, got, want) => lines.push(got === want ? `ok ${name}` : `not ok ${name}: ${got}, wanted ${want}`);
 for (const [name, want, headers, type] of cases) check(name, await said(headers, type), want);
 
+// A disk kept as gzip on the server comes back as what it holds, and the count is of what travelled.
+{
+  const plain = new Uint8Array(300000).map((_, i) => (i * 7) % 251);
+  const packed = new Uint8Array(await new Response(new Blob([plain]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer());
+  const own = window.fetch;
+  window.fetch = async () => new Response(packed, { headers: { "Content-Length": packed.length } });
+  let last = "";
+  try {
+    const got = await download("x.gz", "x", (size, total) => { last = `${size} of ${total}`; });
+    check("a gzip file is undone", `${got.length}, ${got.every((b, i) => b === plain[i])}`, `${plain.length}, true`);
+    check("and counted as it travels", last, `${packed.length} of ${packed.length}`);
+  } finally {
+    window.fetch = own;
+  }
+}
+
 const page = new DOMParser().parseFromString(await (await fetch("index.html")).text(), "text/html");
 const named = [...page.querySelectorAll("footer a, link[rel=stylesheet], meta[property='og:image'], meta[name='twitter:image']")]
   .map((e) => e.getAttribute(e.content ? "content" : "href"));

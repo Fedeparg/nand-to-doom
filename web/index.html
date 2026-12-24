@@ -6,11 +6,13 @@
 <title>nand-to-doom</title>
 <link rel="stylesheet" href="style.css">
 <meta name="description" content="A whole computer built from scratch, from the logic gate to Doom, running in this browser tab.">
+<!-- The disk the page boots when the address names none; `make site` puts the compressed one here. -->
+<meta name="n2d-disk" content="disk.img">
 <meta property="og:type" content="website">
 <meta property="og:title" content="nand-to-doom">
 <meta property="og:description" content="A whole computer built from scratch, from the logic gate to Doom, running in a browser tab.">
 <!-- og:image and twitter:image should be absolute URLs: many sites that show links do not resolve a
-     relative one. Where this page will live is not decided; put its address before og.png then. -->
+     relative one. `make site SITE_URL=https://...` puts the site's address before og.png. -->
 <meta property="og:image" content="og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">

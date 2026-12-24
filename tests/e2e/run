@@ -528,7 +528,11 @@ def serve(site):
 
 def main():
     site = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "build/demo"))
-    for name in ("index.html", "n2d_emu.wasm", "rom.bin", "disk.img"):
+    disk = "disk.img"       # or the one index.html names: `make site` leaves it compressed
+    if os.path.isfile(os.path.join(site, "index.html")):
+        named = re.search(r'<meta name="n2d-disk" content="([^"/]+)">', open(os.path.join(site, "index.html")).read())
+        disk = named[1] if named else disk
+    for name in ("index.html", "n2d_emu.wasm", "rom.bin", disk):
         if not os.path.isfile(os.path.join(site, name)):
             sys.exit(f"e2e: {site}/{name} is missing: run `make image` first")
     os.makedirs(OUT, exist_ok=True)

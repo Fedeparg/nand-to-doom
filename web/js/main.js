@@ -421,7 +421,7 @@ async function main() {
     ["kernel", "kernel", "loadElf", ["compiler"]],
     ["disk", "disk image", "attachDisk", ["libc", "shell"]],
   ];
-  const defaults = sources.some(([name]) => query.has(name)) ? {} : { rom: "rom.bin", disk: "disk.img" };
+  const defaults = sources.some(([name]) => query.has(name)) ? {} : { rom: "rom.bin", disk: document.querySelector('meta[name="n2d-disk"]')?.content || "disk.img" };
   let saved = null;
   for (const [name, what, method, layers] of sources) {
     const url = query.get(name) ?? defaults[name];

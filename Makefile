@@ -55,9 +55,12 @@ image:
 	cargo build --release -p n2d-emu
 	N2D_TDIR=$(TDIR) tools/demo/mkimage $(DEMO)
 
-# What to upload to a static host is what `image` leaves in build/demo, no more; nothing is uploaded here.
+# What to upload to a static host: build/demo with the disk compressed (tools/demo/mksite). SITE_URL, the
+# address it will have, makes the picture for links absolute. Nothing is uploaded here.
+SITE ?= build/site
 site: image
-	@echo "ready to upload: $(DEMO)/ (read $(DEMO)/README.txt first)"
+	tools/demo/mksite $(DEMO) $(SITE) $(SITE_URL)
+	@echo "ready to upload: $(SITE)/ (read $(SITE)/README.txt first)"
 
 serve:
 	@test -f $(DEMO)/disk.img || { echo "no demo image: run 'make image' first"; exit 1; }
