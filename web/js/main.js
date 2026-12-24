@@ -51,6 +51,12 @@ function fitScreen() {
   const main = document.querySelector("main");
   const style = document.documentElement.style;
   if ($("display").hidden) return;
+  if (document.fullscreenElement === $("display")) {
+    const { width, smooth } = fit([screen.width, screen.height], { share: innerWidth, most: innerWidth, height: innerHeight }, devicePixelRatio);
+    style.setProperty("--screen", `${width}px`);
+    screen.classList.toggle("smooth", smooth);
+    return;
+  }
   const gap = 12; // as in style.css
   const all = main.clientWidth;
   const stacked = matchMedia("(max-width: 900px)").matches;
@@ -276,11 +282,39 @@ function connectInput(runner) {
       if (e.code === "Escape") rule.key(type === "keydown", e.repeat, performance.now());
     }, { capture: true });
   }
-  // The only way in which the page itself lets go of the mouse.
+  // The only ways in which the page itself lets go of the mouse, and enters or leaves full screen.
+  const full = () => document.fullscreenElement === $("display");
+  const turn = () => {
+    rule.turn();
+    (full() ? document.exitFullscreen() : $("display").requestFullscreen()).catch((error) => {
+      rule.turnFailed();
+      console.warn("full screen:", error);
+    });
+  };
   runner.releaseMouse = () => {
     rule.release();
     document.exitPointerLock();
+    if (full()) turn();
   };
+  document.addEventListener("fullscreenchange", () => {
+    if (full()) {
+      rule.filled(performance.now());
+      screenKeys.focus({ preventScroll: true });
+    } else {
+      attention();
+      if (rule.emptied(performance.now())) setTimeout(giveEscape, SETTLE);
+    }
+    fitScreen();
+  });
+  $("fullscreen").hidden = !document.fullscreenEnabled;
+  $("fullscreen").addEventListener("click", turn);
+  // Ctrl+Alt+Enter, wherever the keyboard is. The machine sees Ctrl and Alt go down and up, not the Enter.
+  document.addEventListener("keydown", (e) => {
+    if (!/^(Numpad)?Enter$/.test(e.code) || !e.ctrlKey || !e.altKey || $("display").hidden || !document.fullscreenEnabled) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (!e.repeat) turn();
+  }, { capture: true });
   const BUTTONS = [0, 2, 1]; // DOM left, middle, right -> guest left 0, right 1, middle 2
   screen.addEventListener("mousedown", (e) => {
     e.preventDefault(); // it would take the keyboard away for a moment, and held keys would be let go

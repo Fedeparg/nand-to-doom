@@ -155,6 +155,65 @@ def escapes(page):
     step("the Esc that releases the mouse reaches the machine, once; other releases send none")
 
 
+def full_screen(page):
+    """In and out by the button, by the keys and by a user's Esc, which reaches the machine once.
+
+    As for the mouse, document.exitFullscreen() behind the page's back stands for the Esc that headless
+    Chrome does not act on; it does release the mouse with it, as a real one does.
+    """
+    full = 'document.fullscreenElement?.id === "display"'
+    keys = lambda: page.js("words.splice(0).filter((w) => /^0[12]/.test(w)).join(' ')")
+    ESC, CTRL_ALT = "01000029 02000029", "010000e0 010000e2 020000e2 020000e0"
+
+    def chord():
+        for kind, held in ("rawKeyDown", (2, 3, 3)), ("keyUp", (3, 2, 0)):
+            order = [("Control", "ControlLeft", 17), ("Alt", "AltLeft", 18), ("Enter", "Enter", 13)]
+            for (key, code, vk), modifiers in zip(order if kind == "rawKeyDown" else order[::-1], held):
+                page.chrome.call("Input.dispatchKeyEvent", type=kind, key=key, code=code, windowsVirtualKeyCode=vk, modifiers=modifiers)
+
+    def go(way, how, wanted):
+        page.js(how) if isinstance(how, str) else how()
+        page.expect(f"{'full screen' if way else 'the page again'} ({how})", full if way else "!document.fullscreenElement", 5)
+        time.sleep(0.4)     # longer than the page takes to decide on an Esc
+        got = keys()
+        if got != wanted:
+            raise Failure(f"full screen {way}: the machine got the keys {got!r}, not {wanted!r}")
+
+    size = lambda: json.loads(page.js("""(() => {
+        const c = document.getElementById("screen"), b = c.getBoundingClientRect();
+        return JSON.stringify([c.width, c.height, b.x, b.y, b.width, b.height, innerWidth, innerHeight]);
+    })()"""))
+    before = size()
+    keys()
+    go(True, lambda: page.click_on("fullscreen"), "")
+    w, h, x, y, width, height, room_w, room_h = size()
+    if (room_w, room_h) == tuple(before[-2:]) or max(width / room_w, height / room_h) < 0.85 \
+            or abs(2 * x + width - room_w) > 1 or abs(2 * y + height - room_h) > 1 or abs(width * h - height * w) > w:
+        raise Failure(f"the canvas in full screen: {size()}, on the page {before}")
+    if page.js("document.activeElement.id") != "screen-keys":
+        raise Failure("the screen does not have the keyboard in full screen")
+    go(False, "document.exitFullscreen()", ESC)
+    if size() != before:
+        raise Failure(f"the canvas after full screen: {size()}, before it {before}")
+
+    go(True, lambda: page.click_on("fullscreen"), "")
+    page.capture()
+    go(False, "document.exitFullscreen()", ESC)
+    if page.js("!!document.pointerLockElement"):
+        raise Failure("the mouse is still captured")
+    step("full screen fills the screen; the Esc that leaves it reaches the machine once, with the mouse captured or not")
+
+    page.click_on("console")
+    mark = len(page.js(CONSOLE))
+    go(True, chord, "")                 # Ctrl and Alt went down on the console, which has no use for them
+    page.capture()
+    go(False, chord, CTRL_ALT)
+    page.click_on("console")
+    if page.js(CONSOLE)[mark:]:
+        raise Failure(f"Ctrl+Alt+Enter typed {page.js(CONSOLE)[mark:]!r} on the console")
+    step("Ctrl+Alt+Enter enters and leaves full screen; the machine gets no Enter and no Esc from it")
+
+
 def introduction(page):
     """What greets the user: fits a terminal of 80x24 with the prompt, and names only what there is."""
     shown = page.js(CONSOLE)
@@ -373,6 +432,7 @@ def scenario(page, url):
     step("keyboard events reach the guest from the canvas")
     page.chrome.screenshot(os.path.join(OUT, "screen.png"))
     escapes(page)
+    full_screen(page)
 
     page.js('window.before_reset = 1')
     page.click_on("reset")
