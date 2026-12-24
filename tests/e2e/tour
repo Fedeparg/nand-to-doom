@@ -1,0 +1,267 @@
+#!/usr/bin/env python3
+"""tour [--site DIR | --url URL] [--frames DIR] [--only-encode] [OUT.gif]: the animated tour of the README.
+
+Uses the demo page (default build/demo) in headless Chrome as a visitor would: reads the introduction,
+compiles and runs hello.c, starts the desktop, moves a window, starts Doom from the menu, and plays. Screenshots
+taken on the way, each with the time it was on the screen, become OUT.gif (default docs/img/tour.gif), 800 pixels
+wide. Nothing is drawn, retouched or speeded up; what is cut is the time between scenes: windows that are opened by commands, the game's menus.
+It fails if hello.c does not print what it should, or if Doom does not get to draw.
+
+Frames stay in build/e2e/tour/ (--frames) until the next run; --only-encode makes the GIF again from them.
+Needs `make image` with Doom, and ffmpeg. Heavy (Chrome): tools/heavy timeout 300 tests/e2e/tour
+"""
+import argparse
+import importlib.util
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from importlib.machinery import SourceFileLoader
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.dont_write_bytecode = True
+loader = SourceFileLoader("e2e_desktop", os.path.join(HERE, "desktop"))
+desktop = importlib.util.module_from_spec(importlib.util.spec_from_loader("e2e_desktop", loader))
+loader.exec_module(desktop)
+e2e, ROOT, CONSOLE = desktop.e2e, desktop.ROOT, desktop.CONSOLE
+Failure = e2e.Failure
+
+TOTAL = 200         # seconds for the whole run
+VIEW = 1100, 620    # of the browser; the GIF is WIDTH wide
+WIDTH = 800
+FPS = 12
+COMPILE = "ncc hello.c -o hello && ./hello"
+KEYS = {"Enter": 13, "Escape": 27, "ArrowUp": 38, "ArrowLeft": 37, "ArrowRight": 39, "ControlLeft": 17}
+
+
+class Camera:
+    """Screenshots of the page, and for how long each was what the page showed."""
+
+    def __init__(self, page, out):
+        self.page, self.out = page, out
+        self.frames = []            # [file, seconds]
+        self.last = None            # when the last frame was taken, while the camera runs
+
+    def shoot(self):
+        now = time.monotonic()
+        if self.last is not None:
+            self.frames[-1][1] = now - self.last
+            wait = self.last + 1 / FPS - now
+            if wait > 0:
+                time.sleep(wait)
+                now += wait
+                self.frames[-1][1] = 1 / FPS
+        self.last = now
+        name = f"{len(self.frames):04}.png"
+        self.page.chrome.screenshot(os.path.join(self.out, name))
+        self.frames.append([name, 1 / FPS])
+
+    def film(self, seconds):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            self.shoot()
+
+    def until(self, what, expression, timeout):
+        end = time.monotonic() + timeout
+        while not self.page.js(expression):
+            if time.monotonic() > end:
+                raise Failure(f"timed out after {timeout} s waiting for {what}")
+            self.shoot()
+
+    def hold(self, seconds):
+        """A still: one frame that stays, for as long as it takes to read."""
+        self.cut()
+        self.shoot()
+        self.frames[-1][1] = seconds
+        self.last = None
+
+    def cut(self):
+        self.last = None
+
+    def save(self):
+        with open(os.path.join(self.out, "frames.json"), "w") as f:
+            json.dump(self.frames, f)
+
+
+def key(page, kind, code):
+    page.chrome.call("Input.dispatchKeyEvent", type=kind, key=code, code=code, windowsVirtualKeyCode=KEYS[code])
+
+
+def new_game(page):
+    """From Doom's title page, with the mouse captured, to the first level."""
+    time.sleep(1)                               # it shows the title before it listens to the keys
+    page.js("document.exitPointerLock()")       # what Esc looks like to the page: it opens the game's menu
+    time.sleep(0.8)
+    for _ in range(3):                          # new game, first episode, the usual difficulty
+        key(page, "rawKeyDown", "Enter")
+        time.sleep(0.12)
+        key(page, "keyUp", "Enter")
+        time.sleep(0.5)
+    time.sleep(1.5)                             # the title melts away
+
+
+def scenario(page, url, out):
+    camera = Camera(page, out)
+
+    def typed(text):
+        for i in range(0, len(text), 2):        # two keys a frame
+            page.type(text[i:i + 2])
+            camera.shoot()
+
+    def clear():
+        page.js('document.getElementById("console-keys").focus()')
+        page.type("clear\n")
+        page.expect("an empty console", f"{CONSOLE} === {json.dumps(e2e.PROMPT)}", 10)
+
+    # The boot, the introduction, our compiler.
+    page.chrome.open("about:blank")
+    page.chrome.call("Emulation.setDeviceMetricsOverride", width=VIEW[0], height=VIEW[1], deviceScaleFactor=1, mobile=False)
+    page.chrome.call("Emulation.setScrollbarsHidden", hidden=True)
+    page.chrome.call("Page.navigate", url=url)
+    page.expect("the page", '!!document.getElementById("status") && !!window.n2d', 20)
+    camera.until("the shell prompt", f"{CONSOLE}.includes('init: starting /bin/sh') && {CONSOLE}.endsWith({json.dumps(e2e.PROMPT)})", 60)
+    e2e.boot(page)
+    camera.hold(1.5)
+    mark = len(page.js(CONSOLE))
+    typed(COMPILE)
+    camera.hold(0.3)
+    began = time.monotonic()
+    page.type("\n")
+    camera.until("hello to be compiled and run", f"{CONSOLE}.slice({mark}).endsWith({json.dumps(chr(10) + e2e.PROMPT)})", 30)
+    print(f"   compiled and run in {time.monotonic() - began:.2f} s")
+    said = page.js(f"{CONSOLE}.slice({mark})")
+    if "compiled inside this machine!\n20 + 22 = 42," not in said:
+        raise Failure(f"hello.c: {said!r}")
+    camera.hold(1.3)
+    print("ok boot, introduction, hello.c", flush=True)
+
+    # The desktop. Where things are is asked before, off camera.
+    clear()
+    camera.cut()
+    typed("desktop &")
+    page.type("\n")
+    camera.until("the desktop's screen mode", f'{desktop.SIZE} === "1024x768"', 20)
+    camera.film(0.4)
+    camera.cut()
+    hand = desktop.Hand(page)
+    hand.see("window", "Terminal")
+    d = hand.dump()
+    hand.x, hand.y = d.pointer
+    start = d.find("button", "N2D")
+    hand.capture()
+    hand.click(start)
+    doom = hand.see("menu", "Doom")
+    hand.click(start)
+    hand.shell("wmctl run files /usr/src; sleep 1; wmctl run editor /home/hello.c; sleep 1")
+    hand.see("line", re.compile("nand"))
+    window = hand.dump().find("window", re.compile("Editor"))
+    clear()
+    page.js('document.getElementById("screen-keys").focus()')
+
+    def glide(x, y, steps):
+        dx, dy = x - hand.x, y - hand.y
+        for i in range(steps):
+            hand.by(dx * (i + 1) // steps - dx * i // steps, dy * (i + 1) // steps - dy * i // steps)
+            camera.shoot()
+
+    glide(window.x + 150, window.y - 10, 4)
+    hand.button(1)
+    glide(window.x + 380, window.y + 60, 10)    # by its title
+    hand.button(0)
+    camera.film(0.4)
+    glide(*start.centre(), 6)
+    hand.button(1)
+    hand.button(0)
+    camera.film(0.4)
+    glide(*doom.centre(), 5)
+    hand.button(1)
+    hand.button(0)
+    print("ok desktop: windows, one of them moved", flush=True)
+
+    # Doom.
+    camera.film(0.3)
+    camera.cut()                                # while it loads
+    page.expect("Doom's screen mode", f'{desktop.SIZE} === "320x200"', 30)
+    time.sleep(0.3)
+    camera.film(0.6)
+    camera.cut()
+    new_game(page)
+    before = hand.picture(0, 0, 320, 200)
+    camera.film(0.3)
+    for code, seconds in PLAY:
+        for c in code.split("+"):
+            key(page, "rawKeyDown", c)
+        camera.film(seconds)
+        for c in code.split("+"):
+            key(page, "keyUp", c)
+    camera.film(0.4)
+    if hand.picture(0, 0, 320, 200) == before:
+        raise Failure("Doom's picture does not change")
+    camera.save()
+    print(f"ok Doom; {len(camera.frames)} frames, {sum(s for _, s in camera.frames):.1f} s", flush=True)
+
+
+PLAY = [("ArrowUp", 2.6), ("ArrowUp+ArrowLeft", 0.01), ("ControlLeft", 1.4)]
+
+
+def encode(frames, gif):
+    with open(os.path.join(frames, "frames.json")) as f:
+        shots = json.load(f)
+    listing = os.path.join(frames, "list.txt")
+    with open(listing, "w") as f:
+        for name, seconds in shots:
+            f.write(f"file '{name}'\nduration {seconds:.3f}\n")
+        f.write(f"file '{shots[-1][0]}'\n")     # the concat demuxer ignores the last duration otherwise
+    chain = (f"fps={FPS},scale={WIDTH}:-2:flags=lanczos,split[a][b];[a]palettegen=stats_mode=full[p];"
+             "[b][p]paletteuse=dither=none:diff_mode=rectangle")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-i", listing, "-lavfi", chain, "-loop", "0", gif], check=True)
+    print(f"ok {gif}: {os.path.getsize(gif) / 1e6:.2f} MB")
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--site", default=os.path.join(ROOT, "build/demo"))
+    p.add_argument("--url", help="a page that is already being served, instead of --site")
+    p.add_argument("--frames", default=os.path.join(ROOT, "build/e2e/tour"))
+    p.add_argument("--only-encode", action="store_true")
+    p.add_argument("out", nargs="?", default=os.path.join(ROOT, "docs/img/tour.gif"))
+    o = p.parse_args()
+    if not shutil.which("ffmpeg"):
+        sys.exit("tour: ffmpeg is missing")
+    if o.only_encode:
+        encode(o.frames, o.out)
+        return 0
+    if not o.url and not os.path.isfile(os.path.join(o.site, "disk.img")):
+        sys.exit(f"tour: no demo image in {o.site}: run `make image` first")
+    shutil.rmtree(o.frames, ignore_errors=True)
+    os.makedirs(o.frames)
+    server = chrome = page = None
+    with tempfile.TemporaryDirectory(dir=os.path.dirname(o.frames), ignore_cleanup_errors=True) as profile:
+        try:
+            url = o.url
+            if not url:
+                server, url = e2e.serve(o.site)
+            chrome = e2e.Chrome(profile, TOTAL)
+            page = e2e.Page(chrome)
+            scenario(page, url, o.frames)
+        except (Failure, desktop.desk.Failure, TimeoutError, RuntimeError) as error:
+            print(f"FAIL {error}", flush=True)
+            if page and chrome.session:
+                print("---- console ----\n" + str(page.js(CONSOLE))[-2000:])
+            return 1
+        finally:
+            if chrome:
+                chrome.close()
+            if server:
+                server.kill()
+                server.wait()
+    encode(o.frames, o.out)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

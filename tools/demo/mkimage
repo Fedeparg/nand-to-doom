@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Assemble the self-contained static demo site from what `make image` has built (run that, not
 # this):  mkimage [OUTDIR]   (default build/demo)
-# OUTDIR gets the page, n2d_emu.wasm, rom.bin and disk.img (boot header, kernel, and an
+# OUTDIR gets the page and "how it is made", with their pictures; a README.txt for whoever uploads
+# it (tools/demo/notice); n2d_emu.wasm, rom.bin and disk.img (boot header, kernel, and an
 # n2fs root file system: the userland of the toolchain in use, a few test programs, and
 # the system's own sources under /usr/src).
 set -euo pipefail
@@ -14,6 +15,7 @@ rm -rf "$out.tmp"
 mkdir -p "$out.tmp"
 cp -r web/dist/. "$out.tmp/"
 cp "$tdir/rom.bin" "$out.tmp/"
+cp web/about.html web/about.css web/about-*.png web/og.png "$out.tmp/"
 
 # The root file system: a disk with /bin/init is the kernel's root (kernel/main.c).
 tree=build/demo-root
@@ -37,6 +39,42 @@ tools/demo/srclist | tar -cf - -T - | tar -xf - -C "$tree/usr/src"
 # `make -C ports/doom install` put them. The console is what boots; to start the desktop, type
 # `desktop &`, or `touch /etc/start-desktop` for every later start (user/etc/rc).
 
+# A program to compile in there: the introduction gives the command.
+[ ! -e "$tree/home/hello.c" ] || { echo "mkimage: there is a /home/hello.c already" >&2; exit 1; }
+cat >"$tree/home/hello.c" <<'END'
+/* Compile and run it here:  ncc hello.c -o hello && ./hello
+   To change it, type  desktop &  and open it with the text editor. */
+#include <stdio.h>
+
+/* The gate that this computer is made of. */
+static int nand(int a, int b) { return !(a && b); }
+
+static int xor(int a, int b)
+{
+    int n = nand(a, b);
+    return nand(nand(a, n), nand(b, n));
+}
+
+/* The chip adds like this too: one bit after another, with a carry. */
+static int add(int a, int b)
+{
+    int sum = 0, carry = 0;
+    for (int i = 0; i < 8; i++) {
+        int x = a >> i & 1, y = b >> i & 1, half = xor(x, y);
+        sum |= xor(half, carry) << i;
+        carry = nand(nand(x, y), nand(half, carry));
+    }
+    return sum;
+}
+
+int main(void)
+{
+    printf("Hello from a program compiled inside this machine!\n");
+    printf("20 + 22 = %d, added with NAND gates only\n", add(20, 22));
+    return 0;
+}
+END
+
 # The introduction: /etc/rc prints /etc/motd at boot, `help` prints it again. Only in this image:
 # the system that user/ and mk/world.mk build keeps its own short motd, and has no `help`.
 tools/demo/intro "$tree" >"$tree/etc/motd"
@@ -51,6 +89,7 @@ build/fs/bin/mkfs.n2fs -d "$tree" "$out.tmp/disk.img"
 build/fs/bin/fsck.n2fs "$out.tmp/disk.img"
 size=$(stat -c %s "$out.tmp/disk.img")
 [ $((size % 512)) -eq 0 ] || { echo "mkimage: disk size $size is not a multiple of 512" >&2; exit 1; }
+tools/demo/notice "$tree" "$out.tmp" >"$out.tmp/README.txt"
 rm -rf "$out"
 mv "$out.tmp" "$out"
 echo "demo image in $out: $(du -sh "$out" | cut -f1)"

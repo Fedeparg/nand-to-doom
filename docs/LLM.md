@@ -316,7 +316,7 @@ share-alike licence on the *data*. No corpus text is committed; `tools/llm/fetch
 downloads it into `third_party/tinystories` (never committed). The model weights
 are a "Result" of "Computational Use" of the data in the licence's own terms;
 the licence's share-alike obligations attach to the Data and its modifications,
-not to Results. The repository is private. `make -C user/llm weights`
+not to Results. `make -C user/llm weights`
 (CPU, C trainer) or `make -C user/llm weights-gpu` (GPU, §4b) regenerates the
 weights from the corpus, so committing them is a convenience, not a necessity.
 The GPU runs also used the whole training file (2.23 GB, downloaded only inside

@@ -7,8 +7,7 @@ runs (`stories.q8`) is made from it at build time by `tools/llm/quant.c`.
 * **What it is**: a "Result" of "Computational Use" of the TinyStories data, in
   the terms of the data's licence, CDLA-Sharing-1.0. The share-alike terms of
   that licence apply to the Data and its modifications, not to Results. No text
-  of the corpus is stored here or anywhere in the repository. The repository is
-  private.
+  of the corpus is stored here or anywhere in the repository.
 * **Model**: run `m160` of docs/LLM.md §7: V = 2048, d = 160, L = 6, H = 5,
   F = 448, T = 256; 2,275,360 parameters. Held-out loss 1.314 nats/token
   (TinyStories-valid, 1024 sequences, at the end of training).

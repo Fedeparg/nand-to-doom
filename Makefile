@@ -11,7 +11,7 @@ ACTIVE  := $(foreach d,$(SUBDIRS),$(if $(wildcard $(d)/Makefile),$(d)))
 PORT ?= 8000
 DEMO := build/demo
 
-.PHONY: all check test compare-toolchains skeleton gen clean image serve demo demo-native $(ACTIVE)
+.PHONY: all check test compare-toolchains skeleton gen clean image site serve demo demo-native $(ACTIVE)
 all: gen
 	@for d in $(ACTIVE); do $(MAKE) -C $$d all || exit 1; done
 	@if ls crates/*/Cargo.toml >/dev/null 2>&1; then cargo build --release --workspace; fi
@@ -54,6 +54,10 @@ image:
 	$(MAKE) -C user/llm install
 	cargo build --release -p n2d-emu
 	N2D_TDIR=$(TDIR) tools/demo/mkimage $(DEMO)
+
+# What to upload to a static host is what `image` leaves in build/demo, no more; nothing is uploaded here.
+site: image
+	@echo "ready to upload: $(DEMO)/ (read $(DEMO)/README.txt first)"
 
 serve:
 	@test -f $(DEMO)/disk.img || { echo "no demo image: run 'make image' first"; exit 1; }

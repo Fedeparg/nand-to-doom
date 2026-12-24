@@ -18,6 +18,7 @@ W=/work/nand-to-doom-llm
 rev=f54c09fd23315a6f9c86f9dc80f725de7d8f9c64
 base=https://huggingface.co/datasets/roneneldan/TinyStories/resolve/$rev
 valid_sha=6874bae9a4c1a4e7edcf0e53b86c17817e9cf881fc75ff2368da457b80c0585d
+train_sha=6418d412de72888f52b5142c761ac21a582f7d1166f0bfbdb5f03ccfdec90443
 
 # ssh joins its arguments and the remote shell splits them again, so quote the script for it.
 nas() { timeout "${NAS_TIMEOUT:-120}" ssh -o BatchMode=yes nas "docker exec -i ml-lab bash -c $(printf %q "$1")"; }
@@ -37,6 +38,7 @@ setup)
         fi
         if [ ! -f train.tok ]; then
             curl -fL --retry 3 -sS -o train.txt $base/TinyStoriesV2-GPT4-train.txt
+            echo '$train_sha  train.txt' | sha256sum --check --quiet
             sha256sum train.txt > train.sha256
             ../bpe-encode vocab.bin train.txt train.tok
             rm -f train.txt
