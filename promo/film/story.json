@@ -5,8 +5,9 @@
     {"id": "opening", "start": 0, "end": 10.06, "kind": "real capture of the simulated circuit, with titles",
      "shows": "Left, the title, a line at a time. Right, docs/img/doom-circuit.gates.gif at three times its size: the NAND netlist drawing a frame of Doom over the title picture",
      "text": {
-       "title": ["A cool thing", "I made:"],
-       "lines": ["a whole computer from scratch,", "from the logic gate to Doom,", "in a browser tab."],
+       "title": ["A whole computer,", "from scratch."],
+       "lines": ["From the logic gate to Doom,", "in a browser tab."],
+       "authors": ["Written by AI agents (Claude),", "from one person’s brief."],
        "caption": "103,564 simulated NAND gates drawing a frame of Doom",
        "note": "cycle {cycle} · time-lapse: 8.3 minutes in 8 seconds"}},
     {"id": "parts", "start": 10.06, "end": 14.6, "kind": "stock footage",
@@ -15,7 +16,7 @@
     {"id": "gate", "start": 14.6, "end": 19.66, "kind": "animation",
      "shows": "One NAND gate; its inputs go through 0 0, 0 1, 1 0 and 1 1, and its output follows",
      "text": {
-       "title": ["I started with", "a single logic gate."],
+       "title": ["This one starts with", "a single logic gate."],
        "lines": ["NAND: 0 only when both", "inputs are 1. Any other logic", "can be made of it."]}},
     {"id": "language", "start": 19.66, "end": 24.18, "kind": "animation",
      "shows": "The gate shrinks to its place in a circuit of four; above it, an adder in the hardware description language",
@@ -28,7 +29,7 @@
      "text": {
        "title": ["{gates} gates", "make a RISC-V chip."],
        "lines": ["Each grey dot is a NAND gate;", "each of the 6,132 amber ones", "remembers one bit."],
-       "note": "Plus blocks of memory. Simulated, never built."}},
+       "note": "Simulated, with its memory as separate blocks."}},
     {"id": "lockstep", "start": 29.26, "end": 33.8, "kind": "animation of recorded data (promo/trace.txt)",
      "shows": "Two columns with the instructions that the chip and the emulator retire at the start of the boot ROM, appearing in step, with an equals sign between them",
      "text": {
@@ -62,12 +63,12 @@
      "shows": "The demo page in Chrome: the machine has just booted to its shell; then, with the end of hello.c on the console, hello.c is compiled and run",
      "shots": [["shell", "boot", 0, 2.0], ["shell", "compile", 0.1, 5.1]],
      "text": {"caption": ["This is the page, just booted.", "It compiles C with its own compiler."],
-              "note": "real capture, at the machine's real speed"}},
+              "note": "real capture, at the machine’s real speed"}},
     {"id": "desktop", "start": 55.56, "end": 60.66, "kind": "real footage",
      "shows": "The desktop starts; then a window is moved over others",
      "shots": [["desktop", "start", 0.75, 1.9], ["desktop", "windows", 0.4, 3.2]],
      "text": {"caption": "It has a desktop.",
-              "note": "real capture, at the machine's real speed"}},
+              "note": "real capture, at the machine’s real speed"}},
     {"id": "story", "start": 60.66, "end": 67.66, "kind": "real footage",
      "shows": "The window Stories, nearer and nearer, while the language model writes",
      "shots": [["desktop", "story", 1.3, 7.0]],
@@ -77,13 +78,13 @@
      "shows": "Doom in full screen, played with scripted key presses: a walk, two enemies shot",
      "shots": [["doom", "play", 0.5, 7.94]],
      "text": {"caption": "And it runs Doom.",
-              "note": "the game is third-party (doomgeneric, Freedoom); the computer under it is not"}},
+              "note": "doomgeneric with Freedoom’s levels, compiled by the project’s own compiler"}},
     {"id": "end", "start": 75.6, "end": 80, "kind": "title card",
-     "shows": "The mark of the project, its name and the address of the repository",
+     "shows": "The mark of the project, its name, and the addresses of the page and of the repository",
      "text": {
        "title": "nand-to-doom",
        "line": "A whole computer from scratch, in a browser tab.",
-       "address": "github.com/Fedeparg/nand-to-doom",
+       "addresses": [["try it in your browser", "nand-to-doom.pages.dev"], ["source and documents", "github.com/Fedeparg/nand-to-doom"]],
        "note": "Music: “Shining Stars” by Rafael Krux, CC0"}}
   ]
 }

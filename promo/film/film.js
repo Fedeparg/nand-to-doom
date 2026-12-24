@@ -84,8 +84,9 @@ draw.opening = async (t, s) => {
     c.strokeStyle = LINE; c.lineWidth = 2; c.strokeRect(x - 1, y - 1, w + 2, h + 2);
     text(s.text.caption, x, y + h + 50, { size: 28, color: TEXT });
     text(s.text.note.replace("{cycle}", thousands(circuit.first + n * circuit.every)), x, y + h + 92, { size: 24, font: "Mono", color: DIM, spacing: -0.5 });
-    s.text.title.forEach((line, i) => text(line, LEFT, 400 + i * 88, { size: 80, weight: 500, spacing: -1.5 }));
-    s.text.lines.forEach((line, i) => alpha(soft(t, 1.3 + i * 1.3, 0.8), () => text(line, LEFT, 566 + i * 58, { size: 42, color: i === 2 ? ACCENT : "#b9bfc9" })));
+    s.text.title.forEach((line, i) => text(line, LEFT, 350 + i * 86, { size: 76, weight: 500, spacing: -1.5 }));
+    alpha(soft(t, 1.2, 0.8), () => s.text.lines.forEach((line, i) => text(line, LEFT, 512 + i * 56, { size: 42, color: "#b9bfc9" })));
+    alpha(soft(t, 3.2, 0.8), () => s.text.authors.forEach((line, i) => text(line, LEFT, 660 + i * 56, { size: 42, color: ACCENT })));
   });
 };
 
@@ -241,7 +242,7 @@ draw.chip = (t, s) => {
   const over = soft(t, s.long - 0.45, 0.45); // the sheet of dots is put as it is, without alpha: cover it
   if (over > 0) alpha(over, () => { c.fillStyle = BG; c.fillRect(FIELD.x - 2, 0, W, H); });
   const gates = seen >= GATES + FLOPS ? GATES : Math.round((seen * GATES) / (GATES + FLOPS));
-  column(t, s.text.title.map((line) => line.replace("{gates}", thousands(gates))), s.text.lines, { at: 0.4, later: 1.9, out: s.long, note: s.text.note });
+  column(t, s.text.title.map((line) => line.replace("{gates}", thousands(gates))), s.text.lines, { at: 0.4, later: 2.2, out: s.long, note: s.text.note });
 };
 
 draw.lockstep = (t, s) => {
@@ -421,18 +422,21 @@ draw.end = (t, s) => {
   const a = (from) => soft(t, from, 0.8) * (1 - soft(t, s.long - 0.35, 0.35));
   alpha(a(0.1), () => {
     c.save(); // the mark of the page
-    c.translate(W / 2 - 60, 262);
+    c.translate(W / 2 - 60, 222);
     c.scale(7.5, 7.5);
     c.strokeStyle = ACCENT;
     c.lineWidth = 1.3;
     c.stroke(new Path2D("M2 3.5h5.5a4.5 4.5 0 0 1 0 9H2z"));
     c.stroke(new Path2D("M15 8a1.4 1.4 0 1 1-2.8 0a1.4 1.4 0 1 1 2.8 0"));
     c.restore();
-    text(s.text.title, W / 2, 490, { size: 92, weight: 500, align: "center", spacing: -2 });
+    text(s.text.title, W / 2, 450, { size: 92, weight: 500, align: "center", spacing: -2 });
   });
-  alpha(a(0.5), () => text(s.text.line, W / 2, 566, { size: 40, color: "#b9bfc9", align: "center" }));
-  alpha(a(0.9), () => text(s.text.address, W / 2, 690, { size: 48, font: "Mono", color: ACCENT, align: "center", spacing: -1 }));
-  alpha(a(1.4), () => text(s.text.note, W / 2, 1000, { size: 24, color: DIM, align: "center" }));
+  alpha(a(0.5), () => text(s.text.line, W / 2, 530, { size: 40, color: "#b9bfc9", align: "center" }));
+  s.text.addresses.forEach(([what, address], i) => alpha(a(0.8 + i * 0.4), () => {
+    text(what, W / 2, 678 + i * 130, { size: 28, color: DIM, align: "center" });
+    text(address, W / 2, 728 + i * 130, { size: 46, font: "Mono", color: ACCENT, align: "center", spacing: -1 });
+  }));
+  alpha(a(1.6), () => text(s.text.note, W / 2, 1010, { size: 24, color: DIM, align: "center" }));
 };
 
 // ---- all of it ----
