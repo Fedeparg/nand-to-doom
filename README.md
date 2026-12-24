@@ -102,7 +102,7 @@ giving it to others.
 - **Compiler**: `ncc`, C99 with an optimiser; `-O2` is what builds the system. `make TOOLCHAIN=gnu` builds the same system with RISC-V GCC,
   as a reference. How the two compare in speed: [`cc/docs/PERF.md`](cc/docs/PERF.md).
 - **Self-hosting**: inside the running system, `make world` in `/usr/src` rebuilds the toolchain, the libraries, the kernel, the boot ROM, the
-  programs and the desktop, and Doom if its sources are there (the demo image does not carry them). The result is a fixed point: 161 files, byte for byte the same whether built on the host
+  programs and the desktop, and Doom if its sources are there (the demo image does not carry them). The result is a fixed point: 162 files, byte for byte the same whether built on the host
   (generation 0), by the system itself (1), or by the system that this produced (2): `tests/selfhost/run`, [`docs/SELFHOST.md`](docs/SELFHOST.md).
 - **File system**: n2fs, with a journal; its tests cut the power at every kind of moment and check what is left.
   [`docs/contracts/FS.md`](docs/contracts/FS.md).
