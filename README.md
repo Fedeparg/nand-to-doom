@@ -112,7 +112,8 @@ server that sends `.wasm` as `application/wasm` and uses HTTPS will do. A disk i
 - **File system**: n2fs, with a journal; its tests cut the power at every kind of moment and check what is left.
   [`docs/contracts/FS.md`](docs/contracts/FS.md).
 - **Language model**: int8 weights, integer arithmetic only, trained by us on a GPU with PyTorch as a tool. It writes children's stories,
-  grammatical and not always coherent. [`docs/LLM.md`](docs/LLM.md).
+  grammatical and not always coherent. The trained weights are in the repository, [`user/llm/weights/stories.f16`](user/llm/weights/) (4.6 MB,
+  with their provenance), and so are the tokenizer, the trainers and the inference: [`docs/LLM.md`](docs/LLM.md).
 
 ```
  browser tab                                     files next to the page
