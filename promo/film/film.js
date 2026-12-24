@@ -186,7 +186,7 @@ const draw = {};
 // The pictures of the GIF, one every 40,000 cycles; at the 14th the first walls come over the title picture.
 const CAPTURE = { x: 850, y: 120, w: 960, h: 600 };
 async function captureIn(shape, t) {
-  const image = await picture(`media/circuit/${number(Math.round(mix(14, circuit.frames - 1, ramp(t, 0, 7))))}.png`);
+  const image = await picture(`media/circuit/${number(Math.round(mix(14, circuit.frames - 1, ramp(t, 0, 8.4))))}.png`);
   c.save();
   outline(shape);
   c.clip();
@@ -337,6 +337,7 @@ function drawDots(part) { // on the sheet, the dots whose turn is before `part`;
     const [r, g, b] = (flop[i] ? [240, 178, 62] : [96, 103, 115]).map((v) => Math.min(255, v * bright * shade));
     const color = 0xff000000 | (b << 16) | (g << 8) | r;
     pixels[at] = pixels[at + 1] = pixels[at + wide] = pixels[at + wide + 1] = color;
+    if (flop[i]) pixels[at + 2] = pixels[at + wide + 2] = pixels[at + 2 * wide] = pixels[at + 2 * wide + 1] = pixels[at + 2 * wide + 2] = color; // few: a little larger
   }
   on.putImageData(image, 0, 0);
   return gates;
@@ -383,7 +384,7 @@ draw.lockstep = (t, s) => {
   trace.forEach(([pc, instruction], i) => {
     const age = seen - i, y = one.y + 64 + i * row - up;
     if (age <= 0) return;
-    alpha(clamp(age * 3), () => { for (const { x } of PANELS) { text(pc.slice(3), x + 42, y, { ...style, color: DIM }); text(instruction, x + 196, y, style); } });
+    alpha(clamp(age * 3), () => { for (const { x } of [one, right]) { text(pc.slice(3), x + 42, y, { ...style, color: DIM }); text(instruction, x + 196, y, style); } });
     alpha(clamp(age * 3 - 0.6), () => text("=", (one.x + one.w + two.x) / 2, y + 4, { size: 56, font: "Mono", color: ACCENT, align: "center" }));
   });
   c.restore();

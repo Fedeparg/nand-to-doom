@@ -88,6 +88,11 @@ def main():
                         print(f"{s['id']:10} {n:15} {', '.join(where) or 'NOWHERE'}", file=f)
                         if not where:
                             bad.append(n)
+            for n in s.get("basis", []):     # what rounded and counting numbers stand for
+                where = [p for p, d in documents.items() if n in d]
+                print(f"{s['id']:10} {n:15} {', '.join(where) or 'NOWHERE'}   (behind the text)", file=f)
+                if not where:
+                    bad.append(n)
     print(open(os.path.join(OUT, "checks.txt")).read())
     if bad:
         sys.exit(f"review: not in the documents: {', '.join(bad)}")
