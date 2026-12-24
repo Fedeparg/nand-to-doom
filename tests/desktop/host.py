@@ -567,9 +567,7 @@ def stories(d, tmp):
     os.mkdir(tmp + "/bin")
     begin = "Once upon a time"
     # without the program, and then without its model: a sentence says so
-    if shutil.which("llm", path=d.env["PATH"]):
-        raise Failure("there is an llm in PATH; this test needs its own")
-    d.ctl("run", "stories", "-seed", "7")
+    d.ctl("run", "env", f"PATH={tmp}/bin", d.bin + "/stories", "-seed", "7")    # whatever llm the host may have
     equal(d.see("field").text, begin, "the beginning that it proposes")
     d.click(d.see("button", "Write"))
     d.see("line", re.compile("llm, is not installed here"))

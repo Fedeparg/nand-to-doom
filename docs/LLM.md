@@ -293,12 +293,13 @@ Grammatical and locally coherent; plots drift (a mother who "made a bridge").
 Stories (`desktop/apps/stories.c`, in the menu) asks how the story begins and shows it as it is written. The
 model is not linked into it: it runs `llm -seed N BEGINNING` as a child and reads a pipe, because a token takes
 about 100 ms and a window has a single thread. "Another one" adds one to the seed, which the window shows, so that
-the same story can be had on the console. Stop, another story and closing the window kill the child; if the
-desktop itself dies, the child ends at its next token, by SIGPIPE. Without `/bin/llm` or its model the window
+the same story can be had on the console. Stop, another story, closing the window and the end of the
+desktop kill the child; if Stories itself is killed, the child ends at its next token, by SIGPIPE. Without `/bin/llm` or its model the window
 says so. `stories [-seed N] [BEGINNING...]` fills in the field, for tests and the tour. The window is
 part of what rebuilds itself, like the rest of the desktop; `llm` and its model are not.
 
-Tests: `make -C desktop check` (with a stand-in for `llm`), `make -C desktop test` and `tests/e2e/desktop` (with the real one).
+Tests: `make -C desktop check` (with a stand-in for `llm`), `tests/e2e/desktop` (with the real one),
+`make -C desktop test` (with the real one if `make -C user/llm install` has put it in the staging tree).
 
 ## 9. Sources (specifications only)
 
