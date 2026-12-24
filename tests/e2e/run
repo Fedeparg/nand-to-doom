@@ -232,6 +232,17 @@ def introduction(page):
     if "https://github.com/Fedeparg/nand-to-doom" not in text or "Esc releases the mouse" not in text:
         raise Failure("the introduction does not say where to find more, or how to release the mouse")
     step(f"the introduction: {len(lines)} lines with the prompt, names {', '.join(named)}")
+    # The same commands as buttons under the console: those that the introduction names, and they type.
+    page.expect("the buttons under the console", '!document.getElementById("try").hidden', 5)  # the page looks twice a second
+    offered = page.js('[...document.querySelectorAll("#try:not([hidden]) button:not([hidden])")].map((b) => b.dataset.needs)')
+    if set(offered) != set(named) & {"desktop", "doom", "llm", "ncc", "ls"} or "ls" not in offered:
+        raise Failure(f"the buttons offer {offered}; the introduction names {named}")
+    before = len(page.js(CONSOLE))
+    page.js('document.querySelector(\'#try button[data-needs="ls"]\').click()')
+    page.expect("the button's command to run", f"{CONSOLE}.slice({before}).includes('ls /bin') && {CONSOLE}.endsWith({json.dumps(PROMPT)})", 20)
+    if "help" not in page.js(CONSOLE)[before:].split():
+        raise Failure("the button typed `ls /bin`, and what came is not a list of programs")
+    step(f"buttons under the console type the commands: {', '.join(offered)}")
 
 
 def again(page, how):

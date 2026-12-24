@@ -78,6 +78,27 @@ function fitScreen() {
 }
 addEventListener("resize", fitScreen);
 
+// The commands of the introduction as buttons, once the machine has printed it: each types its command
+// into the serial console, as the visitor would. Only those that the introduction of this image names.
+function offerCommands() {
+  const row = $("try");
+  const wait = setInterval(() => {
+    const said = serial.element.textContent;
+    if (!/^    help /m.test(said)) return;
+    clearInterval(wait);
+    let any = false;
+    for (const button of row.querySelectorAll("button")) {
+      button.hidden = !new RegExp(`^    ${button.dataset.needs}\\b`, "m").test(said);
+      any ||= !button.hidden;
+      button.addEventListener("click", () => {
+        serial.type(`${button.dataset.command}\r`);
+        $("console-keys").focus({ preventScroll: true });
+      });
+    }
+    row.hidden = !any;
+  }, 500);
+}
+
 class Runner {
   constructor(machine) {
     this.machine = machine;
@@ -434,6 +455,7 @@ async function main() {
     machine[method](data);
     loading.light(...layers);
   }
+  if (defaults.disk) offerCommands();
   saved?.watch(machine, (error) => notice(`From here on, changes to the disk are forgotten on reload: ${reason(error)}.`));
   const runner = new Runner(machine);
   runner.saved = saved;

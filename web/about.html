@@ -19,14 +19,14 @@
 </header>
 <main>
 <h1>How it is made</h1>
-<p class="lead">A whole computer from scratch. Every layer of it is our own, down to the logic gate; Doom, at the top, is the guest. This is the way up.
-Next to each layer, the command in the repository that shows it, and where to read more.</p>
+<p class="lead">nand-to-doom is a computer built from scratch: its processor, compiler, operating system and desktop were all written for this project, and Doom runs on top of them. This page goes through it layer by layer, from the logic gate up. The code was written by AI agents (Claude) working from one person's brief.
+Each layer comes with the command that tests it in the repository and a link to its documentation.</p>
 <ol>
   <li id="gate">
     <div class="words">
       <h2>The gate</h2>
-      <p>A NAND gate gives 0 only when both of its inputs are 1. Any other logic can be made of it: these four are an exclusive or, the heart of an adder.</p>
-      <p>The whole chip comes down to this gate, a flip-flop that remembers one bit, and blocks of memory. There is no other primitive.</p>
+      <p>A NAND gate gives 0 only when both of its inputs are 1. Any other logic can be built from it: the four in the drawing make an exclusive or, which an adder needs.</p>
+      <p>The whole chip is made of this gate, flip-flops that each remember one bit, and blocks of memory, and nothing else.</p>
     </div>
     <figure><svg viewBox="0 0 400 150" role="img" aria-label="Four NAND gates wired as an exclusive or">
       <path class="w" d="M34 29H210M70 29V69H110M34 121H210M70 121V81H110M142 75H175M175 41V109M175 41H210M175 109H210M242 35H280V69H310M242 115H280V81H310M342 75H366"/>
@@ -40,8 +40,8 @@ Next to each layer, the command in the repository that shows it, and where to re
   <li id="hdl">
     <div class="words">
       <h2>The hardware language</h2>
-      <p>Nobody draws a hundred thousand gates. NHDL is our language for describing circuits; its compiler turns a description into NAND gates, or into a fast program that behaves like them.</p>
-      <p>Are the two the same? A SAT solver proves it, module by module, for every state and every input. A review found that our first check, at random, missed 10 of 56 planted faults; the proof catches all of them.</p>
+      <p>A hundred thousand gates cannot be drawn by hand, so the chip is written in NHDL, a language for describing circuits made for this project. Its compiler turns a description into NAND gates, or into a fast program that behaves like them.</p>
+      <p>A SAT solver proves that the two are the same, module by module, for every state and every input. An earlier check with random inputs missed 10 of 56 faults planted on purpose; the proof catches all 56.</p>
     </div>
     <figure><pre><code><b>module</b> FullAdder(<b>in</b> a: bit, <b>in</b> b: bit, <b>in</b> c: bit,
                  <b>out</b> s: bit, <b>out</b> co: bit) {
@@ -82,8 +82,8 @@ Next to each layer, the command in the repository that shows it, and where to re
   <li id="emulator">
     <div class="words">
       <h2>The emulator</h2>
-      <p>Simulating the circuit gives about 1 MHz, far too slow to play. So the same machine exists twice: the emulator, compiled to WebAssembly, is what runs in the page.</p>
-      <p>The two are kept honest in lock-step: programs run on both, and every instruction retired must be the same. The longest run compared 4,494,456,172 records while our kernel ran its tests on the circuit.</p>
+      <p>Simulating the circuit gives about 1 MHz, far too slow to play Doom. So there is also an emulator of the same machine, and that is what runs in the page, compiled to WebAssembly.</p>
+      <p>The two are compared in lock-step: programs run on both, and every instruction they complete must be the same. The longest run compared 4,494,456,172 records while our kernel ran its tests on the circuit.</p>
     </div>
     <figure><svg viewBox="0 0 400 170" role="img" aria-label="The same program runs on the chip and on the emulator; every instruction is compared">
       <rect x="2" y="62" width="92" height="46" rx="4"/><text x="48" y="89">one program</text>
@@ -154,7 +154,7 @@ Next to each layer, the command in the repository that shows it, and where to re
     <div class="words">
       <h2>It rebuilds itself</h2>
       <p>Inside the running machine, <code>make world</code> compiles the whole system from its own source: compiler, libraries, kernel, programs, desktop. The result is installed, booted, and does it again.</p>
-      <p>Nothing changes from one generation to the next. That does not prove the compiler right (the tests are for that), but it shows that the system can stand on its own.</p>
+      <p>The files of each generation are identical to those of the one before. That does not prove the compiler correct, which is the job of the tests; it shows that the system no longer needs another computer to build itself.</p>
     </div>
     <figure><svg viewBox="0 0 400 158" role="img" aria-label="Generation 0 builds generation 1, which builds generation 2; the three are equal">
       <rect x="4" y="8" width="112" height="52" rx="4"/><text x="60" y="32">generation 0</text><text class="s" x="60" y="47">by the host</text>
@@ -167,7 +167,7 @@ Next to each layer, the command in the repository that shows it, and where to re
       <text x="200" y="120">162 files, byte for byte the same</text>
       <text class="s" x="200" y="138">0 differ</text>
     </svg></figure>
-    <dl><div><dt>162</dt><dd>files identical in generations 0, 1 and 2</dd></div><div><dt>7,701,297</dt><dd>bytes, and not one differs</dd></div></dl>
+    <dl><div><dt>162</dt><dd>files identical in generations 0, 1 and 2</dd></div><div><dt>7,701,297</dt><dd>bytes compared, none different</dd></div></dl>
     <p class="proof"><code>tests/selfhost/run</code> <a href="https://github.com/Fedeparg/nand-to-doom/blob/main/docs/SELFHOST.md">how, and its limits</a></p>
   </li>
   <li id="model" class="plain">
@@ -181,7 +181,7 @@ Next to each layer, the command in the repository that shows it, and where to re
   <li id="doom">
     <div class="words">
       <h2>Doom</h2>
-      <p>The guest. <strong>Doom is not ours</strong>: the game is <a href="https://github.com/ozkl/doomgeneric">doomgeneric</a> (GPL) and its data <a href="https://freedoom.github.io">Freedoom</a> (BSD). Ours are the compiler that builds it, the system that runs it, and the layer between them, with a synthesizer for the music.</p>
+      <p><strong>Doom is the one part that is not ours</strong>: the game is <a href="https://github.com/ozkl/doomgeneric">doomgeneric</a> (GPL) and its data is <a href="https://freedoom.github.io">Freedoom</a> (BSD). Ours are the compiler that builds it, the system it runs on, and the layer between the two, which includes a synthesizer for the music.</p>
       <p>Four recorded games are compared at every step with the same game built for a PC: the picture, the palette and the state must match.</p>
     </div>
     <figure><img class="pixels" src="about-doom.png" width="320" height="200" loading="lazy" alt="Doom, played in the demo page"></figure>
@@ -190,16 +190,16 @@ Next to each layer, the command in the repository that shows it, and where to re
   </li>
 </ol>
 <section id="limits">
-  <h2>What it is not</h2>
+  <h2>Limits</h2>
   <ul>
-    <li>The chip has only been simulated, never built. The page runs the emulator, not the circuit. The desktop and the self-hosting have never run on the circuit.</li>
+    <li>The chip is a circuit that we simulate at about 1 MHz; nobody has synthesised it or put it on an FPGA. What runs in this page is the emulator, checked against that circuit instruction by instruction. The kernel's tests and Doom have run on the circuit; the desktop and the self-hosting have not.</li>
     <li>One core, one instruction at a time; no floating-point unit.</li>
     <li>The first compiler had to be compiled by something: the host's GCC. The emulator and the hardware tools are written in Rust, and do not run inside the machine. Nor is <code>llm</code> part of what rebuilds itself.</li>
     <li>Three reviews of the compiler found programs compiled wrongly that thousands of tests had missed. They are fixed; there may be more.</li>
     <li>The page is tested in headless Chrome, and a person has used it in one ordinary browser. Firefox and Safari have not been tried.</li>
-    <li>The reviews in the repository were made by AI agents, other than the ones that wrote the code, not by people.</li>
+    <li>The code was written by AI agents working from one person's <a href="https://github.com/Fedeparg/nand-to-doom/blob/main/docs/BRIEF.md">brief</a>. The reviews in the repository were made by other AI agents, not by people.</li>
   </ul>
-  <p>The whole list is in the <a href="https://github.com/Fedeparg/nand-to-doom/blob/main/README.md#honest-limits">README</a>. What was tested, by whom it was judged, and every test left out and why: <a href="https://github.com/Fedeparg/nand-to-doom/blob/main/docs/SUITES.md">the table of results</a>.</p>
+  <p>The whole list is in the <a href="https://github.com/Fedeparg/nand-to-doom/blob/main/README.md#limits">README</a>. What was tested, by whom it was judged, and every test left out and why: <a href="https://github.com/Fedeparg/nand-to-doom/blob/main/docs/SUITES.md">the table of results</a>.</p>
 </section>
 </main>
 <footer><p><a href="index.html">Back to the demo</a> · <a href="https://github.com/Fedeparg/nand-to-doom">Source and documents</a></p></footer>

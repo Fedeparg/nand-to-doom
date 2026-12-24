@@ -63,7 +63,12 @@ class Chrome:
             self.buffer += chunk
 
     def evaluate(self, expression):
-        result = self.call("Runtime.evaluate", expression=expression, returnByValue=True)
+        try:
+            result = self.call("Runtime.evaluate", expression=expression, returnByValue=True)
+        except RuntimeError as error:
+            if "navigated or closed" not in str(error):
+                raise
+            return None  # the page was leaving while this ran: a reload, seen under load
         if "exceptionDetails" in result:
             return None  # e.g. the document is still loading
         return result["result"].get("value")

@@ -4,6 +4,8 @@ A whole computer from scratch, from the logic gate to Doom, running in a browser
 description language, RISC-V chip, emulator, C compiler, assembler, linker, C library, operating system and
 desktop, and on top of them the game.
 
+All of it was written by AI agents (Claude), coordinated by an orchestrator and working from one person's brief: [`docs/BRIEF.md`](docs/BRIEF.md).
+
 **Try it: <https://nand-to-doom.pages.dev>** (about 21 MB to load; nothing is installed and nothing leaves the tab).
 
 ![A tour of the demo page: the introduction, a C program compiled and run, the desktop, a story by the language model, Doom](docs/img/tour.gif)
@@ -148,10 +150,10 @@ is reported by `tools/setup`. One layer: `make -C DIR check` (quick) or `test` (
 Other documents write `tools/heavy timeout N` before such commands. That is a queue for the shared development
 machine, with limits of memory and CPU: elsewhere, leave it out.
 
-## Honest limits
+## Limits
 
 **The machine**
-- The chip has only been simulated, never synthesised or put on an FPGA. Its longest path is over 700 gates, and it runs with RAM that
+- The chip is a circuit that we simulate; nobody has synthesised it or put it on an FPGA. Its longest path is over 700 gates, and it runs with RAM that
   answers at once; the caches for slower RAM exist, and only tests use them. One core, one instruction at a time; no FPU, no compressed instructions, no PMP.
 - The simulation runs at about 1 MHz. The kernel's tests and Doom have run on the circuit; the desktop and the self-hosting have not.
 - riscv-arch-test has no tests of Zicsr or Sv32 for 32 bits: those rest on riscv-tests, our kernel and comparisons with QEMU.

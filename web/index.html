@@ -65,6 +65,13 @@
       </div>
     </div>
     <textarea id="console-keys" class="keys" aria-label="Serial console, type here" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
+    <p id="try" class="try" hidden>Try:
+      <button type="button" data-command="desktop &amp;" data-needs="desktop">desktop</button>
+      <button type="button" data-command="doom" data-needs="doom">doom</button>
+      <button type="button" data-command="llm Once upon a time" data-needs="llm">a story (llm)</button>
+      <button type="button" data-command="ncc hello.c -o hello &amp;&amp; ./hello" data-needs="ncc">compile hello.c</button>
+      <button type="button" data-command="ls /bin" data-needs="ls">all programs</button>
+    </p>
     <p class="hint">Click the console to type into the serial port.</p>
   </section>
 </main>
@@ -79,7 +86,7 @@
   </form>
 </dialog>
 <footer>
-  <p><strong>nand-to-doom</strong> is a whole computer built from scratch, from the logic gate to Doom. Every layer of the one in this tab is our own:</p>
+  <p><strong>nand-to-doom</strong> is a whole computer built from scratch, from the logic gate to Doom. Every layer of the one running in this tab was written for this project:</p>
   <ol class="layers">
     <li>hardware description language</li>
     <li>RISC-V chip</li>
@@ -89,7 +96,7 @@
     <li>kernel, file system, TCP/IP</li>
     <li>shell and desktop</li>
   </ol>
-  <p>Doom is the guest: third-party code, compiled by our compiler and run by our system. The machine's network ends inside this tab, at a small site for its web browser, <code>http://www.n2d</code>. What is written to its disk is kept in this browser, some seconds later, until you ask for the factory disk.</p>
+  <p>It was written by AI agents working from one person's brief. Doom is third-party code, compiled by our compiler and run by our system. The machine has no access to the Internet: its network ends inside this tab, at a small site for its web browser, <code>http://www.n2d</code>. Files you write to its disk are saved in this browser and are still there on your next visit; <q>Factory disk</q> erases them.</p>
   <p><a href="about.html">How it is made</a></p>
 </footer>
 <script type="module" src="js/main.js"></script>
