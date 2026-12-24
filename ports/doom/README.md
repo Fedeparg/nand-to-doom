@@ -7,7 +7,7 @@ data of [Freedoom](https://freedoom.github.io) Phase 1.
 |---|---|---|---|
 | doomgeneric | commit `e257a095…` | GPL-2.0-or-later | `third_party/doomgeneric`, fetched |
 | Freedoom | 0.13.0, `freedoom1.wad` | BSD-3-Clause | `third_party/freedoom`, fetched |
-| this directory | | ours | committed |
+| this directory | | GPL-2.0-or-later (`COPYING`): our code, but it patches doomgeneric and links with it | committed |
 
 Neither third-party part is committed (`tools/third_party/fetch doomgeneric freedoom`). The built `doom` binary
 contains GPL code: whoever distributes it must offer its source, that is doomgeneric at that commit plus this

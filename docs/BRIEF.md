@@ -1,72 +1,61 @@
-# nand-to-doom: encargo
+# nand-to-doom: the commission
 
-Un ordenador entero desde cero, de la puerta lógica a Doom, que funciona en una pestaña del navegador. Todo lo que va del chip al escritorio es código nuestro.
+A whole computer from scratch, from the logic gate to Doom, that works in a browser tab. Everything from the chip to the desktop is our own code.
 
-## Capas
+This is the brief the project was built from, by AI agents coordinated by an orchestrator, one team per layer. It is kept as it was given, translated and without the notes that only concerned the machine and the accounts it ran on.
 
-| Capa | Qué se implementa | Juez |
+## Layers
+
+| Layer | What is built | Judge |
 |---|---|---|
-| Lenguaje de hardware | HDL propio, con elaboración a puertas y simulador fiel al circuito | tests propios y equivalencia |
-| Chip | CPU RISC-V (propuesta: RV32IMA, modos M/S/U, Sv32), cachés, MMU, interrupciones, vídeo, sonido, disco, red, teclado y ratón | riscv-tests y riscv-arch-test |
-| Emulador rápido | La misma máquina para jugar; nativo y en WebAssembly | instrucción a instrucción contra el circuito y contra QEMU |
-| Compilador | C completo con optimizador, ensamblador, enlazador ELF y libc | gcc c-torture, c-testsuite y programas aleatorios (Csmith) contra GCC |
-| Sistema operativo | Arranque, kernel, procesos, memoria virtual, sistema de archivos con journal, TCP/IP y shell | tests POSIX, fuzzing y cortes de corriente simulados |
-| Escritorio | Ventanas, terminal, editor y navegador web sencillo | pruebas de extremo a extremo con capturas |
-| Final | Doom compilado con nuestro compilador, sobre nuestro sistema y nuestra máquina, en el navegador | partida jugable; demo reproducida y comparada con una referencia |
+| Hardware language | Own HDL, elaborated to gates, with a simulator faithful to the circuit | own tests and equivalence |
+| Chip | RISC-V CPU (proposed: RV32IMA, M/S/U modes, Sv32), caches, MMU, interrupts, video, sound, disk, network, keyboard and mouse | riscv-tests and riscv-arch-test |
+| Fast emulator | The same machine, to play on; native and WebAssembly | instruction by instruction against the circuit and against QEMU |
+| Compiler | Full C with an optimiser, assembler, ELF linker and libc | gcc c-torture, c-testsuite and random programs (Csmith) against GCC |
+| Operating system | Boot, kernel, processes, virtual memory, journaled file system, TCP/IP and shell | POSIX tests, fuzzing and simulated power cuts |
+| Desktop | Windows, terminal, editor and a simple web browser | end-to-end tests with screenshots |
+| Final | Doom compiled with our compiler, on our system and our machine, in the browser | a playable game; a demo replayed and compared with a reference |
 
-**Jefe final:** el sistema se recompila a sí mismo dentro de sí mismo, con punto fijo (dos generaciones idénticas byte a byte). **Extra:** un modelo de lenguaje pequeño corriendo encima.
+**Final boss:** the system recompiles itself inside itself, to a fixed point (two generations identical byte for byte). **Extra:** a small language model running on top.
 
-## Decisiones de partida (cámbialas solo con motivo escrito)
+## Starting decisions (change them only with a written reason)
 
-- HDL, simuladores y herramientas del anfitrión en Rust, con las mínimas dependencias.
-- **Compilador, libc, kernel y programas en C**, para poder autoalojarse. Se arranca con GCC y después se compila con el nuestro.
-- Código propio de verdad: no se copia ni traduce código de compiladores, kernels o CPU existentes. Las especificaciones públicas sí se usan. Las suites y herramientas de terceros solo hacen de juez.
-- Doom (código GPL, por ejemplo doomgeneric) y los datos de Freedoom son de terceros: se descargan con un script, con versión y licencia anotadas, y solo se escribe la capa de adaptación.
-- El circuito será demasiado lento para jugar: se juega en el emulador rápido, y se demuestra por comparación que ambos se comportan igual. No se presenta uno como si fuera el otro.
+- HDL, simulators and host tools in Rust, with as few dependencies as possible.
+- **Compiler, libc, kernel and programs in C**, so that the system can host itself. It starts with GCC and is then compiled with ours.
+- Truly own code: no code is copied or translated from existing compilers, kernels or CPUs. Public specifications are used. Third-party suites and tools are judges only.
+- Doom (GPL code, for example doomgeneric) and the Freedoom data are third party: they are downloaded by a script, with version and licence noted, and only the adaptation layer is written.
+- The circuit will be too slow to play on: the game is played on the fast emulator, and it is shown by comparison that both behave the same. One is never presented as the other.
 
-## Orden
+## Order
 
-1. **Contratos primero:** ISA y extensiones, mapa de memoria, dispositivos, ABI, formato ejecutable, llamadas al sistema, imagen de disco e interfaz WASM.
-2. **Esqueleto que camina, esta noche:** un «hola mundo» mínimo en C que atraviese todas las capas (compilador propio, kernel, circuito y emulador rápido, navegador).
-3. **Equipos en paralelo**, uno por capa. Cada uno avanza contra GCC o QEMU sin esperar a los demás.
-4. **Integración continua** de la pila propia y sustitución progresiva de las muletas.
-5. Doom, escritorio, autoalojamiento y extras.
+1. **Contracts first:** ISA and extensions, memory map, devices, ABI, executable format, system calls, disk image and WASM interface.
+2. **A walking skeleton, the first night:** a minimal "hello world" in C that crosses every layer (own compiler, kernel, circuit and fast emulator, browser).
+3. **Teams in parallel**, one per layer. Each advances against GCC or QEMU without waiting for the others.
+4. **Continuous integration** of the own stack, and the crutches replaced one by one.
+5. Doom, desktop, self-hosting and extras.
 
-## Hecho significa
+## Done means
 
-- `make demo` (o equivalente) levanta la página local, arranca el sistema y permite jugar a Doom.
-- Una tabla generada automáticamente con las suites externas: superados, fallados y excluidos, con el motivo de cada exclusión.
-- README con capturas, arquitectura y límites honestos.
+- `make demo` (or the like) raises the local page, boots the system and lets you play Doom.
+- A table generated automatically with the external suites: passed, failed and excluded, with the reason for each exclusion.
+- A README with screenshots, architecture and honest limits.
 
-## Cómo trabajar (común a los dos proyectos hermanos)
+## How to work
 
-**Autorización.** Fede ha dado libertad total dentro de este repo: commits, ramas, push, PR y merges sin preguntar. Fuera de este repo, nada: ni otros proyectos de `~/dev`, ni el NAS o su GPU, ni despliegues, publicaciones, cuentas o gasto de dinero. El reseteo de cuota y el uso extra los gestiona solo él.
+**Authorisation.** Full freedom inside this repository: commits, branches, pushes and merges without asking. Outside it, nothing: no other projects, no other machines, no deployments, publications, accounts or spending.
 
-**Orquestación.** Tú (Fable) decides arquitectura, contratos, reparto, integración y arbitraje. Implementan los subagentes. Fede ha pedido expresamente ajustar modelo y esfuerzo a cada tarea:
+**Orchestration.** The orchestrator decides architecture, contracts, the split of work, integration and arbitration. Subagents implement. Model and effort are matched to each task: the strongest models for architecture, hard pieces and adversarial review; cheaper ones for implementation with a clear contract and tests, and for mechanical work. Every agent must have a deliverable that can be verified. No work is invented to keep busy.
 
-| Trabajo | Modelo y esfuerzo orientativos |
-|---|---|
-| Arquitectura, integración difícil, arbitraje | tú; un subagente Fable solo de forma excepcional |
-| Piezas difíciles y revisión adversarial | Opus, medium o high |
-| Implementación con contrato y tests claros | Sonnet, medium |
-| Tareas mecánicas, inventarios, formato, datos | Haiku o Sonnet, low |
+**Parallelism.** Many agents when the pieces are independent and their files disjoint. Whoever writes code works in their own worktree and branch. Merge early and often; `main` always green.
 
-No uses `max`; `xhigh` solo si un problema concreto ha resistido un intento normal. No hay tope de gasto, pero cada agente debe tener un entregable verificable. No inventes trabajo para gastar cuota.
+**The machine is the bottleneck.** Everything heavy (compiling, suites, simulations) goes through `tools/heavy <command>`, a queue with limits of memory and threads. Never stop a process you did not start.
 
-**Paralelismo.** Lanza muchos agentes cuando las piezas sean independientes y con ficheros disjuntos. Quien escriba código trabaja en su propio worktree y rama. Fusiona pronto y a menudo; `main` siempre en verde. Puedes usar la herramienta Workflow: Fede ha pedido orquestación con multitud de agentes.
+**Installations.** Docker images with pinned versions, or user-level installs (rustup). No sudo.
 
-**La máquina es el cuello de botella.** 6 núcleos y 11 GB de RAM (unos 5 libres), compartidos con el proyecto hermano. Todo lo pesado (compilar, suites, simulaciones, procesar datos) pasa por `tools/heavy <orden>`: un turno por proyecto, con límite de memoria y 3 hilos. Pensar, leer y escribir no necesita turno. No pares procesos que no hayas arrancado tú.
+**Quality.** A reviewer other than the author for every important piece. The judge is external wherever one exists. A test is never weakened to make it pass; what fails is told in `STATUS.md`. Results are reproduced with one command.
 
-**Disco.** Hay unos 300 GB libres para los dos proyectos. Tope de 120 GB por proyecto, contando worktrees, `target/`, datos e imágenes Docker propias. Un worktree fusionado se borra con su `target/`. Si quedan menos de 40 GB libres en `/`, para lo pesado y limpia. Borra solo lo que haya creado este proyecto: nada de `docker system prune`.
+**Git.** Small commits, one per logical step. Code, commits and technical documents in English. Light CI; the long suites run locally. No secrets or heavy data in git.
 
-**Instalaciones.** Usa imágenes Docker con versión fijada o instalaciones de usuario (rustup, uv). Evita sudo.
+**Continuity.** `STATUS.md` up to date: what works (with the command that proves it), what is in progress, what comes next and the known problems; `DECISIONS.md` with the decisions and their reasons. If a session is cut, another must be able to go on with those files alone.
 
-**Calidad.** Un revisor distinto del autor para cada pieza importante. El juez es externo siempre que exista. Nunca se debilita un test para que pase; lo que falle se cuenta en `STATUS.md`. Los resultados se reproducen con una orden.
-
-**Git.** Commits pequeños, uno por paso lógico, sin líneas de atribución. Código, commits y documentación técnica en inglés; con Fede, en español. CI de GitHub ligera (los minutos de repos privados son limitados); las suites largas, en local. Nada de secretos ni datos pesados en git.
-
-**Continuidad.** Mantén `STATUS.md` al día: qué funciona (con la orden que lo demuestra), qué está en curso, qué sigue y los problemas conocidos; y `DECISIONS.md` con las decisiones y sus motivos. Haz push con frecuencia. Si se agota la cuota o se corta la sesión, otra debe poder seguir solo con esos ficheros.
-
-**Autonomía.** No esperes respuestas de Fede: ante la duda, elige, anótalo y sigue. Pregunta solo si algo exige salir de los límites de arriba.
-
-**Horario.** Empezado la noche del 22 al 23 de diciembre de 2026. La cuota semanal se renueva el 24 a las 00:00 (hora peninsular) y Fede puede resetearla hasta el 25 a las 8:59. Busca un resultado enseñable para el 25 a las 8:00 y sigue después si queda trabajo con sentido.
+**Autonomy.** Do not wait for answers: when in doubt, choose, write it down and go on. Ask only when something would cross the limits above.

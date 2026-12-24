@@ -1,7 +1,7 @@
 # Second, independent review of the ncc1 optimiser
 
 Scope: `cc/ncc1/opt*.c` and what they feed (`legal.c`, `isel.c`, `regalloc.c`, `post.c`, `emit.c`), as on `main`
-at b32b3ba. The follow-up branch `worktree-agent-a537c816eb4c95750` (register-allocator compile time, inlining
+at b32b3ba. The follow-up branch of the optimiser team (register-allocator compile time, inlining
 limit, long branches) was already merged there, so it was reviewed as part of `main` (diff 3f9617c..99fd997).
 Written without reading `docs/reviews/compiler.md`, its commits or its regress cases (`rv-*.c`); the last section
 compares the two afterwards.

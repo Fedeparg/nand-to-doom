@@ -21,11 +21,11 @@ runs (`stories.q8`) is made from it at build time by `tools/llm/quant.c`.
   held out.
 * **Training**: `tools/llm/train_torch.py` (our model, written with PyTorch tensors;
   `tests/llm` shows it computes the same loss and gradient as our C trainer) on an
-  RTX 3080 in the `ml-lab` container of the NAS (DECISIONS.md #21), PyTorch
+  RTX 3080 in a Docker container on another machine (DECISIONS.md #21), PyTorch
   2.14.1+cu130, 829 s:
   `--d 160 --L 6 --H 5 --F 448 --T 256 --B 64 --steps 30000 --warmup 500 --lr 2e-3 --wd 0.1 --seed 1`.
-* **How to make it again**: `make -C user/llm vocab`, `tools/llm/nas-train setup`,
-  `make -C user/llm weights-gpu` (queues the run), and when `tools/llm/nas-train
+* **How to make it again**: `make -C user/llm vocab`, `tools/llm/gpu-train setup`,
+  `make -C user/llm weights-gpu` (queues the run), and when `tools/llm/gpu-train
   status` shows it done, `make -C user/llm weights-gpu-get`. GPU training with
   the same seed reproduces the curve, not necessarily every bit. Committing the
   file is a convenience; `make -C user/llm weights` trains the same kind of model

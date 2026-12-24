@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """GPU trainer of the language model (docs/LLM.md §4b): the model of tools/llm/train.c
-and tools/llm/model.h written again with PyTorch tensors, for the NAS GPU (DECISIONS.md
+and tools/llm/model.h written again with PyTorch tensors, for a GPU (DECISIONS.md
 #21). PyTorch is only a training tool here, like GCC is a crutch: the C trainer stays
 the reference, and `--fixture` writes a batch with PyTorch's loss and gradient that
 `train -fixture` (C, float64) must reproduce (tests/llm/run).

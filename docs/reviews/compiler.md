@@ -1,7 +1,7 @@
 # Compiler review (ncc1 + driver)
 
 The reviewer did not write the code. Reviewed: `main` up to 7623b4e (includes the optimiser work that landed from
-`worktree-agent-a537c816eb4c95750`). Everything below was run with the project's own assembler, linker and emulator
+the optimiser follow-up branch). Everything below was run with the project's own assembler, linker and emulator
 (`NCC_TOOLCHAIN=n2d N2D_EMU=.../n2d-emu`); the reference is RISC-V GCC under qemu (`tools/dk`) and, for generated
 programs that do not depend on the data model, host GCC with ASan/UBSan.
 

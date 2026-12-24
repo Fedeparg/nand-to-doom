@@ -183,5 +183,7 @@ machine, with limits of memory and CPU: elsewhere, leave it out.
 
 ## Licence
 
-None has been chosen for our own code yet, so no permission to use it is given. Third-party parts keep their own and are downloaded, never
-committed: [`docs/THIRD_PARTY.md`](docs/THIRD_PARTY.md).
+Our own code is under the MIT licence ([`LICENSE`](LICENSE)): do what you like with it. The exception is [`ports/doom/`](ports/doom/), our
+adaptation of Doom: it patches and links with doomgeneric, so it is under the GPL, version 2 or later ([`ports/doom/COPYING`](ports/doom/COPYING)),
+and so is any disk image that carries the game. Third-party parts keep their own licences and are downloaded, never committed:
+[`docs/THIRD_PARTY.md`](docs/THIRD_PARTY.md).

@@ -21,7 +21,7 @@ third-party piece is the training text.
 | corpus normalisation | `tools/llm/corpus.h` |
 | BPE trainer, corpus tokeniser | `tools/llm/bpe.c`, `tools/llm/encode.c` |
 | reference trainer (C, CPU) | `tools/llm/train.c`, layout and float model file in `tools/llm/model.h` |
-| GPU trainer (PyTorch, NAS) and its driver | `tools/llm/train_torch.py`, `tools/llm/nas-train` |
+| GPU trainer (PyTorch, on a remote machine) and its driver | `tools/llm/train_torch.py`, `tools/llm/gpu-train` |
 | quantiser | `tools/llm/quant.c` |
 | float reference inference, evaluator | `tools/llm/ref.h`, `tools/llm/lmeval.c` |
 | tokenizer (shared by host and machine) | `user/llm/tok.c` |
@@ -39,7 +39,7 @@ third-party piece is the training text.
   sets the speed. The target, 5 tokens/s at the 100 MHz timebase, is 20 M
   instructions per token.
 * **Training** was planned for the host CPU (a few CPU-hours: ~1.5 M parameters,
-  ~20-40 M tokens). DECISIONS.md #21 moved it to the NAS GPU (§4b): a run of
+  ~20-40 M tokens). DECISIONS.md #21 moved it to a machine with a GPU (§4b): a run of
   500 M tokens takes 15-30 minutes there, so the model size is now set by the
   inference budget in the machine, not by training cost (§7).
 * **TinyStories** (Eldan and Li, 2023) shows that models of 1-30 M parameters
@@ -137,8 +137,8 @@ tool here, like GCC elsewhere; everything the machine runs comes from our code.
   the float32 build agrees to 2e-6).
 * Products run in bfloat16 under autocast, parameters and optimiser state in
   float32. Checkpoints every 10 minutes, resumable; deterministic algorithms on.
-* Where: the `ml-lab` container on the NAS (RTX 3080), only under
-  `/work/nand-to-doom-llm`, driven from here by `tools/llm/nas-train`
+* Where: a Docker container on a machine with a GPU (an RTX 3080 for the committed
+  weights), only under one directory of it, driven from here by `tools/llm/gpu-train`
   (`setup`, `launch NAME ARGS`, `status`, `get NAME`): the vocabulary is the one
   built here, the encoder is ours compiled with gcc in the container, runs are
   queued one at a time in pueue.
@@ -320,4 +320,4 @@ not to Results. `make -C user/llm weights`
 (CPU, C trainer) or `make -C user/llm weights-gpu` (GPU, §4b) regenerates the
 weights from the corpus, so committing them is a convenience, not a necessity.
 The GPU runs also used the whole training file (2.23 GB, downloaded only inside
-the NAS container, deleted when training is over).
+the training container, deleted when training is over).
