@@ -183,11 +183,14 @@ impl Blk {
     pub fn capacity(&self) -> u32 {
         (self.image.len() / SECTOR) as u32
     }
-    /// Sectors written since the last call, ascending.
-    pub fn take_dirty(&mut self) -> Vec<u32> {
+    /// Sectors written since they were last taken, ascending; those beyond `max` stay for the next call.
+    pub fn take_dirty(&mut self, max: usize) -> Vec<u32> {
         let mut out = Vec::new();
         for (i, w) in self.dirty.iter_mut().enumerate() {
             while *w != 0 {
+                if out.len() == max {
+                    return out;
+                }
                 out.push(i as u32 * 64 + w.trailing_zeros());
                 *w &= *w - 1;
             }
@@ -583,7 +586,7 @@ mod tests {
         b.write(N2D_BLK_SECTOR, 0);
         b.write(N2D_BLK_CMD, N2D_BLK_CMD_WRITE);
         assert_eq!(b.image[508..512], 0xdead_beef_u32.to_le_bytes());
-        assert_eq!((b.dirty_seq, b.take_dirty(), b.take_dirty()), (1, vec![0], vec![]));
+        assert_eq!((b.dirty_seq, b.take_dirty(0), b.take_dirty(9), b.take_dirty(9)), (1, vec![], vec![0], vec![]));
         b.write(N2D_BLK_SECTOR, 2);
         b.write(N2D_BLK_CMD, N2D_BLK_CMD_WRITE);
         assert_eq!((b.read(N2D_BLK_STATUS), b.dirty_seq), (2, 1));

@@ -1,6 +1,7 @@
 //! The C ABI of docs/contracts/WASM.md: one machine per module, no glue generator.
 //!
-//! Additions to the contract: `n2d_set_rtc` (the wasm module has no clock of its own).
+//! Additions to the contract: `n2d_set_rtc` (the wasm module has no clock of its own) and
+//! `n2d_disk_take_dirty` (which sectors to save, instead of the whole disk).
 //! Without a machine (before `n2d_init`) every call is harmless and returns 0 or a failure.
 //!
 //! Safety, for every function taking a pointer: it must come from `n2d_alloc` or otherwise be
@@ -125,6 +126,19 @@ pub extern "C" fn n2d_disk_len() -> u32 {
 #[no_mangle]
 pub extern "C" fn n2d_disk_dirty_seq() -> u32 {
     with(0, |m| m.blk.dirty_seq)
+}
+/// Numbers of the sectors written since they were last taken, ascending; how many. Call until it
+/// returns 0: what does not fit in `max` waits. With no `n2d_run` in between, the sectors as they are
+/// then in the image, all together, are the disk after a power cut at that moment.
+#[no_mangle]
+pub unsafe extern "C" fn n2d_disk_take_dirty(ptr: *mut u32, max: u32) -> u32 {
+    with(0, |m| {
+        let sectors = m.blk.take_dirty(room(ptr, max));
+        for (i, &s) in sectors.iter().enumerate() {
+            ptr.add(i).write_unaligned(s);
+        }
+        sectors.len() as u32
+    })
 }
 
 // ---- run
