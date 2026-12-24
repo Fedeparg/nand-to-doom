@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
-"""social [--site DIR | --url URL] [--shot PNG] [OUT.png...]: the picture that a link to the project shows.
+"""social [--site DIR | --url URL] [--compose]: the picture that a link to the project shows, and those of about.html.
 
-Plays the first steps of Doom in the demo page (default build/demo) in headless Chrome, takes a screenshot of the
-page, puts it beside the name in tests/e2e/social.html, and takes a screenshot of that: 1200x630. The page is as it
-was, the bottom of it cut off. Default OUT: web/og.png and docs/img/social.png. --shot uses a screenshot
-taken before (this run leaves its own in build/e2e/social-page.png) instead of playing.
+Uses the demo page (default build/demo) in headless Chrome: opens windows on the desktop, plays the first steps of
+Doom, and takes a screenshot of the page. That one, as it was but for the bottom, which is cut off, goes beside the name in
+tests/e2e/social.html, and a screenshot of it all, 1200x630, is web/og.png and docs/img/social.png. What the canvas
+held, in the machine's own pixels, is web/about-desktop.png and web/about-doom.png. --compose only makes the first
+again, from the screenshot that the last run left in build/e2e/social-page.png.
 
 Needs `make image` with Doom. Heavy (Chrome): tools/heavy timeout 120 tests/e2e/social
 """
 import argparse
+import base64
 import importlib.util
 import os
 import pathlib
+import re
 import shutil
 import sys
 import tempfile
@@ -34,30 +37,60 @@ def view(page, width, height):
     page.chrome.call("Emulation.setScrollbarsHidden", hidden=True)
 
 
+def canvas(page, name):
+    data = page.js('document.getElementById("screen").toDataURL("image/png")')
+    out = os.path.join(ROOT, "web", name)
+    with open(out, "wb") as f:
+        f.write(base64.b64decode(data.split(",", 1)[1]))
+    print(f"ok {out}: {os.path.getsize(out) / 1000:.0f} KB", flush=True)
+
+
 def play(page, url, shot):
     page.chrome.open(url)
     view(page, *VIEW)
     e2e.boot(page)
-    page.type("doom\n")
+    page.type("desktop &\n")
+    desktop.size(page, "1024x768", 20, "the desktop's screen mode")
+    hand = desktop.Hand(page)
+    hand.see("window", "Terminal")
+    hand.shell("wmctl run files /usr/src; sleep 1; wmctl run editor /home/hello.c; sleep 1")
+    hand.see("line", re.compile("nand"))
+    d = hand.dump()
+    hand.x, hand.y = d.pointer
+    window = d.find("window", re.compile("Editor"))
+    hand.capture()
+    hand.to(window.x + 200, window.y - 10)
+    hand.button(1)
+    hand.by(210, 60, 10)        # by its title, so that the other windows are seen
+    hand.button(0)
+    time.sleep(0.5)
+    canvas(page, "about-desktop.png")
+    page.js("document.exitPointerLock()")
+    page.js('document.getElementById("console-keys").focus()')
+    page.command("wmctl quit")
+    desktop.size(page, "640x480", 10, "the screen mode from before the desktop")
+
+    page.type("doom -warp 1 1 -skill 3\n")      # straight to the first level, without the menus
     desktop.size(page, "320x200", 30, "Doom's screen mode")
-    time.sleep(1)
     page.capture()
-    tour.new_game(page)
+    time.sleep(3)                               # the title melts away
+    page.js("n2d.runner.releaseMouse()")        # without an Esc, which would open the menu
     for code, seconds in ("ArrowUp", 0.7), ("ControlLeft", 0.25):
         tour.key(page, "rawKeyDown", code)
         time.sleep(seconds)
         if code == "ControlLeft":
             page.chrome.screenshot(shot)
+            canvas(page, "about-doom.png")
         tour.key(page, "keyUp", code)
 
 
-def compose(page, shot, outs):
+def compose(page, shot):
+    outs = [os.path.join(ROOT, "web/og.png"), os.path.join(ROOT, "docs/img/social.png")]
     page.chrome.open(pathlib.Path(HERE, "social.html").as_uri() + "?" + pathlib.Path(shot).resolve().as_uri())
     view(page, 1200, 630)
     page.expect("the composition", 'document.getElementById("page")?.naturalWidth > 0', 10)
     page.chrome.screenshot(outs[0])
-    for other in outs[1:]:
-        shutil.copy(outs[0], other)
+    shutil.copy(*outs)
     print(f"ok {' and '.join(outs)}: {os.path.getsize(outs[0]) / 1000:.0f} KB")
 
 
@@ -65,10 +98,9 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--site", default=os.path.join(ROOT, "build/demo"))
     p.add_argument("--url", help="a page that is already being served, instead of --site")
-    p.add_argument("--shot", help="a screenshot of the page to use, instead of playing")
-    p.add_argument("out", nargs="*", default=[os.path.join(ROOT, "web/og.png"), os.path.join(ROOT, "docs/img/social.png")])
+    p.add_argument("--compose", action="store_true")
     o = p.parse_args()
-    if not o.shot and not o.url and not os.path.isfile(os.path.join(o.site, "disk.img")):
+    if not o.compose and not o.url and not os.path.isfile(os.path.join(o.site, "disk.img")):
         sys.exit(f"social: no demo image in {o.site}: run `make image` first")
     work = os.path.join(ROOT, "build/e2e")
     os.makedirs(work, exist_ok=True)
@@ -77,15 +109,15 @@ def main():
         try:
             chrome = e2e.Chrome(profile, TOTAL)
             page = e2e.Page(chrome)
-            shot = o.shot or os.path.join(work, "social-page.png")
-            if not o.shot:
+            shot = os.path.join(work, "social-page.png")
+            if not o.compose:
                 url = o.url
                 if not url:
                     server, url = e2e.serve(o.site)
                 play(page, url, shot)
                 chrome.session = None       # the next page gets a tab of its own
-            compose(page, shot, o.out)
-        except (e2e.Failure, TimeoutError, RuntimeError) as error:
+            compose(page, shot)
+        except (e2e.Failure, desktop.desk.Failure, TimeoutError, RuntimeError) as error:
             print(f"FAIL {error}", flush=True)
             return 1
         finally:
