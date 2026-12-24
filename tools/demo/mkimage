@@ -37,6 +37,42 @@ tools/demo/srclist | tar -cf - -T - | tar -xf - -C "$tree/usr/src"
 # `make -C ports/doom install` put them. The console is what boots; to start the desktop, type
 # `desktop &`, or `touch /etc/start-desktop` for every later start (user/etc/rc).
 
+# A program to compile in there: the introduction gives the command.
+[ ! -e "$tree/home/hello.c" ] || { echo "mkimage: there is a /home/hello.c already" >&2; exit 1; }
+cat >"$tree/home/hello.c" <<'END'
+/* Compile and run it here:  ncc hello.c -o hello && ./hello
+   To change it, type  desktop &  and open it with the text editor. */
+#include <stdio.h>
+
+/* The gate that this computer is made of. */
+static int nand(int a, int b) { return !(a && b); }
+
+static int xor(int a, int b)
+{
+    int n = nand(a, b);
+    return nand(nand(a, n), nand(b, n));
+}
+
+/* The chip adds like this too: one bit after another, with a carry. */
+static int add(int a, int b)
+{
+    int sum = 0, carry = 0;
+    for (int i = 0; i < 8; i++) {
+        int x = a >> i & 1, y = b >> i & 1, half = xor(x, y);
+        sum |= xor(half, carry) << i;
+        carry = nand(nand(x, y), nand(half, carry));
+    }
+    return sum;
+}
+
+int main(void)
+{
+    printf("Hello from a program compiled inside this machine!\n");
+    printf("20 + 22 = %d, added with NAND gates only\n", add(20, 22));
+    return 0;
+}
+END
+
 # The introduction: /etc/rc prints /etc/motd at boot, `help` prints it again. Only in this image:
 # the system that user/ and mk/world.mk build keeps its own short motd, and has no `help`.
 tools/demo/intro "$tree" >"$tree/etc/motd"

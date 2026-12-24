@@ -14,6 +14,10 @@ END
 ! has desktop || echo '    desktop &     windows: a terminal, an editor, files, a web browser'
 ! has doom usr/share/doom/freedoom1.wad || echo '    doom          the game, with sound and music'
 ! has llm usr/share/llm/stories.q8 || echo '    llm           a small language model: type how a story begins (Ctrl-D ends)'
+! has ncc home/hello.c || cat <<'END'
+    ncc hello.c -o hello && ./hello
+                  compile a small C program with our compiler, and run it
+END
 cat <<'END'
     ls /bin       all the programs
     help          this text again
