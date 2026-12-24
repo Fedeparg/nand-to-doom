@@ -126,6 +126,8 @@ def scenario(page, url, out):
     page.expect("the page", '!!document.getElementById("status") && !!window.n2d', 20)
     camera.until("the shell prompt", f"{CONSOLE}.includes('init: starting /bin/sh') && {CONSOLE}.endsWith({json.dumps(e2e.PROMPT)})", 60)
     e2e.boot(page)
+    camera.cut()
+    time.sleep(1)                               # the list of what was loading fades away
     camera.hold(1.5)
     mark = len(page.js(CONSOLE))
     typed(COMPILE)

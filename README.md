@@ -4,9 +4,9 @@ A whole computer from scratch, from the logic gate to Doom, running in a browser
 description language, RISC-V chip, emulator, C compiler, assembler, linker, C library, operating system and
 desktop, and on top of them the game.
 
-![A tour of the demo page: the introduction, a C program compiled and run, the desktop, Doom](docs/img/tour.gif)
+![A tour of the demo page: the introduction, a C program compiled and run, the desktop, a story by the language model, Doom](docs/img/tour.gif)
 
-*Fifteen seconds of the demo page, at its real speed; what is cut is the time between scenes (`tests/e2e/tour`).*
+*Twenty-two seconds of the demo page, at its real speed; what is cut is the time between scenes (`tests/e2e/tour`).*
 
 Doom (third party, like its data) is compiled by our compiler, linked with our C library, and runs on our kernel.
 The page runs it on our emulator; the chip is a circuit that we simulate, far too slowly to play on. Programs
@@ -35,8 +35,8 @@ development machine, that download included, and left about 200 MB in `build/` a
 | Type | |
 |---|---|
 | `doom` | click the screen to give it keyboard and mouse; Alt+Enter or the button under the screen for full screen; Esc releases the mouse and opens the game's menu ([keys](ports/doom/README.md)) |
-| `desktop &` | windows: terminal, editor, file manager, web browser, Doom from the menu; `wmctl quit` ends it |
-| `llm` | a small language model: type how a story begins; Ctrl-D ends it |
+| `desktop &` | windows: terminal, editor, file manager, web browser, stories by the language model, Doom from the menu; `wmctl quit` ends it |
+| `llm` | a small language model: type how a story begins; Ctrl-D ends it. On the desktop, Stories in the menu |
 | `ncc hello.c -o hello && ./hello` | compiles a small C program with our compiler, there in the tab, and runs it |
 | `ls /bin`, `help` | all the programs; the introduction again |
 
@@ -80,7 +80,7 @@ giving it to others.
 ```
  Doom (third party + our adaptation layer)                       ports/doom/
  Language model: integer inference, own tokenizer                user/llm/
- Desktop: window server, terminal, editor, files, web browser    desktop/
+ Desktop: window server, terminal, editor, files, browser, ...   desktop/
  Shell, make, over fifty utilities                               user/
  C library, maths library, soft-float runtime                    libc/
  Kernel: processes, virtual memory, files, sockets, tty          kernel/, rom/ (boot)
