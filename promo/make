@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# make [--site DIR] [STAGE...]: the promotional film, from its sources to build/promo/nand-to-doom.mp4.
+#
+#   fetch    fonts, music and stock footage, checked (promo/fetch)
+#   record   the demo page being used, in headless Chrome (promo/record); only the parts that are missing or older than the script
+#   frames   every frame of the film (promo/render); only the scenes that have changed
+#   encode   the music at the length and loudness of the film, and the mp4
+#
+# Without a STAGE, all of them. The demo page is build/demo, from `make image` with Doom, or DIR.
+# Needs google-chrome, ffmpeg, curl and Python 3. Heavy, about half an hour from nothing on two CPUs. As one job:
+#   tools/heavy timeout 3600 promo/make
+set -euo pipefail
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
+out=$root/build/promo
+site=$root/build/demo
+if [ "${1:-}" = --site ]; then site=$2; shift 2; fi
+[ $# -gt 0 ] || set -- fetch record frames encode
+mkdir -p "$out/film"
+
+record() {
+    for part in shell desktop doom; do
+        [ "$out/film/$part/shots.json" -nt "$root/promo/record" ] || "$root/promo/record" --site "$site" --out "$out/film" "$part"
+    done
+}
+
+encode() {
+    cd "$out"
+    long=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["scenes"][-1]["end"])' "$root/promo/film/story.json")
+    from=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["music"]["from"])' "$root/promo/film/story.json")
+    python3 -c 'import json, sys
+for s in json.load(open(sys.argv[1]))["scenes"]: print("file", "scenes/" + s["id"] + ".mkv")' "$root/promo/film/story.json" >scenes.txt
+    # Loudness in two passes: measured first, then one gain for the whole piece, so that its own rise and fall stay.
+    cut="atrim=start=$from:duration=$long,asetpts=PTS-STARTPTS,afade=t=in:d=0.4,afade=t=out:st=$(python3 -c "print($long - 5.5)"):d=5.4"
+    aim="loudnorm=I=-16:TP=-1.5:LRA=20"
+    measured=$(ffmpeg -hide_banner -nostats -i media/shining-stars.mp3 -af "$cut,$aim:print_format=json" -f null - 2>&1 | sed -n '/^{/,/^}/p' |
+        python3 -c 'import json, sys; m = json.load(sys.stdin); print(":".join(f"measured_{a}={m[b]}" for a, b in (("I", "input_i"), ("TP", "input_tp"), ("LRA", "input_lra"), ("thresh", "input_thresh"))) + ":offset=" + m["target_offset"])')
+    ffmpeg -v error -y -i media/shining-stars.mp3 -af "$cut,$aim:$measured:linear=true,aresample=48000" -ar 48000 -c:a pcm_s16le music.wav
+    ffmpeg -v error -y -f concat -safe 0 -i scenes.txt -i music.wav -map 0:v -map 1:a \
+        -vf "scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int,format=yuv420p" \
+        -c:v libx264 -preset slow -crf 17 -maxrate 12M -bufsize 24M -profile:v high -level 4.1 -g 60 -threads 2 \
+        -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv \
+        -c:a aac -b:a 192k -t "$long" -movflags +faststart nand-to-doom.part.mp4
+    mv nand-to-doom.part.mp4 nand-to-doom.mp4
+    ls -l "$out/nand-to-doom.mp4"
+}
+
+for stage; do
+    case $stage in
+    fetch) "$root/promo/fetch" ;;
+    record) record ;;
+    frames) "$root/promo/render" ;;
+    encode) encode ;;
+    *) echo "make: no such stage: $stage" >&2; exit 2 ;;
+    esac
+done

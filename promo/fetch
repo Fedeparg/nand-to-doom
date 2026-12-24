@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Download the third-party media of the film into build/promo/media (git-ignored), check them, and cut the pictures that
+# the film page reads. Sources, authors and licences: promo/CREDITS.md. Needs curl, ffmpeg and ffprobe.
+set -euo pipefail
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
+media=$root/build/promo/media
+mkdir -p "$media"
+cd "$media"
+
+# get FILE SHA256 URL
+get() {
+    if ! { [ -f "$1" ] && echo "$2  $1" | sha256sum --check --quiet; } 2>/dev/null; then
+        curl -fLg --retry 3 --silent --show-error -o "$1.part" "$3"
+        echo "$2  $1.part" | sha256sum --check --quiet
+        mv "$1.part" "$1"
+    fi
+}
+fonts=https://raw.githubusercontent.com/google/fonts/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl
+get plex-sans.ttf 3b031aa4216174205bd8471f88a49b91f093169e9e87bd5262242bc5967fe2e3 "$fonts/ibmplexsans/IBMPlexSans%5Bwdth,wght%5D.ttf"
+get plex-mono.ttf 6a3412f058c7d8dfd9170c41e85ade48e5156ecb89356110ca57a0a27734af46 "$fonts/ibmplexmono/IBMPlexMono-Regular.ttf"
+get shining-stars.mp3 751697ea7b30ae698b9dfcf2540d777e2acd01cf4480a98fa3366f246da24d38 "https://archive.org/download/freepd/romantic/Shining%20Stars.mp3"
+get board.mp4 c88b2a78f339261705380f3b7b903367a1c983d924930e9bb6bcfd2eb0f3803c https://assets.mixkit.co/videos/1141/1141-1080.mp4
+
+# The circuit drawing Doom: the 320 x 200 picture of each frame, without the caption that the GIF has below. Its frames are
+# 40,000 cycles apart and the first one is of cycle 722,760,000, as that caption says.
+gif=$root/docs/img/doom-circuit.gates.gif
+if [ ! -f circuit/frames.json ] || [ "$gif" -nt circuit/frames.json ]; then
+    rm -rf circuit
+    mkdir circuit
+    ffmpeg -v error -i "$gif" -fps_mode passthrough -vf "crop=640:400:0:0,scale=320:200:flags=neighbor" -start_number 0 circuit/%05d.png
+    n=$(find circuit -name '*.png' | wc -l)
+    echo "{\"frames\": $n, \"first\": 722760000, \"every\": 40000}" >circuit/frames.json
+fi
+
+# The stock shot: every frame of it for one of ours (24 to 30 a second, so a little faster), darker and with less colour.
+if [ ! -f board/done ]; then
+    rm -rf board
+    mkdir board
+    ffmpeg -v error -ss 4.2 -i board.mp4 -frames:v 150 -fps_mode passthrough \
+        -vf "eq=saturation=0.45:brightness=-0.06:contrast=1.04:gamma=0.9" -q:v 2 -start_number 0 board/%05d.jpg
+    touch board/done
+fi
