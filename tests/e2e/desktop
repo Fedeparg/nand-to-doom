@@ -5,8 +5,8 @@ Boots the demo image (default build/demo) in headless Chrome, types `desktop &` 
 works with it as a person would: mouse and keyboard events go to the browser, never to the
 machine directly. Where things are comes from `wmctl dump`, typed on the serial console. Checked:
 the picture on the canvas, mouse capture and exact relative motion, the three buttons and the
-wheel, typing in the terminal, the web browser on www.n2d, moving a window, Doom from the menu and
-back, `wmctl quit`.
+wheel, typing in the terminal, the web browser on www.n2d, moving a window, a story by the language model,
+Doom from the menu and back, `wmctl quit`.
 
 An image without /bin/desktop is a SKIP; a desktop that is there and does not start is a FAIL.
 Needs `make image`. Heavy (Chrome): tools/heavy timeout 300 tests/e2e/desktop
@@ -52,6 +52,7 @@ LAYOUT.update({c: (f"Key{c.upper()}", ord(c.upper()), False) for c in "abcdefghi
 LAYOUT.update({c.upper(): (*LAYOUT[c][:2], True) for c in "abcdefghijklmnopqrstuvwxyz"})
 LAYOUT.update({c: (f"Digit{c}", ord(c), False) for c in "0123456789"})
 LAYOUT.update({s: (f"Digit{d}", ord(d), True) for s, d in zip("!@#$%^&*()", "1234567890")})
+STORY = "Once upon a time, there was a jolly hippo. He lived in a big pond with his"
 BUTTONS = [("left", 1), ("middle", 4), ("right", 2)]
 
 
@@ -302,6 +303,32 @@ def scenario(page, url, picture):
     equal((moved.x, moved.y), (window.x + 120, window.y + 70), "place of the window after dragging its title")
     step("dragging the title moves the window")
     page.chrome.screenshot(os.path.join(OUT, "desktop.png"))
+
+    if "llm" in programs:
+        writers = lambda: re.findall(r"\bllm\b", hand.shell("ps"))
+        hand.click(hand.dump().find("button", "N2D"))
+        hand.click(hand.see("menu", "Stories"))
+        hand.see("window", "Stories")
+        hand.shell("wmctl close Stories; sleep 1; wmctl run stories -seed 1")
+        hand.click(hand.see("button", "Write"))
+        hand.see("line", STORY, 30)         # the first line, whole; the same text as `llm -seed 1`
+        equal(len(writers()), 1, "writers while it writes")
+        page.chrome.screenshot(os.path.join(OUT, "desktop-stories.png"))
+        hand.click(hand.see("button", "Stop"))
+        hand.see("label", "Stopped (seed 1)", 5)
+        equal(writers(), [], "writers after Stop")
+        hand.click(hand.see("button", "Another one"))
+        hand.see("label", "Writing... (seed 2)", 5)
+        equal(len(writers()), 1, "writers of the next story")
+        hand.shell("wmctl close Stories")
+        end = time.monotonic() + 5
+        while hand.dump().all("window", "Stories") or writers():
+            if time.monotonic() > end:
+                raise Failure("Stories does not close, or its writer goes on")
+            time.sleep(0.2)
+        step("Stories: the language model writes, stops, and ends with its window")
+    else:
+        print("SKIP Stories: no llm in this image")
 
     if "doom" in programs:
         hand.click(hand.dump().find("button", "N2D"))
