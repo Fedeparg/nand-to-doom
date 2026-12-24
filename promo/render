@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """render [SCENE...]: draw the frames of the film page in headless Chrome, a scene at a time.
 
-Each scene of promo/film/story.json becomes build/promo/scenes/SCENE.mkv, without loss. Without arguments: those that are missing,
+Each scene of promo/film/story.json becomes build/promo/scenes/LANG/SCENE.mkv, without loss. Without arguments: those that are missing,
 or whose sources have changed since. Needs promo/fetch and promo/record first.
 
   render --still SECONDS... [--out DIR]   only those moments, as PNG (default build/promo/stills)
-  render --serve                          serve the page on 127.0.0.1 to look at it by hand: ADDRESS/#SECONDS
+  render --serve                          serve the page on 127.0.0.1 to look at it by hand: ADDRESS/#SECONDS, or ADDRESS/?lang=en#SECONDS
+  --lang es|en                            the language of the texts (default es)
 
 Heavy (Chrome): tools/heavy timeout 900 promo/render
 """
@@ -40,10 +41,10 @@ def site():
     return www
 
 
-def stamp(story, scene):
+def stamp(story, scene, lang):
     """What a scene is made from, in one word. It begins with what the one before ends with."""
     i = story["scenes"].index(scene)
-    both = story["scenes"][max(0, i - 1):i + 1]
+    both = [{**s, "text": s["text"][lang]} for s in story["scenes"][max(0, i - 1):i + 1]]
     h = hashlib.sha256(json.dumps(both, sort_keys=True).encode())
     files = [os.path.join(HERE, "film", "film.js"), os.path.join(HERE, "film", "index.html"), os.path.join(HERE, "trace.txt"), os.path.join(HERE, "fetch")]
     for path in files:
@@ -76,6 +77,7 @@ def main():
     p.add_argument("--still", type=float, nargs="+")
     p.add_argument("--out", default=os.path.join(OUT, "stills"))
     p.add_argument("--serve", action="store_true")
+    p.add_argument("--lang", choices=("es", "en"), default="es")
     p.add_argument("scene", nargs="*")
     o = p.parse_args()
     with open(os.path.join(HERE, "film/story.json")) as f:
@@ -86,7 +88,7 @@ def main():
     www = site()
     if o.serve:
         os.execv(sys.executable, [sys.executable, os.path.join(ROOT, "tools/serve"), www, "0"])
-    done = os.path.join(OUT, "scenes")
+    done = os.path.join(OUT, "scenes", o.lang)
     os.makedirs(done, exist_ok=True)
     os.makedirs(o.out, exist_ok=True)
 
@@ -94,7 +96,7 @@ def main():
     if not o.still:
         for name, scene in scenes.items():
             path = os.path.join(done, name)
-            now = stamp(story, scene)
+            now = stamp(story, scene, o.lang)
             old = open(path + ".stamp").read() if os.path.exists(path + ".stamp") and os.path.exists(path + ".mkv") else ""
             if name in o.scene or not o.scene and old != now:
                 todo.append((name, scene, now))
@@ -106,7 +108,7 @@ def main():
         with tempfile.TemporaryDirectory(dir=OUT, prefix="profile-", ignore_cleanup_errors=True) as profile:
             try:
                 chrome = e2e.Chrome(profile, 3600)
-                page = Page(chrome, url)
+                page = Page(chrome, f"{url}?lang={o.lang}")
                 for t in o.still or []:
                     with open(os.path.join(o.out, f"{t:06.2f}.png"), "wb") as f:
                         f.write(page.frame(round(t * fps)))

@@ -5,7 +5,7 @@
 // along its line (wires, gates), and what a scene ends with turns into what the next one starts with (`between`). A text
 // does not move while it is there to be read, and leaves as it came.
 //
-// To look at it by hand: promo/render --serve, then index.html#SECONDS.
+// To look at it by hand: promo/render --serve, then index.html#SECONDS, or index.html?lang=en#SECONDS.
 
 const FPS = 30, W = 1920, H = 1080;
 const BG = "#14161a", PANEL = "#0b0c0e", TEXT = "#d8dce2", SOFT = "#b9bfc9", DIM = "#8b929d", LINE = "#2c3038", ACCENT = "#e0a63a", BOX = "#181b20", GREY = "#59606c";
@@ -13,6 +13,7 @@ const LEFT = 110;  // of the column of text; what is shown goes to the right of 
 const RIGHT = 820;
 const GATES = 103564, FLOPS = 6132, FILES = 162;
 
+const LANG = new URLSearchParams(location.search).get("lang") ?? "es";
 const canvas = document.getElementById("screen");
 const c = canvas.getContext("2d", { alpha: false });
 
@@ -30,6 +31,7 @@ function ease(x) {
   }
   return 3 * (1 - low) * low * low + low ** 3;
 }
+const slow = (x) => x * x * x * (x * (6 * x - 15) + 10); // for the long ways: it also starts slowly
 const soft = (t, from, long) => ease(ramp(t, from, long));
 const RISE = 0.45, STEP = 0.09, CARRY = 0.7, LEAVE = 0.25; // seconds: a line's arrival, from one line to the next, from a shape to another, the end of the labels of a diagram
 const GO = 0.2, AFTER = 0.04;                      // a line's end, and from one line to the next
@@ -69,8 +71,8 @@ function reveal(t, at, string, x, y, style = {}, out = Infinity) {
 }
 // The same with a number in the place of {…}, with all the digits of its last value, so that the rest stays where it is.
 function counting(t, at, string, value, last, x, y, style, out) {
-  const digits = thousands(10 ** String(last).length + Math.round(value)).replace(/^1,?/, "");
-  const zeros = Math.min(digits.length - 1, digits.match(/^[0,]*/)[0].length);
+  const digits = thousands(10 ** String(last).length + Math.round(value)).replace(/^1[.,]?/, "");
+  const zeros = Math.min(digits.length - 1, digits.match(/^[0.,]*/)[0].length);
   const parts = [[digits.slice(0, zeros), "#3a3f49"], [digits.slice(zeros) + string.replace(/\{\w+\}/, ""), style.color]];
   for (const [part, color] of parts) {
     reveal(t, at, part, x, y, { ...style, color }, out);
@@ -139,25 +141,27 @@ async function picture(url) {
   return kept.get(url);
 }
 const number = (n, digits = 5) => String(n).padStart(digits, "0");
-const thousands = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g, ",");
+const thousands = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g, LANG === "es" ? "." : ",");
 
 // ---- the footage: what promo/record filmed, inside a plain frame. Only the camera moves. ----
+const SCREEN = { x: 0, y: 0, w: W, h: H, left: 0, right: 0 };
 const VIEW = { x: LEFT, y: 190, w: 1700, h: 850 };
-const DOOM = { x: 320, y: 215, w: 1280, h: 800 };   // 320 x 200 pixels, each of 5 x 5 in the footage: shown at 4 x 4, all of them equal
 
 // What the camera sees, in the pixels of the footage; `r`: how many of them a CSS pixel has, `b`: the machine's screen.
 const toward = (a, b, p) => { // the size changes by a constant factor, and the camera seems to go straight
   const w = Math.exp(mix(Math.log(a.w), Math.log(b.w), p)), along = a.w === b.w ? p : (a.w - w) / (a.w - b.w);
   return { x: mix(a.x, b.x, along), y: mix(a.y, b.y, along), w, h: w * mix(a.h / a.w, b.h / b.w, along) };
 };
+const back = (t) => soft(t, 1.95, 1.05);
 const CAMERA = {
-  page: (t, b, r) => toward({ x: 0, y: 0, w: 1200 * r, h: 600 * r }, { x: b.x, y: b.y, w: b.w, h: b.w / 2 }, soft(t, 0.8, 1.7)),
+  // Doom's picture over all of the film, six by six, cut at the top; then the camera goes back until the page is seen.
+  opening: (t, b, r) => toward({ x: b.x + r, y: b.y + 41 * r, w: 640 * r, h: 360 * r }, { x: 0, y: 0, w: 1200 * r, h: 600 * r }, back(t)),
   shell: (t, b, r) => ({ x: 122 * r, y: mix(65, 89, soft(t, ANSWER, 0.8)) * r, w: 1200 * r / 2.8, h: 600 * r / 2.8 }),
   story: (t, b, r) => toward({ x: b.x, y: b.y, w: b.w, h: b.w / 2 }, { x: b.x + 111 * r, y: b.y + 89 * r, w: 387 * r, h: 193.5 * r }, soft(t, 0.5, 1.4)),
   doom: (t, b) => b,
 };
 // The console in the shot of the shell, in CSS pixels: when the program answers, where the line of the command begins, and the cursor at the end.
-const ANSWER = 1.6, COMMAND = 159.5, CURSOR = { x: 190, y: 213, w: 4.7, h: 15.5 };
+const ANSWER = 2.4, COMMAND = 159.5, CURSOR = { x: 190, y: 213, w: 4.7, h: 15.5 };
 
 // Draws it, and returns how a place of the page, in CSS pixels, is found on the canvas.
 async function footageIn(shape, id, t, a, { smooth = id !== "doom", from = 0.5 } = {}) {
@@ -194,42 +198,68 @@ async function consoleIn(shape, t, a) {
 }
 const FRAME = { stroke: "#3a3f49" };
 
+// The shots of the real world (promo/fetch): the picture fills the shape, and the camera goes slowly from one part of it to another,
+// both given as [x, y, width] in parts of the picture.
+const STOCK = {
+  brief: [[0, 0, 1], [0.03, 0.03, 0.94]],
+  board: [[0, 0, 1], [0.05, 0.03, 0.92]],
+  probes: [[0.06, 0.06, 0.94], [0, 0, 1]],
+  keyboard: [[0.02, 0.02, 0.96], [0.05, 0.05, 0.9]],
+  television: [[0.18, 0.28, 0.66], [0.32, 0.41, 0.39]],
+};
+async function stockIn(shape, name, t, a, p) {
+  if (a <= 0) return;
+  const image = await picture(`media/stock/${name}/${number(Math.max(0, Math.round(t * FPS)))}.jpg`);
+  const [from, to] = STOCK[name], [x, y, w] = from.map((v, i) => mix(v, to[i], p));
+  const see = { x: x * image.width, y: y * image.height, w: w * image.width, h: w * image.height };
+  const sw = Math.min(see.w, see.h * shape.w / shape.h), sh = sw * shape.h / shape.w;
+  alpha(a, () => {
+    outline(shape);
+    c.clip();
+    c.imageSmoothingEnabled = true;
+    c.imageSmoothingQuality = "high";
+    c.drawImage(image, see.x + (see.w - sw) / 2, see.y + (see.h - sh) / 2, sw, sh, shape.x, shape.y, shape.w, shape.h);
+  });
+}
+// The dark on which a text over a picture stands: from one point, where it is `strong`, to another, where there is none;
+// `hold`: the part of the way without a change.
+function shade([x0, y0], [x1, y1], strong, hold = 0) {
+  if (strong <= 0) return;
+  const dark = c.createLinearGradient(x0, y0, x1, y1);
+  for (let i = 0; i <= 8; i++) dark.addColorStop(mix(hold, 1, i / 8), `rgba(11, 12, 14, ${strong * (1 - ease(i / 8) * 0.5 - i / 16)})`);
+  c.fillStyle = dark;
+  c.fillRect(0, 0, W, H);
+}
+
 // ---- the scenes: (t: seconds since the scene began, s: its entry in story.json) ----
 const draw = {};
 
-// The pictures of the GIF, one every 40,000 cycles. Not at a constant pace: quickly where little changes, slowly where the walls,
-// the floor and the ceiling cover the title picture. In the 26th the first beam is across its figure.
-const CAPTURE = { x: 600, y: 60, w: 1280, h: 800 };
-const PACE = [[0, 26], [1.2, 38], [1.8, 58], [5, 78], [9.6, 101]];
-async function captureIn(shape, t) {
-  const i = clamp(PACE.findIndex(([at]) => at > t), 1, PACE.length - 1), next = t >= PACE.at(-1)[0] ? PACE.length - 1 : i;
-  const [[t0, n0], [t1, n1]] = [PACE[next - 1], PACE[next]];
-  const image = await picture(`media/circuit/${number(Math.min(circuit.frames - 1, Math.round(mix(n0, n1, ramp(t, t0, t1 - t0)))))}.png`);
-  c.save();
-  outline(shape);
-  c.clip();
-  c.imageSmoothingEnabled = false;
-  c.drawImage(image, shape.x, shape.y, shape.w, shape.h);
-  c.restore();
-}
 draw.opening = async (t, s) => {
-  await captureIn(CAPTURE, t);
-  plate(CAPTURE, FRAME);
-  s.text.title.forEach((line, i) => reveal(t, -1, line, LEFT, 336 + i * 86, TITLE, going(s, i)));
-  s.text.authors.forEach((line, i) => reveal(t, -1, line, LEFT, 606 + i * 58, { color: ACCENT }, going(s, i)));
-  alpha(leaving(t, s), () => {
-    text(s.text.caption, CAPTURE.x, 926);
-    text(s.text.note, CAPTURE.x, 984, { color: SOFT });
-  });
+  const p = back(t), shape = between(SCREEN, VIEW, p);
+  await footageIn(shape, "opening", t, 1, { smooth: p > 0 });
+  shade([0, 0], [0, 560], 0.94 * (1 - ramp(t, 1.9, 0.45)));
+  if (p > 0) plate(shape, FRAME);
+  s.text.first.forEach((line, i) => reveal(t, -1, line, LEFT, 150 + i * 112, { ...TITLE, size: 96, spacing: -2 }, 1.85 + i * AFTER)); // there from the first frame
+  heading(t, s, VIEW.x, { at: 2.3 });
 };
 
-draw.page = async (t, s) => {
-  const shape = between(CAPTURE, VIEW, soft(t, 0, CARRY));
-  plate(shape, { fill: PANEL });
-  if (t < 0.25) { c.save(); c.globalAlpha = 1 - ramp(t, 0, 0.25); await captureIn(shape, 99); c.restore(); }
-  await footageIn(shape, "page", t, ramp(t, 0.08, 0.3));
-  plate(shape, FRAME);
-  heading(t, s, VIEW.x, { at: 0.25 }); // when the frame has left its place
+// The frame opens over a hand that writes; the right of that picture is dark, and the text goes there.
+draw.brief = async (t, s) => {
+  const p = soft(t, 0, CARRY), shape = between(VIEW, SCREEN, p);
+  if (t < 0.4) await footageIn(shape, "opening", scenes.opening.long, 1); // it stops here: the next moment is all yellow, for something picked up
+  await stockIn(shape, "brief", t, ramp(t, 0.05, 0.3), t / s.long);
+  shade([W, 0], [500, 0], 0.9 * p);
+  if (p < 1) plate(shape, FRAME);
+  const { title, line } = s.text, x = 960;
+  title.forEach((string, i) => reveal(t, 0.3 + i * STEP, string, x, 520 + i * 84, TITLE, going(s, i)));
+  reveal(t, 0.65, line, x, 520 + title.length * 84 + 4, { color: SOFT }, going(s, title.length));
+};
+
+draw.board = async (t, s) => {
+  if (t < 0.5) { await stockIn(SCREEN, "brief", scenes.brief.long + t, 1, 1); shade([W, 0], [500, 0], 0.9); }
+  await stockIn(SCREEN, "board", t, soft(t, 0, 0.5), t / s.long);
+  shade([0, 0], [1500, 0], 0.92 * soft(t, 0, 0.5));
+  column(t, s);
 };
 
 // A NAND gate with its left side at x, its axis at y; size 1 is 40 x 24 with the bubble, as in web/about.html.
@@ -279,9 +309,10 @@ draw.gate = async (t, s) => {
   });
   const p = soft(t, 0, CARRY);
   if (p < 1) {
-    const shape = between({ ...VIEW }, body(x, y, k), p);
+    const shape = between(SCREEN, body(x, y, k), p);
     plate(shape, { fill: BOX });
-    await footageIn(shape, "page", scenes.page.long + t, 1 - ramp(t, 0, 0.3));
+    await stockIn(shape, "board", scenes.board.long + t, 1 - ramp(t, 0.1, 0.45), 1);
+    alpha(1 - ramp(t, 0, 0.4), () => { outline(shape); c.clip(); shade([0, 0], [1500, 0], 0.92); });
     plate(shape, { stroke: blend("#3a3f49", ACCENT, p), width: mix(2, pen(k), p) });
   } else nand(x, y, k, { lit: wires * mix(result(was), result(now), ramp(since, 0.18, 0.1)), bubble: 0 });
   alpha(ramp(t, 0.6, 0.2), () => bubble(x, y, k, wires * mix(result(was), result(now), ramp(since, 0.18, 0.1))));
@@ -406,21 +437,28 @@ function pins({ x, y, w, h }, part) {
   c.stroke();
 }
 
+// The outline opens over hands that measure a board: of this chip there is none.
+draw.probes = async (t, s) => {
+  const p = soft(t, 0, 0.8), shape = between(PACKAGE, SCREEN, p);
+  c.drawImage(fullField(), FIELD.x, FIELD.y);
+  alpha(1 - ramp(t, 0, 0.15), () => pins(PACKAGE, 1));
+  await stockIn(shape, "probes", t, ramp(t, 0.05, 0.35), t / s.long);
+  shade([0, 0], [1600, 0], 0.88 * p, 0.3);
+  if (p < 1) plate(shape, { stroke: ACCENT, width: 4 });
+  column(t - 0.2, { ...s, long: s.long - 0.2 });
+};
+
 const PANELS = [0, 1].map((i) => ({ x: RIGHT + i * 550, y: 240, w: 460, h: 560 }));
-draw.lockstep = (t, s) => {
+draw.lockstep = async (t, s) => {
   const p = soft(t, 0, CARRY), apart = soft(t, 0.3, 0.55);
   const [one, two] = PANELS, row = 76;
-  const left = between(PACKAGE, one, p);
+  const left = between(SCREEN, one, p);
   const right = { ...two, x: mix(one.x, two.x, apart) };
   if (apart > 0) plate(right, { fill: PANEL, stroke: "#3a3f49" });
   plate(left, { fill: PANEL });
-  alpha(1 - ramp(t, 0.1, 0.35), () => { // the panel closes over the dots, which stay where they are
-    outline(left);
-    c.clip();
-    c.drawImage(fullField(), FIELD.x, FIELD.y);
-  });
-  plate(left, { stroke: blend(ACCENT, "#3a3f49", p), width: mix(4, 2, p) });
-  alpha(1 - ramp(t, 0, 0.15), () => pins(left, 1));
+  await stockIn(left, "probes", scenes.probes.long + t, 1 - ramp(t, 0.1, 0.4), 1);
+  alpha(1 - ramp(t, 0, 0.35), () => { outline(left); c.clip(); shade([0, 0], [1600, 0], 0.88, 0.3); });
+  plate(left, FRAME);
   const labels = leaving(t, s), style = { size: 40, font: "Mono" };
   alpha(labels, () => {
     reveal(t, 0.35, s.text.left, one.x, one.y - 28, {});
@@ -452,7 +490,7 @@ function fullField() { // all the dots, whatever was drawn before
 }
 
 const LAYER = (i) => ({ x: RIGHT, y: 846 - i * 118, w: 990, h: 100, left: 8, right: 8 });
-const comes = (i) => 0.8 + (i - 1) * 1.065;       // the language model, on a chord
+const comes = (i) => 0.8 + (i - 1) * 0.935;       // the language model, on a chord
 function layer([name, fact], i, last, warm = 0, words = 1) {
   const box = LAYER(i), guest = i === last;
   plate(box, { fill: guest ? blend(BG, "#20252d", warm) : i ? "#20252d" : "#2a303a", stroke: guest ? ACCENT : blend(GREY, ACCENT, warm), width: 3, dash: guest ? [12, 9] : [] });
@@ -538,7 +576,8 @@ draw.shell = async (t, s) => {
       else c.fillRect(shape.x + (cx + 6) * kx, shape.y + (cy + 6) * ky, size * kx, size * ky);
     }
   });
-  await consoleIn(shape, t, ramp(t, 0.15, 0.2));
+  await stockIn(shape, "keyboard", t, ramp(t, 0.1, 0.25) * (t < 1.6 ? 1 : 0), t / 1.6); // hands that type, and then what is typed
+  await consoleIn(shape, t, soft(t, 1.2, 0.35));
   alpha(ramp(t, 0, 0.2), () => plate(shape, FRAME));
   heading(t, s, VIEW.x);
 };
@@ -554,23 +593,25 @@ draw.story = async (t, s) => { // out of the cursor of the console
 };
 
 const FULL = { x: 0, y: -120, w: W, h: 1200, left: 0, right: 0 }; // six times the game's pixels; what is cut is at the top
+const TUNED = 1.95;                                // when the camera is in the screen of the television, and Doom comes on
 draw.doom = async (t, s) => {
-  const small = { ...DOOM, left: 0, right: 0 }, grown = soft(t, 2.25, 0.8);
-  const shape = grown > 0 ? between(small, FULL, grown) : between(VIEW, small, soft(t, 0, 0.55));
-  if (t < 0.22) await footageIn(shape, "story", scenes.story.long + t, 1);
-  await footageIn(shape, "doom", t, ramp(t, 0, 0.2), { smooth: grown > 0 && grown < 1 });
-  if (grown < 1) plate(shape, FRAME);
-  heading(t, s, DOOM.x, { y: 105, end: 2.4 });
+  const p = soft(t, 0, CARRY), shape = between(VIEW, SCREEN, p);
+  if (t < 0.4) await footageIn(shape, "story", scenes.story.long + t, 1);
+  if (t < TUNED + 0.25) await stockIn(shape, "television", t, ramp(t, 0.05, 0.3), slow(ramp(t, 0.6, TUNED - 0.5)));
+  if (p < 1) plate(shape, FRAME);
+  await footageIn(FULL, "doom", t, ramp(t, TUNED, 0.2));
+  shade([0, 0], [0, 480], 0.94 * p * (1 - ramp(t, 2.6, 0.5)));
+  reveal(t, 0.2, s.text.title, LEFT, 150, { ...TITLE, size: 96, spacing: -2 }, 2.6);
 };
 
 // The mark of the page, as in web/index.html, ten times its size.
 const MARK = { x: W / 2 - 64, y: 112, w: 100, h: 90, left: 0, right: 45 };
 draw.end = async (t, s) => {
-  const x = ramp(t, 0, 0.9), p = x * x * x * (x * (6 * x - 15) + 10); // the longest way of all, so it also starts slowly
+  const x = ramp(t, 0, 0.9), p = slow(x); // the longest way of all
   const shape = between(FULL, MARK, p);
   if (t < 0.7) { plate(shape, { fill: BG }); await footageIn(shape, "doom", scenes.doom.long - 1 / FPS, 1 - ramp(t, 0.3, 0.4), { smooth: true }); }
   plate(shape, { stroke: blend("#3a3f49", ACCENT, p), width: mix(2, 13, p) });
-  const chord = 5.06;
+  const chord = 4.54;
   alpha(soft(t, 0.8, 0.3), () => {
     c.beginPath(); c.arc(MARK.x + 116, MARK.y + 45, 14, 0, 7);
     c.fillStyle = blend(BG, ACCENT, soft(t, chord, 0.3)); c.fill();
@@ -596,12 +637,11 @@ const json = async (url) => {
   return got.json();
 };
 const story = await json("story.json");
-const circuit = await json("media/circuit/frames.json");
 const trace = (await (await fetch("trace.txt")).text()).split("\n").filter((l) => /^\d /.test(l)).map((l) => l.slice(2).split(" "));
 const footage = {};
 for (const part of new Set(story.scenes.flatMap((s) => (s.shots ?? []).map(([p]) => p)))) footage[part] = await json(`footage/${part}/shots.json`);
 await Promise.all([document.fonts.load("500 40px Sans"), document.fonts.load("400 40px Sans"), document.fonts.load("40px Mono")]);
-for (const s of story.scenes) s.long = s.end - s.start;
+for (const s of story.scenes) { s.long = s.end - s.start; s.text = s.text[LANG]; }
 const scenes = Object.fromEntries(story.scenes.map((s) => [s.id, s]));
 
 async function seek(n) {

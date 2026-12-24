@@ -20,13 +20,32 @@ get plex-sans.ttf 3b031aa4216174205bd8471f88a49b91f093169e9e87bd5262242bc5967fe2
 get plex-mono.ttf 6a3412f058c7d8dfd9170c41e85ade48e5156ecb89356110ca57a0a27734af46 "$fonts/ibmplexmono/IBMPlexMono-Regular.ttf"
 get shining-stars.mp3 751697ea7b30ae698b9dfcf2540d777e2acd01cf4480a98fa3366f246da24d38 "https://archive.org/download/freepd/romantic/Shining%20Stars.mp3"
 
-# The circuit drawing Doom: the 320 x 200 picture of each frame, without the caption that the GIF has below. Its frames are
-# 40,000 cycles apart and the first one is of cycle 722,760,000, as that caption says.
-gif=$root/docs/img/doom-circuit.gates.gif
-if [ ! -f circuit/frames.json ] || [ "$gif" -nt circuit/frames.json ]; then
-    rm -rf circuit
-    mkdir circuit
-    ffmpeg -v error -i "$gif" -fps_mode passthrough -vf "crop=640:400:0:0,scale=320:200:flags=neighbor" -start_number 0 circuit/%05d.png
-    n=$(find circuit -name '*.png' | wc -l)
-    echo "{\"frames\": $n, \"first\": 722760000, \"every\": 40000}" >circuit/frames.json
-fi
+# The shots of the real world, and the part of each one that the film uses.
+mixkit=https://assets.mixkit.co
+get brief.mp4 ae0c249ab6ae8c3f70db4f4b1bd55b63f1be57eadd2ed9c735c9183ab51add65 $mixkit/active_storage/video_items/99910/1717715178/99910-video-1080.mp4
+get board.mp4 1160d13b3039a8635e087591d0f261b1752d187aab8dca6a13ad26b988cd3f89 $mixkit/videos/1140/1140-1080.mp4
+get probes.mp4 8cf596f7a87cce2cd7835d222f828f55b54c7d0390e7ae92168d0e7f9a991844 $mixkit/26yjohdd3gx5692qyb1bx1vmt71s
+get keyboard.mp4 7f66b0fff7c0a66986a0020bc430a1eb895bd9786fb059b481b6862a472d783f $mixkit/videos/41266/41266-1080.mp4
+get television.mp4 273446a1a876e544a646a09810f313f19c86b56b66dc789f8cc0dc551f5405fa $mixkit/videos/4143/4143-1080.mp4
+
+# cut NAME FROM FRAMES COLOUR: these pictures, one for each of the film, in the film's colours: little colour left, and the greys go from its
+# near-black to a warm light.
+grade="scale=1920:1080:flags=lanczos,hue=s=%s,curves=r='0/0.05 0.5/0.42 1/0.92':g='0/0.055 0.5/0.375 1/0.83':b='0/0.065 0.5/0.32 1/0.70'"
+cut() {
+    local look how
+    # shellcheck disable=SC2059
+    printf -v look "$grade" "$4"
+    how="$1 $2 $3 $look"
+    if [ "$(cat "stock/$1/how" 2>/dev/null)" != "$how" ]; then
+        rm -rf "stock/$1"
+        mkdir -p "stock/$1"
+        ffmpeg -v error -ss "$2" -i "$1.mp4" -map 0:v -fps_mode passthrough -frames:v "$3" -vf "$look" -q:v 2 -start_number 0 "stock/$1/%05d.jpg"
+        [ "$(find "stock/$1" -name '*.jpg' | wc -l)" = "$3" ]
+        echo "$how" >"stock/$1/how"
+    fi
+}
+cut brief 5.0 176 0.3
+cut board 0.4 160 0.1
+cut probes 0.2 160 0.25
+cut keyboard 5.0 60 0.3
+cut television 1.0 75 0.2

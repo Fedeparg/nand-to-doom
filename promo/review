@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""review [FILM.mp4]: what a reviewer who cannot play the film needs, in build/promo/review/.
+"""review [--lang es|en]: what a reviewer who cannot play the film needs, in build/promo/review/ (with --lang en, of
+the film in English, in build/promo/review.en/).
 
   sheet-NN.png    one frame a second, with its time, twelve on a sheet
   phone.png       one frame every two seconds, 390 pixels wide: the size at which a phone shows the film. Look at it at 100 %
@@ -10,6 +11,7 @@
 Not everything is taken from the film: scenes.md and the numbers come from promo/film/story.json, which the film is drawn from.
 Exit status 1 if a number is not found in the documents. Run it after promo/make: tools/heavy timeout 600 promo/review
 """
+import argparse
 import json
 import os
 import re
@@ -18,7 +20,6 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-OUT = os.path.join(ROOT, "build/promo/review")
 FONT = os.path.join(ROOT, "build/promo/media/plex-mono.ttf")
 SOURCES = ["README.md", "web/about.html", "rtl/README.md", "docs/LLM.md", "STATUS.md"]
 
@@ -36,12 +37,17 @@ def strings(value):
 
 
 def main():
-    film = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else os.path.join(ROOT, "build/promo/nand-to-doom.mp4")
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--lang", choices=("es", "en"), default="es")
+    lang = p.parse_args().lang
+    suffix = "" if lang == "es" else "." + lang
+    film = os.path.join(ROOT, f"build/promo/nand-to-doom{suffix}.mp4")
+    OUT = os.path.join(ROOT, "build/promo/review" + suffix)
     if not os.path.isfile(film):
         sys.exit(f"review: no {film}: run promo/make first")
     with open(os.path.join(HERE, "film/story.json")) as f:
         story = json.load(f)
-    fps, scenes = story["fps"], story["scenes"]
+    fps, scenes = story["fps"], [{**s, "text": s["text"][lang]} for s in story["scenes"]]
     os.makedirs(OUT, exist_ok=True)
     for name in os.listdir(OUT):
         if re.fullmatch(r"(sheet|still)-[\w]+\.png|phone\.png", name):
@@ -60,7 +66,7 @@ def main():
         for i, s in enumerate(scenes, 1):
             said = "<br>".join(f"{kind}: " + " / ".join(x.replace("|", "\\|") for x in strings([v]) if x) for kind, v in s["text"].items())
             print(f"| {i} | {s['id']} | {s['start']:.2f} – {s['end']:.2f} | {s['kind']} | {s['shows']} | {said} |", file=f)
-        print("\n`{gates}` runs from 0 to 103,564 and `{files}` from 0 to 162. A `/` separates lines on the screen.", file=f)
+        print("\n`{gates}` runs from 0 to 103,564 (103.564 in Spanish) and `{files}` from 0 to 162. A `/` separates lines on the screen.", file=f)
 
     bad = []
     with open(os.path.join(OUT, "checks.txt"), "w") as f:
@@ -84,6 +90,8 @@ def main():
                     continue
                 for string in strings([value]):
                     for n in re.findall(r"\d[\d,.]*\d|\d{2,}", re.sub(r"\{\w+\}", "", string)):
+                        if lang == "es":     # the documents are in English: 1,234.5 for 1.234,5
+                            n = n.translate(str.maketrans(".,", ",."))
                         where = [p for p, d in documents.items() if re.search(rf"(?<![\d,.]){re.escape(n)}(?![\d,]*\d)", d)]
                         print(f"{s['id']:10} {n:15} {', '.join(where) or 'NOWHERE'}", file=f)
                         if not where:
