@@ -197,10 +197,7 @@ fn run<S: Memories>(sim: S, o: &Options, image: &str, profile: impl Fn(&S) -> St
         let ticks = o.max_time.map_or(u64::MAX, |t| t.saturating_sub(tb.mtime()));
         let mut n = left.min(100_000).min(ticks);
         if let Some(c) = &mut capture {
-            if c.due(tb.cycles()) == 0 {
-                let r = c.take(&mut tb, start.elapsed().as_secs_f64()).and_then(|_| c.out.flush());
-                r.unwrap_or_else(|e| die(format!("--capture: {e}")));
-            }
+            picture(c, &mut tb, start);
             n = n.min(c.due(tb.cycles() + 1) + 1);
         }
         let before = tb.sim.cycle();
@@ -216,6 +213,11 @@ fn run<S: Memories>(sim: S, o: &Options, image: &str, profile: impl Fn(&S) -> St
         }
     };
     let seconds = start.elapsed().as_secs_f64();
+    // The run after the checkpoint starts later than this cycle, because of the comparison of the memories.
+    let ended = tb.cycles();
+    if let Some(c) = &mut capture {
+        picture(c, &mut tb, start);
+    }
     if let Some(v) = tb.vcd.take() {
         v.finish().unwrap_or_else(|e| die(e));
     }
@@ -248,6 +250,9 @@ fn run<S: Memories>(sim: S, o: &Options, image: &str, profile: impl Fn(&S) -> St
         // The circuit may have run on a little.
         let _ = std::io::stdout().write_all(&std::mem::take(&mut tb.uart));
         write_trace(&mut trace, &mut tb.records);
+    }
+    if capture.as_ref().is_some_and(|c| ended + c.due(ended + 1) + 1 < tb.cycles()) {
+        eprintln!("--capture: a picture is missing, it was due while the circuit caught up with the emulator");
     }
     let broken = assertions(&tb.sim);
     if let (Status::Budget, Some(p)) = (status, &o.save) {
@@ -295,6 +300,14 @@ fn run<S: Memories>(sim: S, o: &Options, image: &str, profile: impl Fn(&S) -> St
         }
     };
     if broken && code != 3 { 4 } else { code }
+}
+
+/// Takes a picture if one is due in this cycle.
+fn picture<S: Memories, W: Write>(c: &mut Capture<W>, tb: &mut Tb<S>, start: Instant) {
+    if c.due(tb.cycles()) == 0 {
+        let r = c.take(tb, start.elapsed().as_secs_f64()).and_then(|_| c.out.flush());
+        r.unwrap_or_else(|e| die(format!("--capture: {e}")));
+    }
 }
 
 fn write_trace(to: &mut Option<impl Write>, records: &mut Vec<n2d_cosim::TraceRecord>) {

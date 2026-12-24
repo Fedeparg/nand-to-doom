@@ -87,6 +87,8 @@ how often they change.
 ### Pictures of the circuit at work
 
 ```sh
+tools/heavy timeout 1200 make -C rtl tools        # once, then the programs: seconds
+make -C kernel all && make -C fs all && make -C ports/doom target && make -C desktop fonts
 tools/heavy timeout 1450 rtl/capture/doom 1200    # repeat while it exits with 124; about 20 minutes in all
 ```
 
