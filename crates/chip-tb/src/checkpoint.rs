@@ -8,7 +8,7 @@ use n2d_hdl::design::{Design, Target};
 use n2d_hdl::Sim;
 use std::io::{self, Read, Write};
 
-const MAGIC: u64 = 0x3150_4b43_4432_4e00;
+const MAGIC: u64 = 0x3250_4b43_4432_4e00;
 /// Memories are saved in blocks of this many words, all-zero ones left out.
 const BLOCK: u64 = 1024;
 

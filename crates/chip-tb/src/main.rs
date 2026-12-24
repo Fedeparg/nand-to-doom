@@ -1,4 +1,5 @@
 //! `n2d-chip`: runs programs on the simulated circuit.
+use chip_tb::capture::{Capture, Indexed};
 use chip_tb::checkpoint::{leaves, save, Reader, Writer};
 use chip_tb::{compile_machine, events, Compared, Config, Golden, Memories, Status, Tb};
 use n2d_hdl::design::Target;
@@ -30,6 +31,11 @@ usage: n2d-chip [options] IMAGE       run an ELF file (or a flat image, loaded a
   --lockstep        compare every retired instruction and trap with the emulator (crates/emu), and at the end
                     (before --save, too) all of RAM and the framebuffer
   --screenshot OUT  write the last presented frame as PPM; with --lockstep, also compare it with the emulator's
+  --capture FILE    append a picture of the framebuffer to FILE at every multiple of --every clock cycles since reset
+                    (format: crates/chip-tb/src/capture.rs)
+  --every N         see --capture (default 1000000)
+  --indexed P,C     capture another picture: one byte per pixel, in the memory of the running program; P = virtual
+                    address of the pointer to it, C = of its 256 colours, both in hexadecimal
   --tohost          stop when the ELF's `tohost` symbol is written (riscv-tests convention)
   --vcd FILE        waveform of all signals
   --stats           cycles, instructions, cycles per instruction (CPI, without idle time), speed
@@ -67,6 +73,9 @@ struct Options {
     trace: Option<String>,
     lockstep: bool,
     screenshot: Option<String>,
+    capture: Option<String>,
+    every: Option<u64>,
+    indexed: Option<Indexed>,
     tohost: bool,
     vcd: Option<String>,
     stats: bool,
@@ -98,6 +107,14 @@ fn main() {
             "--trace" => o.trace = text(),
             "--lockstep" => o.lockstep = true,
             "--screenshot" => o.screenshot = text(),
+            "--capture" => o.capture = text(),
+            "--every" => o.every = Some(num(text())),
+            "--indexed" => {
+                let hex = |s: &str| u32::from_str_radix(s.trim_start_matches("0x"), 16).ok();
+                let at = text().and_then(|t| t.split_once(',').and_then(|(p, c)| Some((hex(p)?, hex(c)?))));
+                let (pointer, palette) = at.unwrap_or_else(|| die("--indexed needs two addresses"));
+                o.indexed = Some(Indexed { pointer, palette });
+            }
             "--tohost" => o.tohost = true,
             "--vcd" => o.vcd = text(),
             "--stats" => o.stats = true,
@@ -168,13 +185,21 @@ fn run<S: Memories>(sim: S, o: &Options, image: &str, profile: impl Fn(&S) -> St
     }
 
     let (first_retired, first_time) = (tb.sim.peek("core.csr.minstret"), tb.mtime());
+    let mut capture = o.capture.as_ref().map(|p| {
+        let f = std::fs::File::options().append(true).create(true).open(p).unwrap_or_else(|e| die(format!("{p}: {e}")));
+        Capture::new(std::io::BufWriter::new(f), o.every.unwrap_or(1_000_000), o.indexed)
+    });
     let start = Instant::now();
     let mut left = o.max_cycles.unwrap_or(20_000_000);
     let mut cycles = 0;
     let mut status = loop {
         // A clock cycle is at most one tick, so this never runs past the time asked for.
         let ticks = o.max_time.map_or(u64::MAX, |t| t.saturating_sub(tb.mtime()));
-        let n = left.min(100_000).min(ticks);
+        let mut n = left.min(100_000).min(ticks);
+        if let Some(c) = &mut capture {
+            picture(c, &mut tb, start);
+            n = n.min(c.due(tb.cycles() + 1) + 1);
+        }
         let before = tb.sim.cycle();
         let s = tb.run(n);
         cycles += tb.sim.cycle() - before;
@@ -188,6 +213,11 @@ fn run<S: Memories>(sim: S, o: &Options, image: &str, profile: impl Fn(&S) -> St
         }
     };
     let seconds = start.elapsed().as_secs_f64();
+    // The run after the checkpoint starts later than this cycle, because of the comparison of the memories.
+    let ended = tb.cycles();
+    if let Some(c) = &mut capture {
+        picture(c, &mut tb, start);
+    }
     if let Some(v) = tb.vcd.take() {
         v.finish().unwrap_or_else(|e| die(e));
     }
@@ -220,6 +250,9 @@ fn run<S: Memories>(sim: S, o: &Options, image: &str, profile: impl Fn(&S) -> St
         // The circuit may have run on a little.
         let _ = std::io::stdout().write_all(&std::mem::take(&mut tb.uart));
         write_trace(&mut trace, &mut tb.records);
+    }
+    if capture.as_ref().is_some_and(|c| ended + c.due(ended + 1) + 1 < tb.cycles()) {
+        eprintln!("--capture: a picture is missing, it was due while the circuit caught up with the emulator");
     }
     let broken = assertions(&tb.sim);
     if let (Status::Budget, Some(p)) = (status, &o.save) {
@@ -267,6 +300,14 @@ fn run<S: Memories>(sim: S, o: &Options, image: &str, profile: impl Fn(&S) -> St
         }
     };
     if broken && code != 3 { 4 } else { code }
+}
+
+/// Takes a picture if one is due in this cycle.
+fn picture<S: Memories, W: Write>(c: &mut Capture<W>, tb: &mut Tb<S>, start: Instant) {
+    if c.due(tb.cycles()) == 0 {
+        let r = c.take(tb, start.elapsed().as_secs_f64()).and_then(|_| c.out.flush());
+        r.unwrap_or_else(|e| die(format!("--capture: {e}")));
+    }
 }
 
 fn write_trace(to: &mut Option<impl Write>, records: &mut Vec<n2d_cosim::TraceRecord>) {

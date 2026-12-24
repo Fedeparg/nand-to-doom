@@ -1,0 +1,214 @@
+#!/usr/bin/env python3
+"""Animations of the simulated circuit drawing Doom, for docs/img. Nothing in them is drawn by hand or interpolated.
+
+  capture/doom SECONDS
+
+Every call simulates for up to SECONDS and goes on where the last one stopped; repeat it while it exits with 124.
+It works in build/rtl/capture; delete that directory to start again. The steps:
+
+  1. scout   the emulator, which keeps the circuit's time, says when the game draws the first frame of its first demo
+  2. boot    the circuit runs from reset to that moment: `fast` simulator, in lock-step with the emulator
+  3. gates   from that checkpoint the NAND netlist itself, gate by gate, draws the frame. The game draws in a buffer of
+             its own, one byte per pixel, and copies the result to the framebuffer; the pictures are of that buffer, in
+             the circuit's RAM                                                      -> docs/img/doom-circuit.gates.gif
+  4. play    from the same checkpoint the `fast` simulator goes on into the demo; the pictures are of the circuit's
+             framebuffer                                                                  -> docs/img/doom-circuit.gif
+             and the last frame it presented, compared with the emulator's                -> docs/img/doom-circuit.png
+  5. pictures
+
+Both captures run in lock-step with the emulator too. Needs ffmpeg, `make -C rtl tools`, `make -C kernel all`,
+`make -C fs all`, `make -C ports/doom target` and `make -C desktop fonts` (the captions are set in our own font)."""
+import os, re, shutil, struct, subprocess, sys, time
+
+ROOT = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../.."))
+OUT, BIN, IMG = f"{ROOT}/build/rtl/capture", f"{ROOT}/target/release", f"{ROOT}/docs/img"
+MAP = f"{ROOT}/build/target-n2d/ports/doom/doom.map"
+FONTS = f"{ROOT}/build/host/desktop/fonts"
+LAST_FRAME = 441            # of the demo: the pistol fires
+GATES_EVERY = 40_000        # cycles between two pictures
+PLAY_EVERY = 1_000_000      # captured; every PLAY_STEP-th is used
+PLAY_STEP = 5
+PLAY_PICTURES = 62          # enough for the first shot, and below 3 MB
+
+
+def symbol(name):
+    return re.search(rf"^\s*0x([0-9a-f]+) {name}$", open(MAP).read(), re.M)[1]
+
+
+def scout():
+    """Values of mtime: just before the drawing starts, when it is complete, after the last frame wanted."""
+    path = f"{OUT}/scout.txt"
+    if not os.path.exists(path):
+        with open(path + ".tmp", "w") as f:
+            subprocess.run([f"{BIN}/n2d-frames", f"{OUT}/doom.rom", f"{OUT}/doom.img", "900000000",
+                            symbol("I_VideoBuffer"), symbol("colors"), "400000000"], check=True, stdout=f)
+        os.rename(path + ".tmp", path)
+    lines = [(w[0], *map(int, w[1:])) for w in map(str.split, open(path))]
+    # The first frame that differs from the title picture belongs to the wipe that follows the drawing.
+    title = next(n for (kind, n, _, changed, *_), after in zip(lines, lines[1:]) if kind == "frame" and n > 1
+                 and next(l for l in lines if l[0] == "frame" and l[1] == n + 1)[3] > 0)
+    drawing = [l for l in lines if l[0] == "drawing" and l[1] == title]
+    # The wipe begins by bringing the title back.
+    back = next(b for a, b in zip(drawing, drawing[1:]) if b[4] > a[4] + 400)
+    end = next(l[2] for l in lines if l[0] == "frame" and l[1] == LAST_FRAME)
+    return drawing[0][2] - 100_000, back[2] - 6_000, end + 5_000
+
+
+def reached(log, goal):
+    times = re.findall(r"mtime \d+ to (\d+)", log)
+    return bool(times) and int(times[-1]) >= goal
+
+
+def simulate(what, seconds, goal, *options):
+    """One bounded run of a capture; True when `mtime` has reached the goal."""
+    checkpoint = f"{OUT}/{what}.ckpt"
+    r = subprocess.run([f"{BIN}/n2d-chip", "--lockstep", "--stats", "--rom", f"{OUT}/doom.rom", "--disk", f"{OUT}/doom.img",
+                        "--max-cycles", str(10**15), "--max-seconds", str(seconds), "--max-time", str(goal),
+                        "--resume", checkpoint, "--save", checkpoint, "--capture", f"{OUT}/{what}.cap", *options, "-"],
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    print(r.stderr, end="", flush=True)
+    with open(f"{OUT}/{what}.log", "a") as f:
+        f.write(r.stderr)
+    if r.returncode != 124:
+        sys.exit(r.returncode or 1)
+    return reached(r.stderr, goal)
+
+
+def records(path):
+    """Pictures by cycle, and cycles per second. A run that was killed may have left pictures that were taken again."""
+    data, at, pictures, cycles, seconds, last = open(path, "rb").read(), 0, {}, 0, 0.0, None
+    while at < len(data):
+        end = data.index(b"\n", at)
+        cycle, retired, _, _, w, h, s = data[at:end].split()
+        cycle, w, h, s = int(cycle), int(w), int(h), float(s)
+        size = w * h * 3
+        pictures[cycle] = (int(retired), w, h, data[end + 1:end + 1 + size])
+        at = end + 1 + size
+        if last and s > last[1]:
+            cycles, seconds = cycles + cycle - last[0], seconds + s - last[1]
+        last = (cycle, s)
+    return dict(sorted(pictures.items())), cycles / seconds
+
+
+class Font:
+    """Made by desktop/font/mkfont.c; the format is described in desktop/lib/font.c."""
+    def __init__(self, name):
+        d = open(f"{FONTS}/{name}.nf", "rb").read()
+        self.height, count, at, self.glyphs = d[4], d[6] | d[7] << 8, 8, {}
+        for _ in range(count):
+            code, width = struct.unpack_from("<HB", d, at)
+            n = width * self.height
+            bits = d[at + 3:at + 3 + (n + 1) // 2]
+            self.glyphs[code] = (width, [bits[i // 2] >> i % 2 * 4 & 15 for i in range(n)])
+            at += 3 + (n + 1) // 2
+
+    def draw(self, strip, width, x, y, text, colour):
+        for c in text:
+            w, dark = self.glyphs[ord(c)]
+            assert x + w <= width, f"too long: {text}"
+            for i, k in enumerate(dark):
+                if k:
+                    at = ((y + i // w) * width + x + i % w) * 3
+                    # Four shades are enough, and leave the colours of a GIF to the game.
+                    k = (k + 3) // 4
+                    strip[at:at + 3] = bytes((k * p + (4 - k) * q) // 4 for p, q in zip(colour, PAPER))
+            x += w
+        return x
+
+
+PAPER, INK, DIM, LINE = (18, 20, 24), (236, 236, 228), (150, 154, 162), (200, 40, 32)
+STRIP = 66
+
+
+def animate(pictures, name, captions, fps, hold):
+    """GIF of twice the size of the pictures, each pixel four times, with the numbers below."""
+    bold, small = Font("mono16b"), Font("sans14")
+    path = f"{IMG}/{name}"
+    cycles = list(pictures)
+    w, h = pictures[cycles[0]][1:3]
+    W, H = 2 * w, 2 * h + STRIP
+    ff = subprocess.Popen(
+        ["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-framerate", str(fps),
+         "-i", "-", "-filter_complex", "split[a][b];[a]palettegen=max_colors=256:reserve_transparent=0[p];"
+         "[b][p]paletteuse=dither=none:diff_mode=rectangle", "-final_delay", str(hold), path], stdin=subprocess.PIPE)
+    colours = set()
+    for c in cycles:
+        retired, _, _, px = pictures[c]
+        colours |= {px[i:i + 3] for i in range(0, len(px), 3)}
+        rows = []
+        for y in range(h):
+            row = px[y * w * 3:(y + 1) * w * 3]
+            rows += [b"".join(row[i:i + 3] * 2 for i in range(0, len(row), 3))] * 2
+        strip = bytearray(bytes(LINE) * W * 2 + bytes(PAPER) * W * (STRIP - 2))
+        bold.draw(strip, W, 10, 7, f"cycle {c:>13,}", INK)
+        text = f"{retired:,} instructions retired"
+        bold.draw(strip, W, W - 10 - bold.glyphs[48][0] * len(text), 7, text, INK)
+        for i, line in enumerate(captions):
+            small.draw(strip, W, 10, 7 + bold.height + 2 + i * small.height, line, DIM)
+        ff.stdin.write(b"".join(rows) + strip)
+    ff.stdin.close()
+    if ff.wait():
+        sys.exit("ffmpeg failed")
+    print(f"{path}: {len(cycles)} pictures, cycles {cycles[0]:,} to {cycles[-1]:,}, {len(colours)} colours, "
+          f"{os.path.getsize(path):,} bytes")
+
+
+def round2(x):
+    n = 10 ** (len(str(int(x))) - 2)
+    return f"{round(x / n) * n:,}"
+
+
+def assemble():
+    stats = subprocess.run([f"{BIN}/nhdl", "stats", f"{ROOT}/rtl/machine.nhdl", "--top", "Machine"], check=True,
+                           capture_output=True, text=True).stdout
+    gates = int(re.search(r"nand gates\s+(\d+)", stats)[1])
+    pictures, rate = records(f"{OUT}/gates.cap")
+    print(f"gates: {rate:.0f} cycles/s")
+    animate(pictures, "doom-circuit.gates.gif", [
+        f"simulated NAND netlist: all {gates:,} gates, about {round2(rate)} cycles per second on the host",
+        f"Doom's drawing buffer in the circuit's RAM, every {GATES_EVERY:,} cycles (booted on the fast simulator)"], 14, 300)
+    pictures, rate = records(f"{OUT}/play.cap")
+    print(f"play: {rate:.0f} cycles/s")
+    step = PLAY_EVERY * PLAY_STEP
+    pictures = dict([(c, p) for c, p in pictures.items() if c % step == 0][:PLAY_PICTURES])
+    animate(pictures, "doom-circuit.gif", [
+        f"fast simulator of the netlist, proved equivalent by nhdl equiv; about {round2(rate)} cycles per second",
+        f"the circuit's framebuffer, every {step:,} cycles"], 12, 200)
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", f"{OUT}/play.ppm", f"{IMG}/doom-circuit.png"], check=True)
+
+
+def main():
+    if len(sys.argv) != 2 or not sys.argv[1].isdigit():
+        sys.exit(__doc__)
+    end = time.monotonic() + int(sys.argv[1])
+    left = lambda: int(end - time.monotonic())
+    os.makedirs(OUT, exist_ok=True)
+    long = lambda seconds, *more: subprocess.run(
+        [sys.executable, f"{ROOT}/rtl/tests/long", "doom", str(seconds), *more], env={**os.environ, "LONG_OUT": OUT},
+        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    if not os.path.exists(f"{OUT}/doom.ckpt") and not os.path.exists(f"{OUT}/gates.ckpt"):
+        long(1)             # makes the disk, too
+    start, drawn, last = scout()
+    print(f"the frame is drawn from mtime {start:,} to {drawn:,}; the demo is followed to {last:,}", flush=True)
+    if not os.path.exists(f"{OUT}/gates.ckpt"):
+        r = long(max(left(), 1), "--max-time", str(start))
+        print(r.stderr, end="", flush=True)
+        if r.returncode != 124:
+            sys.exit(r.returncode or 1)
+        if not reached(r.stderr, start):
+            sys.exit(124)
+        shutil.copy(f"{OUT}/doom.ckpt", f"{OUT}/play.ckpt")
+        os.rename(f"{OUT}/doom.ckpt", f"{OUT}/gates.ckpt")
+    for what, goal, options in (
+            ("gates", drawn, ["--gate", "--every", str(GATES_EVERY),
+                              "--indexed", f"{symbol('I_VideoBuffer')},{symbol('colors')}"]),
+            ("play", last, ["--every", str(PLAY_EVERY), "--screenshot", f"{OUT}/play.ppm"])):
+        done = f"{OUT}/{what}.done"
+        if not os.path.exists(done):
+            if left() < 20 or not simulate(what, left(), goal, *options):
+                sys.exit(124)
+            open(done, "w").close()
+    assemble()
+
+
+main()

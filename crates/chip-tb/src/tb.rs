@@ -126,6 +126,8 @@ pub struct Tb<S: Sim> {
     taken: u64,
     offered: bool,
     acked: bool,
+    /// Clock cycles before the checkpoint this run started from.
+    earlier: u64,
     pub uart: Vec<u8>,
     pub disk: Vec<u8>,
     /// Completed flush commands.
@@ -151,7 +153,7 @@ impl<S: Sim> Tb<S> {
     pub fn new(sim: S) -> Tb<S> {
         let p = Pins::new(&sim);
         let mut tb = Tb {
-            sim, p, events: VecDeque::new(), taken: 0, offered: false, acked: false, uart: vec![], disk: vec![], flushes: 0,
+            sim, p, events: VecDeque::new(), taken: 0, offered: false, acked: false, earlier: 0, uart: vec![], disk: vec![], flushes: 0,
             frame: None, frames: 0, audio: vec![], net_tx: vec![], net_left: 0, tracing: false, records: vec![],
             golden: None, mismatch: String::new(),
             tohost: None, vcd: None,
@@ -228,6 +230,10 @@ impl<S: Sim> Tb<S> {
 
     pub fn mtime(&mut self) -> u64 {
         self.sim.get(self.p.mtime)
+    }
+    /// Clock cycles since reset, those before a checkpoint included.
+    pub fn cycles(&self) -> u64 {
+        self.earlier + self.sim.cycle()
     }
     pub fn uart_text(&self) -> String {
         String::from_utf8_lossy(&self.uart).into_owned()
@@ -371,6 +377,7 @@ impl<S: Sim> Tb<S> {
     /// sound, sent frames and records already collected are not part of it.
     pub fn save<W: Write>(&mut self, w: &mut Writer<W>) -> io::Result<()> {
         checkpoint::save(&mut self.sim, w)?;
+        w.u64(self.cycles())?;
         w.u64(self.taken)?;
         w.u64(self.acked as u64)?;
         w.u64(self.flushes as u64)?;
@@ -390,6 +397,7 @@ impl<S: Sim> Tb<S> {
     /// the same events and, if there was one, the golden model.
     pub fn restore<R: Read>(&mut self, r: &mut Reader<R>) -> io::Result<()> {
         checkpoint::restore(&mut self.sim, r)?;
+        self.earlier = r.u64()?.saturating_sub(self.sim.cycle());
         self.taken = r.u64()?;
         self.acked = r.u64()? != 0;
         self.flushes = r.u64()? as u32;

@@ -281,6 +281,7 @@ fn a_checkpoint_continues_the_same_run() {
         second.restore(&mut Reader(&file[..])).unwrap();
         assert_eq!(second.run(30_000 - cut), chip_tb::Status::Budget, "cut at {cut}: {}", second.mismatch);
         assert!(dump(&mut second) == dump(&mut whole), "cut at {cut}: another state");
+        assert_eq!(second.cycles(), whole.cycles());
         assert_eq!(second.golden().unwrap().compared, whole.golden().unwrap().compared);
         assert_eq!([first.uart, second.uart].concat(), whole.uart);
     }
