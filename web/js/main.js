@@ -9,6 +9,7 @@ import { SerialConsole } from "./console.js";
 import { reason, SavedDisk } from "./disk.js";
 import { EscapeRule, SETTLE } from "./escape.js";
 import { buttonEvent, hidUsage, keyEvent, moveEvents, NO_KEY, textEvent, typesText, wheelEvent } from "./keys.js";
+import { Loading } from "./loading.js";
 import { Machine, STATUS } from "./machine.js";
 import { fit } from "./scale.js";
 import { Typing } from "./typing.js";
@@ -18,6 +19,7 @@ const screen = $("screen");
 const screenKeys = $("screen-keys"); // has the keyboard on behalf of the canvas: typing.js
 const serial = new SerialConsole($("console"), $("console-keys"));
 const audio = new AudioOut();
+const loading = new Loading($("loading"));
 const query = new URLSearchParams(location.search);
 
 const HOST_SLICE_MS = 13; // most of a 60 Hz frame; what is left goes to the browser
@@ -29,6 +31,7 @@ function setStatus(state, text) {
 }
 
 function fail(message) {
+  loading.end();
   setStatus("failed", message);
   $("error-message").textContent = message;
   $("error").hidden = false;
@@ -74,10 +77,12 @@ function fitScreen() {
 }
 addEventListener("resize", fitScreen);
 
-async function download(url, what) {
+async function download(url, what, progress) {
+  setStatus("loading", `Loading ${what}`);
   const response = await fetch(url);
   if (!response.ok) throw new Error(`${what} ${url}: HTTP ${response.status}`);
-  const total = Number(response.headers.get("Content-Length"));
+  // Of a compressed answer the length is that of the compressed bytes, which are not the ones counted here.
+  const total = response.headers.get("Content-Encoding") ? 0 : Number(response.headers.get("Content-Length"));
   const parts = [];
   let size = 0;
   for (const reader = response.body.getReader(); ;) {
@@ -85,8 +90,7 @@ async function download(url, what) {
     if (done) break;
     parts.push(value);
     size += value.length;
-    const mib = (n) => (n / 1048576).toFixed(1);
-    setStatus("loading", `Loading ${what}: ${mib(size)}${total ? ` of ${mib(total)}` : ""} MiB`);
+    progress(size, total);
   }
   const data = new Uint8Array(size);
   let at = 0;
@@ -105,6 +109,7 @@ class Runner {
     this.frameSeq = 0;
     this.paused = false;
     this.finished = false;
+    this.spoken = false;
     this.last = performance.now();
     this.releaseMouse = () => {}; // connectInput() knows how
     this.debt = 0; // guest ticks owed to real time
@@ -168,18 +173,30 @@ class Runner {
     }
   }
 
+  // The first output on the serial console.
+  speaks() {
+    this.spoken = true;
+    loading.light("kernel");
+    loading.end();
+  }
+
   finish(state, text) {
     this.finished = true;
+    loading.end();
     setStatus(state, text);
   }
 
   output() {
     const m = this.machine;
-    for (let bytes; (bytes = m.uartRead()); ) serial.write(bytes);
+    for (let bytes; (bytes = m.uartRead()); ) {
+      if (!this.spoken) this.speaks();
+      serial.write(bytes);
+    }
     for (let samples; (samples = m.audioRead()); ) audio.push(samples, m.audioRate);
     const seq = m.frameSeq;
     if (seq !== this.frameSeq) {
       if (this.frameSeq === 0) {
+        loading.end(); // for a guest that draws and says nothing
         showDisplay(true);
         // A guest that draws at once wants the keyboard; a user already typing keeps it.
         if (!serial.used && serial.focused) screenKeys.focus({ preventScroll: true });
@@ -407,23 +424,36 @@ async function restoreDisk(url, image) {
 
 async function main() {
   const number = (name, fallback) => Number(query.get(name)) || fallback;
-  const machine = await Machine.load(new URL("../n2d_emu.wasm", import.meta.url), {
+  const get = (layer, url, what) => {
+    loading.begin(layer);
+    return download(url, what, (size, total) => loading.progress(layer, size, total));
+  };
+  const emulator = await Machine.compile(await get("emulator", new URL("../n2d_emu.wasm", import.meta.url), "emulator"));
+  loading.light("emulator");
+  const machine = new Machine(emulator, {
     ram: number("ram", 128) * 1048576,
     timebase: number("timebase", 100000000),
     deterministic: query.get("deterministic") === "1",
   });
-  const sources = [["rom", "ROM", "loadRom"], ["kernel", "kernel", "loadElf"], ["disk", "disk image", "attachDisk"]];
+  loading.light("hdl", "chip");
+  // What each one is made with is lit when it is loaded.
+  const sources = [
+    ["rom", "ROM", "loadRom", ["compiler"]],
+    ["kernel", "kernel", "loadElf", ["compiler"]],
+    ["disk", "disk image", "attachDisk", ["libc", "shell"]],
+  ];
   const defaults = sources.some(([name]) => query.has(name)) ? {} : { rom: "rom.bin", disk: "disk.img" };
   let saved = null;
-  for (const [name, what, method] of sources) {
+  for (const [name, what, method, layers] of sources) {
     const url = query.get(name) ?? defaults[name];
     if (!url) continue;
-    const data = await download(url, what);
+    const data = await get(layers[0], url, what);
     if (name === "disk") {
       saved = await restoreDisk(url, data);
       connectFactory(saved);
     }
     machine[method](data);
+    loading.light(...layers);
   }
   saved?.watch(machine, (error) => notice(`From here on, changes to the disk are forgotten on reload: ${reason(error)}.`));
   const runner = new Runner(machine);
@@ -431,6 +461,7 @@ async function main() {
   connectInput(runner);
   serial.focus();
   window.n2d = { machine, runner, serial, audio, saved }; // for the browser console and the tests
+  loading.begin("kernel", "starting");
   runner.start();
 }
 

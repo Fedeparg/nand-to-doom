@@ -4,7 +4,7 @@
 Serves SITEDIR, waits for the shell prompt on the page's console, types commands with real key
 events, checks what comes back, then the framebuffer canvas, mouse capture, pause, reset, the disk that is
 kept from one visit to the next and the error panel. Screenshots in build/e2e: shell.png, screen.png,
-factory.png, notice.png. Exit 0 only if all passed.
+loading.png, factory.png, notice.png. Exit 0 only if all passed.
 
 Needs `make image` first. Heavy (Chrome): tools/heavy timeout 300 tests/e2e/run
 """
@@ -307,6 +307,38 @@ def disk(page):
     step("a browser that keeps nothing: the page says so and works as if new each time")
 
 
+def start(page):
+    """The layers light up as things happen: on a slow line the disk is seen arriving, and the order is that of the events."""
+    row = "document.querySelector('#loading [data-layer={}]')"
+    states = lambda: page.js("[...document.querySelectorAll('#loading li')].map((r) => `${r.dataset.layer}:${r.dataset.state ?? ''}`).join(' ')")
+    line = {"offline": False, "latency": 20, "uploadThroughput": -1}
+
+    def slow():
+        page.js("location.reload()")
+        part = f"Number({row.format('libc')}?.style.getPropertyValue('--part'))"
+        page.expect("a part of the disk", f"window.before_reload === undefined && {part} > 0.3", 20)
+        seen, said, done = states(), page.js(f"{row.format('libc')}.querySelector('span').textContent"), page.js(part)
+        page.chrome.screenshot(os.path.join(OUT, "loading.png"))
+        if seen != "hdl:lit chip:lit emulator:lit compiler:lit libc:begun kernel: shell:" or not 0.3 < done < 1:
+            raise Failure(f"while the disk arrives: {seen}, {done}")
+        size = re.fullmatch(r"([\d.]+) of ([\d.]+) MiB", said)
+        if not size or not 0 < float(size[1]) < float(size[2]):
+            raise Failure(f"while the disk arrives the page says {said!r}")
+    page.chrome.call("Network.enable")
+    page.chrome.call("Network.emulateNetworkConditions", downloadThroughput=30 << 20, **line)
+    try:
+        again(page, slow)
+    finally:
+        page.chrome.call("Network.emulateNetworkConditions", downloadThroughput=-1, **line)
+        page.chrome.call("Network.disable")
+    order = page.js("[...document.querySelectorAll('#loading li')].filter((r) => r.dataset.state === 'lit')"
+                    ".sort((a, b) => a.dataset.at - b.dataset.at).map((r) => r.dataset.layer).join(' ')")
+    if order != "emulator hdl chip compiler libc shell kernel":
+        raise Failure(f"the layers were lit in the order {order}")
+    page.expect("the loading view to go", "getComputedStyle(document.getElementById('loading')).visibility === 'hidden'", 5)
+    step("the start shows each layer when it is there, and the disk arriving")
+
+
 def header(page):
     """One line at 1280 pixels, whatever it says: a header that wraps moves the page under the mouse."""
     heights = page.js("""(() => {
@@ -441,6 +473,7 @@ def scenario(page, url):
     step("Reset boots again")
 
     header(page)
+    start(page)
     disk(page)
 
     # Nothing in the guest clears the screen yet, so feed the terminal the sequences directly.
@@ -475,7 +508,7 @@ def main():
         if not os.path.isfile(os.path.join(site, name)):
             sys.exit(f"e2e: {site}/{name} is missing: run `make image` first")
     os.makedirs(OUT, exist_ok=True)
-    for name in ("shell.png", "screen.png", "factory.png", "notice.png", "failure.png"):
+    for name in ("shell.png", "screen.png", "loading.png", "factory.png", "notice.png", "failure.png"):
         if os.path.exists(os.path.join(OUT, name)):
             os.remove(os.path.join(OUT, name))
 

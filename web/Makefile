@@ -8,7 +8,7 @@ WASM   := $(ROOT)/target/wasm32-unknown-unknown/release/n2d_emu.wasm
 .PHONY: all wasm check test clean
 all: wasm
 	@mkdir -p $(DIST)/js
-	@cp $(WEB)/index.html $(WEB)/style.css $(DIST)/
+	@cp $(wildcard $(WEB)/*.html $(WEB)/*.css $(WEB)/*.png) $(DIST)/
 	@cp $(WEB)/js/*.js $(DIST)/js/
 	@cp $(WASM) $(DIST)/
 

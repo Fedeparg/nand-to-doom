@@ -5,14 +5,18 @@ export const STATUS = { BUDGET: 0, IDLE: 1, HALT_OK: 2, HALT_FAIL: 3, RESET: 4 }
 const CHUNK = 65536; // scratch buffer, bytes
 
 export class Machine {
-  static async load(url, { ram, timebase, deterministic }) {
+  static async load(url, options) {
     const response = await fetch(url);
     if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
-    const { instance } = await WebAssembly.instantiate(await response.arrayBuffer(), {});
-    return new Machine(instance.exports, ram, timebase, deterministic);
+    return new Machine(await Machine.compile(await response.arrayBuffer()), options);
   }
 
-  constructor(exports, ram, timebase, deterministic) {
+  // The emulator's functions, from the bytes of n2d_emu.wasm. They hold one machine.
+  static async compile(bytes) {
+    return (await WebAssembly.instantiate(bytes, {})).instance.exports;
+  }
+
+  constructor(exports, { ram, timebase, deterministic }) {
     this.x = exports;
     if (this.x.n2d_init(ram, timebase, deterministic ? 1 : 0) !== 0) {
       throw new Error(`cannot allocate ${ram / 1048576} MiB of guest memory`);
