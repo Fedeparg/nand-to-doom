@@ -26,3 +26,7 @@ Read `docs/BRIEF.md` once, then the contract(s) for your layer in `docs/contract
 
 ## Final report (what the orchestrator reads; keep it under 15 lines)
 Branch and last commit · what works, with the exact command that proves it · what does not · crutches in use · "CONTRACT:" notes · suggested next steps.
+
+## Pruebas
+La integración continua se hace en las máquinas virtuales de mi NAS con `probar` (`probar --help`), no en GitHub Actions: no lances, actives ni crees flujos para probar o compilar salvo que te lo pida. Publicar y firmar se quedan en GitHub.
+Si no tienes la orden `probar` o no llega al NAS (por ejemplo, en una sesión en la nube), prueba lo que puedas ahí mismo y dime qué queda por probar en el NAS.
